@@ -23,6 +23,7 @@
   "p2": {
    "avatar": "Female_Adult_09",
    "sex": "f",
+   "suit": true,
    "file": "p2.glb",
    "bytes": 2786192
   },
@@ -42,6 +43,9 @@
    "avatar": "JiBai (Hunyuan3D from his character sheet; Rocketbox Biped rig)",
    "sex": "m",
    "file": "player.glb",
+   "head": "jibai/head.glb",
+   "keepHair": true,
+   "skinTone": [120, 80, 64], "armOut": 7, "cleanSpecks": true,
    "bytes": 4440904
   },
   "gunian": {
@@ -49,10 +53,17 @@
    "sex": "f",
    "named": true,
    "file": "gunian.glb",
-   "bytes": 4883096
+   "head": "gunian/head.glb",
+   "keepHair": true,
+   "skinTone": [142, 100, 86],
+   "hairLum": 0.5,
+   "conformNeck": false,
+   "armOut": 6, "cleanSpecks": true,
+   "bytes": 4964280
   },
   "p5": {
    "avatar": "Business_Female_02",
+   "hairTint": [1.12, 0.96, 0.68],
    "sex": "f",
    "file": "p5.glb",
    "bytes": 3013068
@@ -66,6 +77,7 @@
   "c2": {
    "avatar": "Female_Adult_11",
    "sex": "f",
+   "suit": true,
    "file": "c2.glb",
    "bytes": 2731116
   },
@@ -75,9 +87,30 @@
    "file": "c3.glb",
    "bytes": 3069260
   },
+  "zhiwei": {
+   "avatar": "Xu Zhiwei (close-up head from her character sheet on Business_Female_04)",
+   "sex": "f",
+   "named": true,
+   "file": "c4.glb",
+   "head": "zhiwei/head.glb",
+   "skinTone": [138, 96, 80],
+   "conformNeck": false,
+   "bytes": 2243732
+  },
+  "yuan": {
+   "avatar": "Lin Yu'an (close-up head from her character sheet on Female_Adult_07)",
+   "sex": "f",
+   "named": true,
+   "file": "c1.glb",
+   "head": "yuan/head.glb",
+   "skinTone": [140, 98, 82],
+   "conformNeck": false,
+   "bytes": 2654580
+  },
   "c4": {
    "avatar": "Business_Female_04",
    "sex": "f",
+   "suit": true,
    "file": "c4.glb",
    "bytes": 2243732
   },
@@ -124,7 +157,20 @@
    "file": "k2.glb",
    "bytes": 1887000,
    "child": true
-  }
+  },
+  "n1": {"skirt": true, "avatar": "Female_Adult_02", "sex": "f", "file": "n1.glb", "bytes": 2627396, "extra": true},
+  "n2": {"avatar": "Female_Adult_05", "sex": "f", "file": "n2.glb", "bytes": 2753160, "extra": true},
+  "n3": {"skirt": true, "avatar": "Female_Adult_15", "sex": "f", "file": "n3.glb", "bytes": 2997356, "extra": true},
+  "n4": {"avatar": "Business_Female_01", "sex": "f", "suit": true, "file": "n4.glb", "bytes": 2745312, "extra": true},
+  "n5": {"avatar": "Female_Adult_01", "sex": "f", "fair": true, "file": "n5.glb", "bytes": 2851656, "extra": true},
+  "n6": {"avatar": "Male_Adult_06", "sex": "m", "file": "n6.glb", "bytes": 2573908, "extra": true},
+  "n7": {"avatar": "Male_Adult_08", "sex": "m", "file": "n7.glb", "bytes": 2153072, "extra": true},
+  "n8": {"avatar": "Male_Adult_13", "sex": "m", "file": "n8.glb", "bytes": 2151476, "extra": true},
+  "n9": {"avatar": "Male_Adult_18", "sex": "m", "file": "n9.glb", "bytes": 1895448, "extra": true},
+  "n10": {"avatar": "Male_Adult_20", "sex": "m", "file": "n10.glb", "bytes": 2399772, "extra": true},
+  "e1": {"avatar": "Male_Adult_14", "sex": "m", "file": "e1.glb", "bytes": 2123440, "elder": true, "extra": true},
+  "e2": {"avatar": "Business_Male_04", "sex": "m", "file": "e2.glb", "bytes": 2123768, "elder": true, "extra": true},
+  "t1": {"avatar": "Male_Adult_17", "sex": "m", "file": "t1.glb", "bytes": 2286508, "teen": true, "extra": true}
  },
  "clips": {
   "m": {

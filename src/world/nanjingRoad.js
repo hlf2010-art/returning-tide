@@ -7,15 +7,18 @@
 // are typical of the street, not surveyed one by one.
 import { asLight, glassByDay } from './dayNight.js';
 import * as THREE from 'three';
-import { L, NJ, METRO, METRO_DEPTH, DUMPLING, njRuns, njCross } from './layout.js';
+import { L, NJ, METRO, METRO_DEPTH, DUMPLING, njRuns, njCross, njLamps } from './layout.js';
+import { createBronzeCovers } from './njCovers.js';
 import { Batch, batchSet, flush } from './geo.js';
+import { mirrorPeople } from './materials.js';
 import { tiers } from './bund.js';
 import { makeCanvas, tex, rng, FONT } from './canvas.js';
 import { towerAtlas } from './skyline.js';
 import { markCanvas } from '../ui/brands.js';
 import { createShopfronts } from './shopfronts.js';
+import { addFloodWallFronts } from './floodWall.js';
 import { createSignAtlas, loadSignFonts } from './shopSigns.js';
-import { LANDMARK_BUILDERS } from './njLandmarks.js';
+import { LANDMARK_BUILDERS, tower } from './njLandmarks.js';
 import { placedShops } from './njShops.js';
 
 const CH = L.curbH;
@@ -53,6 +56,31 @@ function concourseTex() {
   return tex(c, { repeat: false });
 }
 // the metro sign: logo, station name, line badges, exit number
+// the back panel of an exit (the closed end, toward the street): a lit station board, white, with the
+// line diagram and the neighbourhood map as Shanghai Metro's street boards carry them
+function metroBoard(exit) {
+  const [c, x] = makeCanvas(512, 1024);
+  x.fillStyle = '#f4f5f6'; x.fillRect(0, 0, 512, 1024);
+  x.fillStyle = '#EC1C24'; x.fillRect(0, 0, 512, 150);
+  const logo = markCanvas('shanghaimetro', { color: '#ffffff', bg: '#EC1C24', size: 110, pad: 0.1 }); x.drawImage(logo, 20, 20, 110, 110);
+  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.textAlign = 'left'; x.font = `900 52px ${FONT.sans}`; x.fillText('南京东路站', 146, 62);
+  x.font = `600 24px ${FONT.sans}`; x.fillText('East Nanjing Road Station', 148, 112);
+  // the two lines through the station
+  [[2, 230], [10, 330]].forEach(([n, y]) => {
+    x.fillStyle = LINE_COLOR[n]; x.fillRect(40, y - 8, 432, 16);
+    for (let k = 0; k < 6; k++) { x.fillStyle = '#fff'; x.beginPath(); x.arc(60 + k * 78, y, 12, 0, 7); x.fill(); x.strokeStyle = LINE_COLOR[n]; x.lineWidth = 5; x.stroke(); }
+    x.fillStyle = '#222'; x.font = `800 26px ${FONT.sans}`; x.fillText(`${n}号线 Line ${n}`, 40, y - 40);
+  });
+  // a street map: the blocks round the station, the exits marked
+  x.fillStyle = '#dfe3e6'; x.fillRect(40, 400, 432, 400);
+  x.fillStyle = '#fff'; x.fillRect(40, 580, 432, 40); x.fillRect(236, 400, 40, 400);
+  x.fillStyle = '#333'; x.font = `600 18px ${FONT.sans}`; x.fillText('南京东路 Nanjing Rd (E)', 54, 600); x.save(); x.translate(262, 780); x.rotate(-Math.PI / 2); x.fillText('河南中路 Henan Rd (M)', 0, 0); x.restore();
+  [[150, 570, 2], [330, 570, 7], [150, 630, 3], [330, 630, 4]].forEach(([X, Y, n]) => { x.fillStyle = n === exit ? '#ffd400' : '#9aa3aa'; x.fillRect(X - 18, Y - 18, 36, 36); x.fillStyle = '#111'; x.font = `900 24px ${FONT.sans}`; x.textAlign = 'center'; x.fillText(String(n), X, Y + 1); x.textAlign = 'left'; });
+  x.fillStyle = '#EC1C24'; x.beginPath(); x.arc(256, 600, 9, 0, 7); x.fill();
+  x.fillStyle = '#222'; x.font = `700 30px ${FONT.sans}`; x.fillText(`您在 ${exit} 号口`, 40, 860); x.font = `500 22px ${FONT.sans}`; x.fillText(`You are at Exit ${exit}`, 40, 900);
+  x.fillStyle = '#888'; x.font = `500 18px ${FONT.sans}`; x.fillText('首班车 05:30   末班车 22:50', 40, 960);
+  return tex(c, { repeat: false, aniso: 8 });
+}
 function metroSign(exit) {
   const [c, x] = makeCanvas(1024, 256);
   x.fillStyle = '#16181c'; x.fillRect(0, 0, 1024, 256);
@@ -95,7 +123,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   for (let x = -40; x > h.x1 + 1; x -= 6) P.granite.floor(x - 0.2, x + 0.2, NJ.z0 + (METRO.some((m) => x > m.x0 && x < m.x1) ? 3.6 : 0), NJ.z1, CH + 0.004);
   // west of Henan Road the 1999 street's 金带: a 4.2 m strip of red granite a little north of the centre line,
   // the sightseeing train's lane (world/tram.js) along its south side
-  P.belt = new Batch(); P.belt.floor(NJ.xWest + 2, h.x0 - 1, NJ.zc - 1.3 - 2.1, NJ.zc - 1.3 + 2.1, CH + 0.006, 3.2);
+  P.belt = new Batch(); P.belt.floor(NJ.xWest + 2, h.x0 - 1, NJ.zc - 1.3 - 2.1, NJ.zc - 1.3 + 2.1, CH + 0.008, 1.6);
   // Henan Road: carriageway, kerbs, its pavements (beyond the junction too, for the view), markings
   const HL = 420;
   P.asphalt.floor(h.x0, h.x1, NJ.zc - HL, NJ.zc + HL, 0, 6);
@@ -131,8 +159,10 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   // a vertical sign standing out from the façade, both faces
   const bladeSign = (spec, bx, zf, dir, y0, hgt) => {
     const f = bladeAt.add(spec, hgt / 1.1 * 0.9, { blade: true });
-    quad(onPage(blades, f[4]), bx, zf + dir * 0.3, bx, zf + dir * 1.4, y0, y0 + hgt, f);
-    quad(onPage(blades, f[4]), bx, zf + dir * 1.4, bx, zf + dir * 0.3, y0, y0 + hgt, [f[2], f[1], f[0], f[3]]);
+    // each face just proud of its side of the 8 cm board (on the board's own plane they'd be inside it)
+    const fa = bx - dir * 0.046, fb = bx + dir * 0.046;
+    quad(onPage(blades, f[4]), fa, zf + dir * 0.3, fa, zf + dir * 1.4, y0, y0 + hgt, f);
+    quad(onPage(blades, f[4]), fb, zf + dir * 1.4, fb, zf + dir * 0.3, y0, y0 + hgt, [f[2], f[1], f[0], f[3]]);
     boards.box(bx, y0 - 0.05, zf + dir * 0.85, 0.08, hgt + 0.1, 1.2);
   };
   // the shopfronts: glass with the real shop behind it, frames, automatic doors (world/shopfronts.js)
@@ -230,19 +260,67 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     tiers(B, fp, 0, [{ h: 5.4, style: 'rustic', bay: 4, f0: 0.5, f1: 0.4, cornice: { out: 0.3, h: 0.45 } }, { h: 18, style: 'classic', floors: 5, bay: 4, f0: 0.45, f1: 0.25, cornice: { out: 0.5, h: 0.6 } }], dir > 0 ? 'W' : 'E', seed++, { W: 1, E: 1 });
     fronts.addFront({ axis: 'z', plane: xf, out: -dir }, za + 0.3, zb - 0.3, { y0: CH });
   }
-  // and further along Henan Road: the street's walls, seen in perspective (simple massing, lit windows)
-  const far = new Batch(), fr = rng(77), farX = new Batch(), fr0 = rng(78);
-  for (const [x0, x1] of [[h.x1 + 5, h.x1 + 30], [h.x0 - 30, h.x0 - 5]]) for (const sgn of [-1, 1]) {
-    let z = sgn < 0 ? NJ.z0 - 34 : NJ.z1 + 34;
-    while (Math.abs(z - NJ.zc) < HL) {
-      const d = 20 + fr() * 25, hh = 18 + fr() * fr() * 60, g = new THREE.BoxGeometry(x1 - x0, hh, d), uv = g.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * d) / 3 / 64 + fr(), (uv.getY(i) * hh) / 4 / 64);
-      g.translate((x0 + x1) / 2, hh / 2, z + sgn * d / 2); far.push(g); z += sgn * (d + 0.3);
+  // ---- the city behind and around: real façades (the street's own kit), not cards ----
+  // backdrop(fp, faces, rr): one block of the 1920s-30s fabric (rusticated base, four to seven storeys of
+  // stone, deco or brick, sometimes a set-back attic), or now and then a later glass tower behind it.
+  // Faces toward the viewer at full light, the rest in shade.
+  const parkTrees = [];
+  const far = new Batch(), towerUV = (g, w, d, hh, rr) => { const uv = g.attributes.uv, ou = rr(), ov = rr(); for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * Math.max(w, d)) / 3 / 64 + ou, (uv.getY(i) * hh) / 4 / 64 + ov); };
+  const backdrop = (fp, faces, rr, { front = faces[0], tall = 0.12 } = {}) => {
+    const gains = { N: 0.6, S: 0.6, E: 0.6, W: 0.6, [front]: 1 };
+    const w = fp.x1 - fp.x0, d = fp.z1 - fp.z0;
+    if (rr() < tall && w > 14 && d > 14) {                  // a 1990s-2000s tower on a stone podium
+      tiers(B, fp, 0, [{ h: 5.4, style: 'rustic', bay: 4, f0: 0.5, f1: 0.4, cornice: { out: 0.3, h: 0.45 } }, { h: 10.8, style: 'classic', floors: 3, bay: 4, f0: 0.45, f1: 0.3, cornice: { out: 0.4, h: 0.5 } }], faces, seed++, gains);
+      const tw = Math.min(w, d) - 6, hh = 45 + rr() * 70, g = new THREE.BoxGeometry(tw, hh, tw);
+      towerUV(g, tw, tw, hh, rr); g.translate((fp.x0 + fp.x1) / 2, 16.2 + hh / 2, (fp.z0 + fp.z1) / 2); far.push(g);
+      return;
     }
+    const style = ['classic', 'deco', 'arched', 'brick', 'classic'][Math.floor(rr() * 5)], up = 10.8 + Math.floor(rr() * 5) * 3.6;
+    tiers(B, fp, 0, [
+      { h: 5.4, style: 'rustic', bay: 4, f0: 0.5, f1: 0.4, cornice: { out: 0.3, h: 0.45 } },
+      { h: up, style, floors: Math.round(up / 3.6), bay: style === 'deco' ? 3 : 4, f0: 0.45, f1: 0.25, cornice: { out: 0.5, h: 0.6 } },
+      ...(rr() < 0.35 ? [{ h: 7.2, style, floors: 2, bay: 4, inset: 2.5, f0: 0.35, f1: 0.2, cornice: { out: 0.3, h: 0.4 } }] : []),
+    ], faces, seed++, gains);
+  };
+  // a run of blocks along x (a frontage facing `front`) from xa down to xb, skipping the gaps
+  const runX = (xa, xb, z0, z1, faces, rr, gaps = [], opts) => {
+    let x = xa;
+    while (x > xb + 6) {
+      const inGap = gaps.find(([g0, g1]) => x > g0 - 0.3 && x <= g1 + 0.6);
+      if (inGap) { x = inGap[0] - 0.6; continue; }
+      let w = Math.min(x - xb, 14 + rr() * 18);
+      const cut = gaps.find(([, g1]) => g1 < x && g1 > x - w); if (cut) w = x - cut[1] - 0.6;
+      if (w > 5) backdrop({ x0: x - w, x1: x, z0, z1 }, faces, rr, opts);
+      x -= Math.max(w, 1) + 0.4;
+    }
+  };
+  // and a run along z (a frontage facing E or W)
+  const runZ = (za, zb, x0, x1, faces, rr, opts) => {
+    let z = za;
+    while (z < zb - 6) { const d = Math.min(zb - z, 16 + rr() * 22); backdrop({ x0, x1, z0: z, z1: z + d }, faces, rr, opts); z += d + 0.4; }
+  };
+  { const rb = rng(77);
+    // Henan Road, beyond the junction's own buildings, both sides, both ways
+    for (const [x0, x1, face] of [[h.x1 + 5, h.x1 + 30, 'W'], [h.x0 - 30, h.x0 - 5, 'E']]) {
+      runZ(NJ.zc - HL, NJ.z0 - 34, x0, x1, face + 'NS', rb, { front: face });
+      runZ(NJ.z1 + 34, NJ.zc + HL, x0, x1, face + 'NS', rb, { front: face });
+    }
+    // behind both frontages west of Henan Road: a first row (open where the side streets run north and
+    // south) and a deeper row that closes the side streets' views; seen over the roofs, down the side
+    // streets and across Century Square
+    const xa = h.x0 - 31, xb = NJ.xizang.x1 + 1, C = NJ.century;
+    const gapsN = njCross(1).map((c) => [c.x0, c.x1]), gapsS = [...njCross(-1).map((c) => [c.x0, c.x1]), [C.x0 - 7, C.x1 + 7]];
+    runX(xa, xb, NJ.z0 - 50, NJ.z0 - 19, 'SEW', rb, gapsN, { front: 'S' });
+    runX(xa, xb, NJ.z0 - 88, NJ.z0 - 51, 'SEW', rb, [], { front: 'S', tall: 0.3 });
+    runX(xa, xb, NJ.z1 + 19, NJ.z1 + 50, 'NEW', rb, gapsS, { front: 'N' });
+    runX(xa, C.x1 + 7, NJ.z1 + 51, NJ.z1 + 88, 'NEW', rb, [], { front: 'N', tall: 0.3 });
+    runX(C.x0 - 7, xb, NJ.z1 + 51, NJ.z1 + 88, 'NEW', rb, [], { front: 'N', tall: 0.3 });
+    runX(C.x1 + 7, C.x0 - 7, NJ.z1 + 57, NJ.z1 + 88, 'NEW', rb, [], { front: 'N', tall: 0.5 });
+    // Xizang Road's east side, north and south of the street's corner blocks, facing the road
+    runZ(NJ.zc - 165, NJ.z0 - 89, NJ.xizang.x1 + 1, NJ.xizang.x1 + 26, 'WNS', rb, { front: 'W' });
+    runZ(NJ.z1 + 89, NJ.zc + 165, NJ.xizang.x1 + 1, NJ.xizang.x1 + 26, 'WNS', rb, { front: 'W' });
   }
-  const farMat = glassByDay(new THREE.MeshBasicMaterial({ map: towerAtlas(31, 0.75) }), [0.44, 0.45, 0.47]); farMat.color.setScalar(0.85);
-  group.add(far.mesh(farMat, 'henan-walls'));
-  const trunks = new Batch(), crowns = new Batch();
+  const farMat = glassByDay(new THREE.MeshBasicMaterial({ map: towerAtlas(31, 0.75) }), [0.36, 0.42, 0.5]); farMat.color.setScalar(0.85);
   // ---- the cross streets: closed off a few metres in (roadworks hoardings), on the sides they open ----
   const hoard = (x0, x1, z0, z1) => { P.hoard.box((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(0.12, x1 - x0), 2.5, Math.max(0.12, z1 - z0)); };
   for (const c of njCross(1)) { hoard(c.x0, c.x1, NJ.z0 - 8.6, NJ.z0 - 8.48); P.paving.box((c.x0 + c.x1) / 2, -0.3, NJ.z0 - 4.3, c.x1 - c.x0, 0.3 + CH, 8.6, { tile: 2.4 }); }
@@ -260,7 +338,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     fronts.addFront({ axis: 'x', plane: zb, out: -1 }, C.x0 - 4, C.x1 + 4, { y0: CH, type: '百货' });
     for (const x of [C.x0 + 1, C.x1 - 1]) P.granite.box(x, CH, NJ.z1 + C.depth / 2, 0.4, 0.5, C.depth - 4);   // low walls down the sides
     for (let x = C.x0 + 8; x < C.x1 - 6; x += 12) for (const z of [NJ.z1 + 12, NJ.z1 + 24]) {
-      P.granite.box(x, CH, z, 2.6, 0.5, 2.6); trunks.cyl(x, CH + 0.5, z, 0.12, 0.16, 2.6, 7); crowns.add(new THREE.IcosahedronGeometry(1.9, 1), { x, y: CH + 4.2, z });   // planters, each with a tree
+      P.granite.box(x, CH, z, 2.6, 0.5, 2.6); parkTrees.push({ x, y: CH + 0.5, z, h: 6.5 + ((x + z) % 3 + 3) % 3 * 0.5, species: 'plane', seed: 700 + parkTrees.length, bare: 0.18 });   // planters, each with a plane tree (late November: turning)
       P.steel.box(x + 3, CH + 0.42, z, 1.8, 0.06, 0.5);                                                  // and a bench
     }
   }
@@ -283,27 +361,73 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     // the pedestrian railing along the kerb (Shanghai's white-and-grey steel), with its posts
     for (let z = NJ.z0 - 1; z <= NJ.z1 + 1; z += 2.2) P.steel.box(X.x1 + 0.4, CH, z, 0.06, 1.1, 0.06);
     for (const y of [0.35, 1.05]) P.steel.box(X.x1 + 0.4, CH + y, NJ.zc, 0.05, 0.05, NJ.z1 - NJ.z0 + 2);
-    // the far side: People's Square's edge and the buildings along Xizang Road, in perspective
-    for (const [za, zb] of [[NJ.zc - HZ, NJ.z0 - 2], [NJ.z1 + 2, NJ.zc + HZ]]) {
-      let z = za;
-      while (z < zb - 4) { const d = Math.min(zb - z, 18 + fr0() * 20), hh = 20 + fr0() * fr0() * 70, g = new THREE.BoxGeometry(24, hh, d), uv = g.attributes.uv;
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * d) / 3 / 64 + fr0(), (uv.getY(i) * hh) / 4 / 64);
-        g.translate(X.x0 - 14, hh / 2, z + d / 2); farX.push(g); z += d + 0.4; }
-    }
-    { const g = new THREE.BoxGeometry(60, 34, 60), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * 60) / 3 / 64, (uv.getY(i) * 34) / 4 / 64); g.translate(X.x0 - 40, 17, NJ.zc - 2); farX.push(g); }   // across the road: the New World City block
-    group.add(farX.mesh(farMat, 'xizang-walls'));
+    // across the road: Nanjing West Road runs on west between New World City (新世界城, the north-west
+    // corner, the Radisson New World's saucer-topped tower rising behind it) and People's Park (the
+    // south-west corner: trees behind a low railing); buildings line Xizang Road north and south of them
+    const W0 = X.x0, WZ0 = NJ.zc - 11, WZ1 = NJ.zc + 11, rx = rng(78);
+    P.asphalt.floor(W0 - 260, W0, WZ0 + 3.5, WZ1 - 3.5, 0, 6);
+    for (const sx of [-0.18, 0.18]) P.yellow.floor(W0 - 260, W0, NJ.zc + sx - 0.07, NJ.zc + sx + 0.07, 0.012);
+    for (const [za, zb] of [[WZ0, WZ0 + 3.5], [WZ1 - 3.5, WZ1]]) { P.paving.box(W0 - 130, -0.3, (za + zb) / 2, 260, 0.3 + CH, zb - za, { tile: 2.4 }); P.granite.box(W0 - 130, -0.3, za < NJ.zc ? zb + 0.08 : za - 0.08, 260, 0.3 + CH + 0.005, 0.16); }
+    for (const [za, zb] of [[NJ.zc - 165, WZ0 + 3.5], [WZ1 - 3.5, NJ.zc + 165]]) {      // Xizang Road's west pavement and kerb
+      P.paving.box(W0 - 3, -0.3, (za + zb) / 2, 6, 0.3 + CH, zb - za, { tile: 2.4 }); P.granite.box(W0 - 0.08, -0.3, (za + zb) / 2, 0.16, 0.3 + CH + 0.005, zb - za); }
+    // New World City: a broad 1990s block on the corner, its own LED screen over the corner
+    tiers(B, { x0: W0 - 92, x1: W0 - 4, z0: NJ.zc - 80, z1: WZ0 }, 0, [
+      { h: 6, style: 'rustic', bay: 4, f0: 0.6, f1: 0.5, cornice: { out: 0.3, h: 0.45 } },
+      { h: 28.8, style: 'deco', floors: 8, bay: 3, f0: 0.55, f1: 0.3, cornice: { out: 0.55, h: 0.7 } },
+      { h: 10.8, style: 'deco', floors: 3, bay: 3, inset: 5, f0: 0.4, f1: 0.25 },
+    ], 'ESW', 1993, { E: 1, S: 1, W: 0.6 });
+    // the Radisson Collection Hotel New World (208 m): a round shaft, the 'flying saucer' near the top, a mast
+    { const rxz = { x: W0 - 46, z: NJ.zc - 52 };
+      tower(B, { ...rxz, y0: 45.6, flood: 0.5, stages: [
+        { kind: 'cyl', w: 30, h: 128, mat: 'stone', flood: 0.35 },
+        { kind: 'cyl', w: 31, h: 1.2, mat: 'stoneDark' },
+        { kind: 'cyl', w: 46, w0: 34, h: 6, mat: 'glassDark', flood: 0.9 },
+        { kind: 'cyl', w: 34, w0: 46, h: 5, mat: 'stone', flood: 0.9 },
+        { kind: 'cyl', w: 22, h: 8, mat: 'glassDark' },
+        { kind: 'dome', w: 22, h: 4, mat: 'stone' },
+        { kind: 'pole', w: 1, h: 10 },
+      ] }); }
+    runZ(NJ.zc - 165, NJ.zc - 81, W0 - 30, W0 - 4, 'ENS', rx, { front: 'E' });
+    // People's Park: a low railing on the corner, the park's trees (world/trees.js), the city beyond
+    for (let x = W0 - 4; x > W0 - 140; x -= 2.4) P.steel.box(x, CH, WZ1 + 0.6, 0.05, 1.0, 0.05);
+    P.steel.box(W0 - 72, CH + 0.9, WZ1 + 0.6, 136, 0.05, 0.05);
+    for (let z = WZ1 + 0.6; z < NJ.zc + 130; z += 2.4) P.steel.box(W0 - 6.2, CH, z, 0.05, 1.0, 0.05);
+    P.steel.box(W0 - 6.2, CH + 0.9, (WZ1 + NJ.zc + 130) / 2, 0.05, 0.05, NJ.zc + 130 - WZ1);
+    P.paving.box(W0 - 86, -0.3, NJ.zc + 72, 160, 0.3 + CH - 0.02, 120, { tile: 2.4 });
+    { const T = (x, z) => parkTrees.push({ x, y: CH, z, h: 9 + rx() * 5, species: rx() < 0.6 ? 'camphor' : 'plane', seed: 900 + parkTrees.length });   // its edge rows only: the
+      for (let x = W0 - 10; x > W0 - 95; x -= 8.5 + rx() * 2) { T(x, WZ1 + 4 + rx()); T(x - 4, WZ1 + 11 + rx() * 2); }                       // park reads from its kerb
+      for (let z = WZ1 + 18; z < NJ.zc + 100; z += 10 + rx() * 3) T(W0 - 11 - rx(), z); }
+    runZ(NJ.zc + 132, NJ.zc + 165, W0 - 30, W0 - 4, 'ENS', rx, { front: 'E' });
+    // the vista down Nanjing West Road: the Park Hotel's quarter, a kilometre off
+    runZ(WZ0 - 40, WZ1 + 40, W0 - 300, W0 - 270, 'ENS', rx, { front: 'E', tall: 0.6 });
+    runX(W0 - 96, W0 - 268, NJ.zc - 60, WZ0, 'SEW', rx, [], { front: 'S', tall: 0.3 });
   }
-  for (const z of [NJ.z0 - h.walkTo - 0.5, NJ.z1 + h.walkTo + 0.5]) { hoard(h.x1, h.x1 + 5, z - 0.06, z + 0.06); hoard(h.x0 - 5, h.x0, z - 0.06, z + 0.06); }
-  // ---- lamp posts down both sides ----
-  const lampGlass = new Batch();
-  for (let x = -46; x > NJ.xWest + 4; x -= 24) {
-    if (x < h.x1 + 3 && x > h.x0 - 3) continue;
-    for (const z of [NJ.z0 + 4.2, NJ.z1 - 1.4]) {
-      if (METRO.some((m) => x > m.x0 - 1.5 && x < m.x1 + 1.5 && z < m.z1 + 1.5)) continue;
-      P.steel.cyl(x, CH, z, 0.07, 0.11, 6.2, 8); P.steel.box(x, 6.1, z, 1.8, 0.08, 0.08);
-      for (const dx of [-0.85, 0, 0.85]) lampGlass.add(new THREE.SphereGeometry(0.2, 12, 8), { x: x + dx, y: dx ? 5.85 : 6.55, z });
-      lights.push({ x, y: 6, z, color: new THREE.Color(1.0, 0.88, 0.72), intensity: 9, distance: 18, out: true });
+  group.add(far.mesh(farMat, 'nj-backdrop-towers'));
+  // ---- the night glow on the paving: the street is lit kerb to kerb by its shop windows, signs and
+  // screens (brightest along the frontages, never black in the middle); an additive wash that comes up
+  // with the shop lights ----
+  { const [c, x] = makeCanvas(4, 256), g = x.createLinearGradient(0, 0, 0, 256);
+    for (const [t, a] of [[0, 1], [0.12, 0.7], [0.3, 0.48], [0.5, 0.42], [0.7, 0.48], [0.88, 0.7], [1, 1]]) { const v = Math.round(a * 255); g.addColorStop(t, `rgb(${v},${v},${v})`); }   // (an alphaMap reads green)
+    x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+    // (the paving's own texture through it, so the stones still read: the wash on uv, the gradient on uv1)
+    const t = tex(c, { repeat: false }); t.channel = 1;
+    const glow = new THREE.MeshBasicMaterial({ map: M.sidewalk.map, alphaMap: t, color: new THREE.Color(1.6, 1.22, 0.88), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    asLight(glow, 'signs');                                // dusk to 11 pm, as the neon
+    const wash = new Batch();
+    for (const [xa, xb] of [[h.x1 + 0.5, -40], [NJ.xWest, h.x0 - 0.5]]) {
+      wash.floor(xa, xb, NJ.z0, NJ.z1, CH + 0.012, 2.4); const g2 = wash.list[wash.list.length - 1], uv = g2.attributes.uv, uv1 = uv.clone();
+      for (let i = 0; i < uv.count; i++) uv1.setXY(i, 0.5, (uv.getY(i) * 2.4 + NJ.z1) / (NJ.z1 - NJ.z0));
+      g2.setAttribute('uv1', uv1);
     }
+    const m = wash.mesh(glow, 'nj-night-glow'); m.renderOrder = 2; group.add(m); }
+  for (const z of [NJ.z0 - h.walkTo - 0.5, NJ.z1 + h.walkTo + 0.5]) { hoard(h.x1, h.x1 + 5, z - 0.06, z + 0.06); hoard(h.x0 - 5, h.x0, z - 0.06, z + 0.06); }
+  // ---- lamp posts: down both sides of the 2020 extension, down the golden belt west of Henan Road (layout.js njLamps) ----
+  const lampGlass = new Batch();
+  for (const [x, z] of njLamps()) {
+    const belt = x < h.x0;                                   // (one line instead of two: a little brighter each)
+    P.steel.cyl(x, CH + (belt ? 0.008 : 0), z, 0.07, 0.11, 6.2, 8); P.steel.box(x, 6.1, z, 1.8, 0.08, 0.08);
+    for (const dx of [-0.85, 0, 0.85]) lampGlass.add(new THREE.SphereGeometry(0.2, 12, 8), { x: x + dx, y: dx ? 5.85 : 6.55, z });
+    lights.push({ x, y: 6, z, color: new THREE.Color(1.0, 0.88, 0.72), intensity: belt ? 12 : 9, distance: belt ? 21 : 18, out: true });
   }
   const glow = asLight(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.7, 1.4) }), 'lamps', 0.45);
   group.add(lampGlass.mesh(glow, 'nj-lamps'));
@@ -326,7 +450,10 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     for (const z of [m.z0 - 0.06, m.z1 + 0.06]) walls.box((m.x0 + m.x1) / 2, -METRO_DEPTH, z, m.x1 - m.x0, METRO_DEPTH + CH, 0.12);
     const endX = m.top === m.x1 ? m.x0 - 0.06 : m.x1 + 0.06;
     walls.box(endX, -0.8, zc, 0.12, 0.8 + CH, wz + 0.24);                                                // (below: open on to the concourse)
-    P.dark.box(endX, CH, zc, 0.14, 3.0, wz + 0.24);                                                   // above the street: a dark glass panel
+    // above the street: the closed end, a steel-framed lit station board on its street face, glass above
+    P.steel.box(endX, CH, zc, 0.16, 2.6, wz + 0.24);
+    { const bm = asLight(new THREE.MeshBasicMaterial({ map: metroBoard(m.exit) }), 'lamps', 0.85), out = m.top === m.x1 ? -1 : 1;
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.4), bm); b.position.set(endX + out * 0.085, CH + 1.3, zc); b.rotation.y = out * Math.PI / 2; group.add(b); }
     walls.box((m.x0 + m.x1) / 2, 3.1, zc, m.x1 - m.x0 + 0.6, 0.12, wz + 0.8);                         // canopy roof frame
     // glass balustrades (three sides) and the canopy's glass
     for (const z of [m.z0, m.z1]) { glassB.box((m.x0 + m.x1) / 2, CH, z, m.x1 - m.x0, 1.1, 0.03); P.steel.box((m.x0 + m.x1) / 2, CH + 1.1, z, m.x1 - m.x0, 0.05, 0.06); }
@@ -338,7 +465,8 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     const topX = m.top + (m.top === m.x1 ? 0.15 : -0.15);
     for (const s of [1, -1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(wz + 0.4, (wz + 0.4) / 4), signMat); p.position.set(topX, 3.55, zc); p.rotation.y = s * Math.PI / 2; group.add(p); }
     const side = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.1), signMat); side.position.set((m.x0 + m.x1) / 2, 3.55, m.z1 + 0.42); group.add(side);
-    const sb = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.2, 0.8), new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.5 })); sb.position.set((m.x0 + m.x1) / 2, 3.55, m.z1 + 0.0); group.add(sb);
+    const sb = new THREE.Mesh(new THREE.BoxGeometry(4.5, 1.2, 0.8), new THREE.MeshStandardMaterial({ color: 0x8e959c, roughness: 0.35, metalness: 0.7 })); sb.position.set((m.x0 + m.x1) / 2, 3.55, m.z1 + 0.0); group.add(sb);   // brushed steel
+    const side2 = side.clone(); side2.position.z = m.z1 - 0.42; side2.rotation.y = Math.PI; group.add(side2);                          // the sign on its other face too
     lights.push({ x: (lx0 + lx1) / 2, y: -METRO_DEPTH + 2.6, z: zc, color: new THREE.Color(0.95, 0.97, 1.0), intensity: 2.2, distance: 8 });
     lights.push({ x: (m.x0 + m.x1) / 2, y: 2.8, z: zc, color: new THREE.Color(0.92, 0.96, 1.0), intensity: 5, distance: 9 });
     m.sign = { x: topX, z: zc };
@@ -352,23 +480,31 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   signAt.draw(); bladeAt.draw(); loadSignFonts().then(() => { signAt.draw(); bladeAt.draw(); });
   const pageMats = (list, atlas, make) => list.forEach((b, k) => { if (b && b.list.length) group.add(b.mesh(make(atlas.textures[k]), `nj-signs-${k}`)); });
   const boardMat = new THREE.MeshStandardMaterial({ color: 0x1b1916, metalness: 0.6, roughness: 0.4 });
+  addFloodWallFronts(fronts);                            // the flood wall's shops on the Bund (world/floodWall.js) share these rooms
   group.add(fronts.build());
   pageMats(signs, signAt, (t) => { const m = new THREE.MeshBasicMaterial({ map: t }); m.color.setScalar(1.35); return asLight(m, 'signs', 0.62); });
   pageMats(letters, signAt, (t) => { const m = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5 }); m.color.setScalar(1.5); return asLight(m, 'signs', 0.7); });
   pageMats(blades, bladeAt, (t) => { const m = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }); m.color.setScalar(1.5); return asLight(m, 'signs', 0.6); });
   group.add(boards.mesh(boardMat, 'nj-sign-boards'));
-  group.add(P.belt.mesh(new THREE.MeshStandardMaterial({ color: 0x7a2e28, roughness: 0.32, metalness: 0.05 }), 'nj-golden-belt'));
+  { // polished red granite: speckled, slab joints every 1.6 m
+    const [c, x] = makeCanvas(256, 256), r0 = rng(1999);
+    x.fillStyle = '#6b2a22'; x.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 2600; i++) { const v = r0(); x.fillStyle = v < 0.45 ? 'rgba(40,12,10,0.55)' : v < 0.8 ? 'rgba(170,90,78,0.45)' : 'rgba(225,200,190,0.5)'; x.fillRect(r0() * 256, r0() * 256, 1 + r0() * 2, 1 + r0() * 2); }
+    x.fillStyle = 'rgba(20,8,6,0.8)'; x.fillRect(0, 0, 256, 2); x.fillRect(0, 0, 2, 256);
+    const belt = mirrorPeople(new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.3, metalness: 0.05 }), { sheen: 1.5 });   // (polished: people show in it)
+    group.add(P.belt.mesh(belt, 'nj-golden-belt'));
+    createBronzeCovers(group, CH + 0.009); }                 // its 37 bronze drain covers (world/njCovers.js)
   group.add(P.paving.mesh(M.sidewalk, 'nj-paving'), P.asphalt.mesh(M.asphalt, 'henan-asphalt'), P.granite.mesh(M.granite, 'nj-granite'));
   const paint = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.6 }), yellow = new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 });
   group.add(P.paint.mesh(paint, 'henan-paint'), P.yellow.mesh(yellow, 'henan-yellow'));
   const steel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.85, roughness: 0.35 });
-  if (trunks.list.length) group.add(trunks.mesh(new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.9 }), 'nj-trunks'), crowns.mesh(new THREE.MeshStandardMaterial({ color: 0x3f6b3a, roughness: 0.85, flatShading: true }), 'nj-crowns'));
   group.add(P.steel.mesh(steel, 'nj-steel'), P.hoard.mesh(new THREE.MeshStandardMaterial({ color: 0x2f6aa8, roughness: 0.7 }), 'nj-hoarding'));
   group.add(P.tile.mesh(new THREE.MeshStandardMaterial({ color: 0x8e8b86, roughness: 0.35 }), 'metro-landing'), walls.mesh(new THREE.MeshStandardMaterial({ color: 0xa9aba9, roughness: 0.45 }), 'metro-walls'));
-  group.add(P.dark.mesh(new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.15, metalness: 0.6 }), 'metro-panels'));
+  if (!P.dark.empty) group.add(P.dark.mesh(new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.15, metalness: 0.6 }), 'metro-panels'));
   group.add(glassB.mesh(glassMat, 'metro-glass'), strips.mesh(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.7) }), 'metro-strips'));
   return {
     group, lights, doors: doorList, fronts, signAtlas: signAt, bladeAtlas: bladeAt, placed: PLACED,
+    trees: parkTrees,                                    // for world/trees.js (Century Square, People's Park)
     update(t) { scrTex.offset.y = (Math.floor(t / 6) % 4) * 0.25; },
     // the season's decorations: date = { m, d }
     season(date) { xmas.visible = !!date && ((date.m === 11 && date.d >= 22) || date.m === 12 || (date.m === 1 && date.d <= 3)); },

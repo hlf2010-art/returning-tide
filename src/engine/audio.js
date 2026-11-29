@@ -204,11 +204,15 @@ export function createAudio() {
     }
   }
 
+  // whoever wants to know a ship sounded (world/pulse.js turns heads toward the river): fn(x, z)
+  const hornHeard = new Set();
+  const heard = (x, z) => { for (const fn of hornHeard) try { fn(x, z); } catch (e) { /* */ } };
   function horn() {
     // a far ship on the Huangpu: three detuned notes, out over the water
     stats.horns++;
     const t = ctx.currentTime, g = gainNode(0), f = filt('lowpass', 420), p = panner(60, 1);
-    place(p, 220, 2, (Math.random() - 0.5) * 600, 0.001);
+    const hz = (Math.random() - 0.5) * 600;
+    place(p, 220, 2, hz, 0.001); heard(220, hz);
     const peak = 0.5 + Math.random() * 0.3, len = 3.5 + Math.random() * 2.5, base = 0.92 + Math.random() * 0.16;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 0.5); g.gain.setValueAtTime(peak, t + len - 1); g.gain.exponentialRampToValueAtTime(0.0005, t + len + 2.5);
     for (const hz of [98, 123.5, 147]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz * base; o.connect(f); o.start(t); o.stop(t + len + 2.6); }
@@ -276,6 +280,7 @@ export function createAudio() {
       burst(t + 0.07, { type: 'bandpass', f: 1800, q: 1.2, gain: 0.24 * level, attack: 0.001, decay: 0.045 });
     } else if (name === 'shiphorn') {
       // a ship's horn: a long low chord, swelling and dying, as a boat pulls away
+      heard(null, null);
       const g = gainNode(0), lp = filt('lowpass', 520, 0.7); lp.connect(g).connect(env || sfx);
       for (const f of [98, 147, 196]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = Math.random() * 6 - 3; o.connect(lp); o.start(t); o.stop(t + 2.6); }
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.09 * level, t + 0.25); g.gain.setValueAtTime(0.09 * level, t + 1.9); g.gain.linearRampToValueAtTime(0, t + 2.5);
@@ -286,6 +291,21 @@ export function createAudio() {
         e.gain.setValueAtTime(0, t0); e.gain.linearRampToValueAtTime(g * level, t0 + 0.004); e.gain.exponentialRampToValueAtTime(0.0006, t0 + d);
         o.connect(e).connect(sfx); o.start(t0); o.stop(t0 + d + 0.05);
       }
+    } else if (name === 'thunder') {
+      // thunder: a crack (near) and a long low roll, filtered noise swelling and dying over a few seconds
+      burst(t, { buffer: buf, type: 'lowpass', f: 900, q: 0.6, gain: 0.25 * level, attack: 0.01, decay: 0.25, rate: 0.9 });
+      for (let i = 0; i < 6; i++) burst(t + 0.15 + i * 0.45 + Math.random() * 0.3, { buffer: buf, type: 'lowpass', f: 160 + Math.random() * 120, q: 0.5, gain: (0.32 - i * 0.04) * level, attack: 0.25, decay: 0.9 + Math.random() * 0.6, rate: 0.5 });
+    } else if (name === 'liftBell') {
+      // a lift arriving: one soft stroke on the hall lantern's gong (a low bell, its partials dying slowly)
+      for (const [k, g, d] of [[1, 0.075, 1.8], [2.01, 0.026, 1.0], [2.93, 0.016, 0.6], [4.16, 0.007, 0.3]]) {
+        const o = ctx.createOscillator(), e = gainNode(0); o.type = 'sine'; o.frequency.value = 698 * k;
+        e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g * level, t + 0.006); e.gain.exponentialRampToValueAtTime(0.0005, t + d);
+        o.connect(e).connect(sfx); o.start(t); o.stop(t + d + 0.05);
+      }
+    } else if (name === 'click') {
+      // a button pressed: a short dry click
+      burst(t, { type: 'bandpass', f: 3000, q: 1.4, gain: 0.2 * level, attack: 0.001, decay: 0.016 });
+      burst(t + 0.05, { type: 'bandpass', f: 2200, q: 1.2, gain: 0.1 * level, attack: 0.001, decay: 0.012 });
     } else if (name === 'chime') {
       // an achievement: three rising bell notes
       [1047, 1319, 1568].forEach((f, i) => ping(t + i * 0.11, f, 0.06 * level, 0.5));
@@ -413,6 +433,7 @@ export function createAudio() {
   const muteListeners = new Set();
   return {
     start, step, cue,
+    onHorn(fn) { hornHeard.add(fn); return () => hornHeard.delete(fn); },
     // per frame: listener position, the crossing's vehicles, how much an NPC is speaking (0..1)
     update(dt, x, { z = 0, vehicles = null, speech = 0 } = {}) {
       if (!ctx) return;
@@ -541,10 +562,12 @@ export function createAudio() {
       if (!ctx || !wind) return out;
       const att = (d, ref, ro) => ref / (ref + ro * (Math.max(d, ref) - ref));
       const wx = windExp ? windExp.gain.value : 1, rx = riverExp ? riverExp.gain.value : 1;
-      out.push({ id: 'wind', kind: 'wind', level: wind.wg.gain.value * 0.6 * wx });
+      // the synthesised wind, river and city wash, as far as they are still up (useBeds fades them out)
+      const sw = synth.wind ? synth.wind.gain.value : 1, sr = synth.river ? synth.river.gain.value : 1, sc = synth.city ? synth.city.gain.value : 1;
+      out.push({ id: 'wind', kind: 'wind', level: wind.wg.gain.value * 0.6 * wx * sw });
       if (wind.leaves.gain.value > 0.001) out.push({ id: 'leaves', kind: 'wind', level: wind.leaves.gain.value });
-      out.push({ id: 'river', kind: 'water', level: 0.4 * rx * att(Math.abs(32 - lx), 6, 1) });
-      out.push({ id: 'city', kind: 'traffic', level: 0.9 * 0.05 * att(Math.hypot(-150 - lx, 0.3 * lz), 40, 1) });
+      out.push({ id: 'river', kind: 'water', level: 0.4 * rx * sr * att(Math.abs(32 - lx), 6, 1) });
+      out.push({ id: 'city', kind: 'traffic', level: 0.9 * 0.05 * sc * att(Math.hypot(-150 - lx, 0.3 * lz), 40, 1) });
       if (murmur) { out.push({ id: 'murmur', kind: 'chatter', level: murmur.g.gain.value }); if (murmur.street) out.push({ id: 'nanjing-din', kind: 'chatter', level: murmur.street.gain.value }); }
       if (rain) out.push({ id: 'rain', kind: 'rain', level: rain.g.gain.value });
       if (boat) out.push({ id: 'boat', kind: 'boat', level: boat.bg.gain.value * 0.3 });

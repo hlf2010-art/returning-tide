@@ -13,6 +13,7 @@ import { DRIVER_EN } from '../../src/world/driversEn.js';
 import { BARKS } from '../../src/world/barks.js';
 import { CALLS } from '../../src/world/agenda.js';
 import { enText } from '../../src/world/agendaEn.js';
+import { AIA_TALK, AIA_EVENTS } from '../../src/world/aiaTalk.js';
 
 const out = new Map();   // zh text -> { who, zh, en }
 const cjk = /[一-鿿]/;
@@ -32,6 +33,8 @@ for (const [kind, set] of Object.entries(BARKS)) for (const list of Object.value
   if (b.lang === 'en') add(`bump:${kind}`, b.zh, b.t); else add(`bump:${kind}`, b.t, b.en);
 }
 for (const c of Object.values(CALLS)) for (const l of c.lines) if (l.text && l.who !== 'me') add(l.who, l.text, l.en);
+// the AIA lobby's agents and clients (Shanghainese is subtitles only)
+for (const exs of [...Object.values(AIA_TALK), ...Object.values(AIA_EVENTS)]) for (const ex of exs) for (const [who, zh, en, lang] of ex) if (lang !== 'wuu') add(`aia:${who}`, zh, en);
 
 // ---- inline lines in the source ----
 const FILE_SPEAKER = { 'carSale.js': 'vivian' }, LINE_FNS = new Set(['T', 'B']);
@@ -48,6 +51,11 @@ for (const f of files('src')) {
   walk.full(ast, (n) => {
     if (n.type === 'CallExpression') {
       const name = n.callee.type === 'Identifier' ? n.callee.name : n.callee.type === 'MemberExpression' && n.callee.property.name;
+      // the Peace Ambassador at the lifts (world/interiors.js): liftSay(zh, en, secs), either may be a ? : of two lines
+      if (name === 'liftSay' && n.arguments.length >= 2) {
+        const [a0, a1] = n.arguments, pair = (z, e) => { const zh = lit(z), en = lit(e); if (zh && cjk.test(zh)) add('hotellift', zh, en); };
+        if (a0.type === 'ConditionalExpression' && a1.type === 'ConditionalExpression') { pair(a0.consequent, a1.consequent); pair(a0.alternate, a1.alternate); } else pair(a0, a1);
+      }
       if (name === 'say' && n.arguments.length >= 3) {
         // say(who, zh, en) or say(label, whoKey, zh, en): the first Chinese literal is the line
         const args = n.arguments.map(lit), i = args.findIndex((x) => x && cjk.test(x) && x.length > 2 && !/^[\u4e00-\u9fff]{1,5}$/.test(x));
@@ -71,6 +79,8 @@ for (const f of files('src')) {
     if (n.type === 'Property' && n.key && n.key.name === 'text' && FILE_SPEAKER[base]) { const t = tCall(n.value); if (t) add(FILE_SPEAKER[base], t[0], t[1]); }
   });
 }
+// Shanghainese lines (the AIA lobby's) are subtitles only, however the source parse found them
+for (const exs of [...Object.values(AIA_TALK), ...Object.values(AIA_EVENTS)]) for (const ex of exs) for (const [, zh, , lang] of ex) if (lang === 'wuu') out.delete(zh.trim());
 const list = [...out.values()].map((l) => ({ ...l, en: l.en || (enText(l.zh) !== l.zh ? enText(l.zh) : '') }));
 process.stdout.write(JSON.stringify(list, null, 1));
 const by = {}; for (const l of list) by[l.who] = (by[l.who] || 0) + 1;

@@ -1028,8 +1028,16 @@ pixels being drawn. `?gfx=low|mac|high|ultra` and `?lod=` override for a session
 About 380 people at medium detail (≈170 low, ≈610 high, ≈910 ultra): tourists from across China and
 abroad, locals on their way somewhere, older couples, people waiting for buses, and tour groups
 following a guide with a coloured flag (who talks to the group now and then: eight voiced lines), from
-16 Rocketbox people in all (13 of them in the crowd: Chinese, East Asian, European and African visitors,
-dressed for November). They walk a network of lanes
+29 Rocketbox people in all (28 bodies in the crowd, among them older men, a schoolboy in a track-suit uniform
+and children; Crowds Low loads only the first 15). Each body is shared out evenly and never twice in a row (a
+couple, a family, a tour group are always different bodies), and **everyone is dressed as themselves**
+(`world/crowdLooks.js`): their jacket or jumper and their trousers or skirt re-dyed to a colour Shanghai wears in
+late November (the cloth's folds kept: the dye goes by texture island, so a jacket is dyed collar to hem), suits
+dyed as one cloth, their own hair colour (black, browns, dyed teas; grey to silver for the old), a little taller or
+shorter, slimmer or broader, and (near you) scarves, beanies and caps, glasses, face masks fitted to the face,
+backpacks and cross-body bags. The same look at every distance: the full person, the middle tier (per instance)
+and the far card (its tint). Check them all in a line-up at `/tools/characters/crowd.html` (`?zones=1` shows
+what counts as top and bottom). They walk a network of lanes
 laid on the real walkable ground (the promenade's main and inner walks, both pavements of Zhongshan
 Road, Hankou Road, the stair, Nanjing Road out to Henan Road, the metro stairs), keep to the right, give
 each other room, step round you and the street furniture, never into a wall or onto the road except on
@@ -1037,7 +1045,8 @@ a zebra on the green man (the signal holds while stragglers finish crossing; car
 Tourists stop at the river railing to photograph Pudong or take a selfie; tour groups gather there
 round the guide; on Nanjing Road people stop at the shop windows and photograph the neon. Most people arrive up the metro stairs at Henan Road or from the ends of the
 promenade, and new people only appear where you can't see them appear. The nearest 8–40 (by detail
-level) are full Rocketbox people with motion-captured walks, phones raised for photos, the guide's flag
+level; those in view first, so the full people are the ones you can see: anyone within 3 m counts whichever
+way you face, someone behind you counts as three times as far; `engine/crowd.js` nearRank) are full Rocketbox people with motion-captured walks, phones raised for photos, the guide's flag
 in hand and real shadows; you can bump into them and talk to them (T). Everyone further away is an
 impostor: each avatar is photographed at load from 8 sides in 8 steps of its walk, plus standing and
 phone poses, into one atlas (130 small renders at load: well under a second on a real GPU, about 30 s
@@ -1215,6 +1224,26 @@ The clock (4 game seconds per real second) now drives the light. One pure functi
     back; they may send you the price of a coffee on Xinyu (in-game money).
   Each speaks in recorded voices. Off for measurement tools (`?q=`) unless `?moments`.
   `node tools/streetwalk.mjs` walks through all of it.
+
+## Delivery riders at work (`src/engine/ebikes.js`, `src/world/ebikeView.js`, `src/world/riderLines.js`)
+
+E-bikes run Henan Road's kerb lanes, Hankou Road and Jiujiang Road (never the Bund road or Nanjing Road).
+About a third are couriers in the game's three invented liveries (yellow, Wanji orange, Jingsong blue),
+the same bodies and jackets as the riders who walk Nanjing Road's deliveries in from the cross streets.
+
+- **Pickups.** A courier pulls in at the kerb by Linger on Hankou Road (7:30 to 20:00) or by a Henan Road
+  corner (the shops' hours), gets off, hurries to the takeaway hatch (or round the corner and in through a
+  Nanjing Road shop's automatic doors), waits on the phone, comes back with a kraft coffee bag or a carrier
+  bag, opens the box's lid, puts it in, shuts it and rides off. One courier at a counter at a time. The one
+  near you is a full animated person; further off they wait on the bike.
+- **Phones.** Couriers' phones sit in a clamp on the bars, the map lit. Riding, a call goes under the helmet;
+  stopped at a red, most look at the phone (one-handed over the bars) or call with it at the ear (the screen
+  dark); some pull in just to answer. Commuters check theirs at the lights too.
+- **What you hear** within a few metres: calls to customers, the shop, home ("喂，您好，外卖到了……"), the
+  order number at the hatch and the barista's reply, the app's order alert, "借过借过！" when you're in the
+  way, now and then an older rider in Shanghainese (subtitles only). Voiced like every scripted line.
+- **Settings.** Crowds Low: one courier on foot at a time and no phone poses on the bikes; Medium two; High
+  three. The riders are instanced (a mesh per avatar and pose, the scooters, the lids and the phones).
 
 ## Places: a shengjian shop and the river cruise (phase 4.4)
 

@@ -1,11 +1,14 @@
 // Street level: Zhongshan East 1st Road, Hankou Road and what stands on them.
 import * as THREE from 'three';
-import { L, roadLamps, ROAD_LAMP_WEST_OFFSET, taxi, sedan, bikes, stall, streetTrees, crossing, sideStreets } from './layout.js';
+import { L, roadLamps, ROAD_LAMP_WEST_OFFSET, taxi, sedan, bikes, stall, streetTrees, bundTrees, crossing, sideStreets } from './layout.js';
 import { batchSet, flush, Batch } from './geo.js';
-import { makeCanvas, tex, rng, FONT, glowTexture } from './canvas.js';
+import { makeCanvas, tex, rng, FONT, glowTexture, fitText, grain } from './canvas.js';
+import { createRoadMarkings } from './roadMarkings.js';
+import { sharedFleet } from './fleet.js';
+const grainOver = (ctx) => grain(ctx, 256, 256, 14, 5);
 import { T } from './text.js';
 
-const FAR = 430, S = L.street, CH = L.curbH;
+const FAR = 430, S = L.street, CH = L.curbH, K = 0.16;   // K: a granite kerb's width
 const std = (o) => new THREE.MeshStandardMaterial(o);
 
 function sign(w, h, draw, { emissive = 0.3, px = 256 } = {}) {
@@ -21,19 +24,22 @@ function ground(B) {
   B.asphalt.floor(L.westCurbX, L.eastCurbX, -FAR, FAR, 0, 6);
   B.asphalt.floor(-200, L.westCurbX, -S.roadHalfW, S.roadHalfW, 0, 6);
   // the west sidewalk (and its kerb) runs the length of the Bund, broken where a road comes out
-  const gaps = [[-S.roadHalfW, S.roadHalfW], ...sideStreets.map((st) => [st.zc - st.roadHalfW, st.zc + st.roadHalfW])].sort((a, b) => a[0] - b[0]);
-  let from = -FAR;
-  for (const [g0, g1] of [...gaps, [FAR, FAR]]) {
+  const gaps = [[-S.roadHalfW, S.roadHalfW, K], ...sideStreets.map((st) => [st.zc - st.roadHalfW, st.zc + st.roadHalfW, st.pedestrian ? 0 : K])].sort((a, b) => a[0] - b[0]);
+  let from = -FAR, kFrom = 0;
+  for (const [g0, g1, kg] of [...gaps, [FAR, FAR, 0]]) {
     if (g0 > from) {
       const zc = (from + g0) / 2, len = g0 - from;
-      B.sidewalk.box((L.facadeX + L.westCurbX) / 2, -0.3, zc, 6, 0.3 + CH, len, { tile: 2.4 });
+      // (the paving stops at the back of each kerb: a kerb inside the paving's box shares its face with it, and
+      // the two fight for every pixel down the kerb's length, a flicker along both edges of every street)
+      const p0 = from + kFrom, p1 = g0 - kg;                          // (Nanjing Road's paving meets the pavement flush)
+      B.sidewalk.box((L.facadeX + L.westCurbX + K) / 2, -0.3, (p0 + p1) / 2, L.westCurbX + K - L.facadeX, 0.3 + CH, p1 - p0, { tile: 2.4 });
       B.granite.box(L.westCurbX + 0.08, -0.3, zc, 0.16, 0.3 + CH + 0.005, len);
     }
-    from = g1;
+    from = g1; kFrom = kg;
   }
   for (const s of [-1, 1]) {
-    const sz = s * (S.halfW + S.roadHalfW) / 2;
-    B.sidewalk.box((-200 + L.facadeX) / 2, -0.3, sz, 166, 0.3 + CH, S.halfW - S.roadHalfW, { tile: 2.4 }); // Hankou Rd sidewalks
+    const sz = s * (S.halfW + S.roadHalfW + K) / 2;
+    B.sidewalk.box((-200 + L.facadeX) / 2, -0.3, sz, 166, 0.3 + CH, S.halfW - S.roadHalfW - K, { tile: 2.4 }); // Hankou Rd sidewalks
     B.granite.box((-200 + L.westCurbX) / 2, -0.3, s * (S.roadHalfW + 0.08), 172, 0.3 + CH + 0.005, 0.16);
   }
   // Jiujiang Road and Nanjing Road East: carriageway, pavements both sides, kerbs, a zebra at the mouth
@@ -41,7 +47,7 @@ function ground(B) {
     if (st.pedestrian) continue;                                       // Nanjing Road: world/nanjingRoad.js paves it
     const x0 = st.xEnd - 1.5, rz0 = st.zc - st.roadHalfW, rz1 = st.zc + st.roadHalfW;
     B.asphalt.floor(x0, L.westCurbX, rz0, rz1, 0, 6);
-    for (const [a, b] of [[st.z0, rz0], [rz1, st.z1]]) {
+    for (const [a, b] of [[st.z0, rz0 - K], [rz1 + K, st.z1]]) {
       if (b - a < 0.2) continue;
       B.sidewalk.box((x0 + L.facadeX) / 2, -0.3, (a + b) / 2, L.facadeX - x0, 0.3 + CH, b - a, { tile: 2.4 });
     }
@@ -49,6 +55,9 @@ function ground(B) {
   }
   B.sidewalk.box((L.eastCurbX + L.wallX) / 2, -0.3, 0, 6, 0.3 + CH, FAR * 2, { tile: 2.4 });           // east sidewalk
   B.granite.box(L.eastCurbX - 0.08, -0.3, 0, 0.16, 0.3 + CH + 0.005, FAR * 2);
+  // the furniture strip along the river-side kerb (trees, planters, cabinets): dark granite setts, as laid
+  B.setts.floor(L.eastCurbX, L.eastCurbX + 1.85, -FAR, -3.6, CH + 0.003, 0.6);
+  B.setts.floor(L.eastCurbX, L.eastCurbX + 1.85, 3.6, FAR, CH + 0.003, 0.6);
 
   // markings: six lanes, double yellow, zebra at the foot of the stair
   const y = 0.012, xs = [-23.2, -19.6, -12.4, -8.8];
@@ -65,6 +74,23 @@ function ground(B) {
   B.paint.floor(-27.3, -16.4, -5.6, -5.2, y); B.paint.floor(-15.6, -4.7, 5.2, 5.6, y);
   for (let z = -3.4; z < 3.2; z += 0.9) B.paint.floor(-33.4, -30.2, z, z + 0.45, y);                   // zebra across Hankou Rd
   for (const st of sideStreets) if (!st.pedestrian) for (let z = st.zc - st.roadHalfW + 0.3; z < st.zc + st.roadHalfW - 0.3; z += 0.9) B.paint.floor(-33.4, -30.2, z, z + 0.45, y);
+  // the kerbs' paint, as on Zhongshan Road: on the river side a solid yellow line along the kerb (no stopping)
+  // and its top painted yellow; on the building side the kerb top banded yellow and black (bus stops and
+  // crossings left bare)
+  const kerbTop = CH + 0.0065;
+  for (const [a, b] of [[-FAR, -241], [-223, -49], [-31, -3.6], [3.6, FAR]]) {
+    B.paintYellow.floor(L.eastCurbX - 0.32, L.eastCurbX - 0.17, a, b, y);
+    B.paintYellow.floor(L.eastCurbX - 0.155, L.eastCurbX - 0.005, a, b, kerbTop);
+  }
+  for (let z = -FAR; z < FAR; z += 2) {
+    if (Math.abs(z) < 4.5 || sideStreets.some((st) => z > st.zc - st.roadHalfW - 1 && z < st.zc + st.roadHalfW + 1) || Math.abs(z - 46) < 7 || Math.abs(z + 180) < 7) continue;
+    B.paintYellow.floor(L.westCurbX + 0.005, L.westCurbX + 0.155, z, z + 1, kerbTop);
+    B.kerbBlack.floor(L.westCurbX + 0.005, L.westCurbX + 0.155, z + 1, z + 2, kerbTop);
+  }
+  // speed humps: yellow-and-black rubber across Hankou Road and Jiujiang Road, a car's length short of their zebras
+  const hump = (x, z0, z1) => { for (let z = z0, k = 0; z < z1 - 0.01; z += 0.5, k++) (k % 2 ? B.humpK : B.humpY).box(x, 0, z + 0.25, 0.36, 0.045, 0.49); };
+  hump(-38.5, -S.roadHalfW + 0.1, S.roadHalfW - 0.1);
+  for (const st of sideStreets) if (!st.pedestrian) hump(-38.5, st.zc - st.roadHalfW + 0.1, st.zc + st.roadHalfW - 0.1);
   // manholes
   for (const [x, z] of [[-20, 9], [-10.5, -22], [-62, 1.2], [-44, -1.5], [-14, 48]]) B.iron.cyl(x, 0.002, z, 0.36, 0.36, 0.012, 20);
 }
@@ -83,9 +109,19 @@ function roadLamp(B, x, z, armDir) {
   B.lampGlass.add(new THREE.SphereGeometry(0.2, 10, 8), { x, y: CH + 8.85, z });
 }
 
+// a parked car: the real model from the shared fleet (world/fleet.js), the code-built car only where there's no
+// document (tests). Its holder stays in the street group; the fleet draws the body wherever it is.
 function car(group, { x, z, yaw }, paint, isTaxi) {
+  const y = x < L.eastCurbX ? 0 : CH;
+  if (typeof document !== 'undefined') {
+    const holder = new THREE.Object3D(); holder.name = isTaxi ? 'parked-taxi' : 'parked-sedan';
+    holder.position.set(x, y, z); holder.rotation.y = yaw; group.add(holder);
+    const c = sharedFleet().add(isTaxi ? 'taxi-han' : 'byd-han', { paint });
+    c.obj = holder; c.visible = true;
+    return;
+  }
   const { g } = buildCar(paint, isTaxi);
-  g.position.set(x, x < L.eastCurbX ? 0 : CH, z); g.rotation.y = yaw;
+  g.position.set(x, y, z); g.rotation.y = yaw;
   group.add(g);
 }
 
@@ -179,7 +215,7 @@ function barrierRow(B, x0, x1, y, z) {
 
 export function createStreet(M) {
   const group = new THREE.Group(); group.name = 'street';
-  const B = batchSet(['asphalt', 'sidewalk', 'granite', 'paint', 'paintYellow', 'iron', 'lampGlass', 'steel', 'wood',
+  const B = batchSet(['asphalt', 'sidewalk', 'setts', 'granite', 'paint', 'paintYellow', 'kerbBlack', 'humpY', 'humpK', 'leafGold', 'iron', 'lampGlass', 'steel', 'wood',
     'hoarding', 'red', 'white', 'bikeY', 'bikeB', 'rubber', 'bark', 'leafAutumn', 'leafLitter', 'canvas', 'glassDark2', 'shutter']);
   ground(B);
   for (const z of roadLamps) { roadLamp(B, L.eastCurbX + 0.5, z); roadLamp(B, L.westCurbX - 0.5, z + ROAD_LAMP_WEST_OFFSET); }
@@ -213,13 +249,13 @@ export function createStreet(M) {
     const sx = st.xEnd - 0.5, w = st.z1 - st.z0;
     B.hoarding.box(sx, 0, st.zc, 0.12, 2.5, w);
     for (let z = st.z0; z <= st.z1; z += 1.85) B.steel.box(sx + 0.08, 0, z, 0.06, 2.6, 0.06);
-    B.paintYellow.box(sx + 0.07, 2.3, st.zc, 0.02, 0.2, w);
+    B.humpY.box(sx + 0.07, 2.3, st.zc, 0.02, 0.2, w);
   }
   // Hankou Road ends at a construction hoarding
   const hx = S.xEnd - 0.5;
   B.hoarding.box(hx, 0, 0, 0.12, 2.5, S.halfW * 2);
   for (let z = -S.halfW; z <= S.halfW; z += 1.85) B.steel.box(hx + 0.08, 0, z, 0.06, 2.6, 0.06);
-  B.paintYellow.box(hx + 0.07, 2.3, 0, 0.02, 0.2, S.halfW * 2);
+  B.humpY.box(hx + 0.07, 2.3, 0, 0.02, 0.2, S.halfW * 2);
   place(group, sign(7.2, 1.25, (c, w, h) => {
     c.fillStyle = '#1b4c9c'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.font = `700 ${h * 0.5}px ${FONT.sans}`; c.fillText(T.hoarding, w / 2, h * 0.5);
@@ -228,7 +264,7 @@ export function createStreet(M) {
     c.fillStyle = '#f2c81a'; c.fillRect(0, 0, w, h); c.strokeStyle = '#111'; c.lineWidth = 10; c.strokeRect(8, 8, w - 16, h - 16);
     c.fillStyle = '#111'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.font = `700 ${h * 0.2}px ${FONT.sans}`; T.hoardingSub.split('　').forEach((s, i) => c.fillText(s, w / 2, h * (0.3 + i * 0.26)));
-    c.font = `700 ${h * 0.085}px ${FONT.sans}`; c.fillText(T.hoardingEn, w / 2, h * 0.82);
+    c.font = `700 ${h * 0.085}px ${FONT.sans}`; fitText(c, T.hoardingEn, w / 2, h * 0.82, w * 0.92);
   }, { emissive: 0.3 }), hx + 0.6, 1.3, -5.0, Math.PI / 2);
   B.steel.box(hx + 0.58, 0, -5.0, 0.04, 0.8, 1.0);
   // amber beacons on the hoarding (they blink)
@@ -262,23 +298,58 @@ export function createStreet(M) {
 
   // ---- Hankou Road, north side: the sundries shop, shuttered fronts, and Old Zhou's stall ----
   const wz = -S.halfW + 0.02;
+  // the shop's front at ~300 px/m (it's seen from a step away): the window full of goods on the left, the
+  // aluminium-framed glass door on the right standing ajar onto the dim shop, the 营业中 card hung inside it
   const shopGlass = sign(4.6, 2.5, (c, w, h) => {
-    const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#fff1c8'); g.addColorStop(1, '#e2b877');
+    const u = h / 256, r = rng(5);
+    const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#fff3d0'); g.addColorStop(1, '#dcb070');
     c.fillStyle = g; c.fillRect(0, 0, w, h);
-    const r = rng(5);
-    for (let row = 0; row < 4; row++) {                                          // shelves of bottles, cartons, instant noodles
+    // shelves of cigarettes (cartons), liquor, drinks and instant noodles, each pack with a label band and a lit top
+    for (let row = 0; row < 4; row++) {
       const y = h * (0.2 + row * 0.19);
-      c.fillStyle = '#4a3320'; c.fillRect(w * 0.03, y, w * 0.6, 6);
-      for (let x = w * 0.04; x < w * 0.62; x += 10 + r() * 10) {
-        const bh = 14 + r() * 26; c.fillStyle = `hsl(${Math.floor(r() * 360)},${40 + r() * 40}%,${30 + r() * 30}%)`;
-        c.fillRect(x, y - bh, 8 + r() * 7, bh);
+      c.fillStyle = '#4a3320'; c.fillRect(w * 0.03, y, w * 0.6, 6 * u); c.fillStyle = 'rgba(255,240,200,0.5)'; c.fillRect(w * 0.03, y, w * 0.6, 1.2 * u);
+      for (let x = w * 0.04; x < w * 0.62;) {
+        const bw = (7 + r() * 8) * u, bh = (14 + r() * 26) * u, hue = Math.floor(r() * 360), bottle = row === 1 && r() < 0.6;
+        if (bottle) {
+          c.fillStyle = `hsl(${hue},45%,${22 + r() * 20}%)`; c.fillRect(x + bw * 0.15, y - bh * 0.7, bw * 0.7, bh * 0.7); c.fillRect(x + bw * 0.38, y - bh, bw * 0.24, bh * 0.32);
+          c.fillStyle = 'rgba(255,250,235,0.85)'; c.fillRect(x + bw * 0.2, y - bh * 0.5, bw * 0.6, bh * 0.2);
+        } else {
+          c.fillStyle = `hsl(${hue},${40 + r() * 40}%,${30 + r() * 30}%)`; c.fillRect(x, y - bh, bw, bh);
+          c.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.75)' : 'rgba(255,220,60,0.8)'; c.fillRect(x + 1 * u, y - bh * 0.62, bw - 2 * u, bh * 0.18);
+          c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x, y - bh, bw, 1.5 * u); c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(x + bw - 1.2 * u, y - bh, 1.2 * u, bh);
+        }
+        x += bw + (1 + r() * 2) * u;
       }
     }
-    c.fillStyle = '#3a2a1c'; c.fillRect(0, h * 0.8, w * 0.64, h * 0.2);          // counter
-    c.fillStyle = '#20150e'; c.fillRect(w * 0.64, 0, 10, h); c.fillRect(0, 0, w, 8); c.fillRect(w * 0.31, 0, 6, h * 0.8);
-    c.fillStyle = 'rgba(40,24,10,0.55)'; c.fillRect(w * 0.66, h * 0.08, w * 0.32, h * 0.92);   // door, ajar and dim
-    c.fillStyle = '#d33'; c.font = `700 ${h * 0.07}px ${FONT.sans}`; c.fillText(T.shopOpen, w * 0.72, h * 0.3);
-  }, { emissive: 0.9 });
+    // the counter: a glass cigarette case on a dark base, packs laid out flat inside
+    c.fillStyle = '#3a2a1c'; c.fillRect(0, h * 0.8, w * 0.64, h * 0.2);
+    c.fillStyle = 'rgba(200,225,235,0.35)'; c.fillRect(w * 0.04, h * 0.81, w * 0.56, h * 0.08);
+    for (let x = w * 0.05; x < w * 0.58; x += 9 * u) { c.fillStyle = `hsl(${Math.floor(r() * 360)},55%,45%)`; c.fillRect(x, h * 0.835, 6 * u, h * 0.04); }
+    // window frame: dark anodised aluminium, a transom and a mullion
+    c.fillStyle = '#26221d'; c.fillRect(w * 0.64, 0, 8 * u, h); c.fillRect(0, 0, w, 7 * u); c.fillRect(w * 0.31, 0, 5 * u, h * 0.8); c.fillRect(0, h - 5 * u, w, 5 * u);
+    c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(w * 0.64 + 1, 0, 1.5 * u, h);
+    // the door: a frame round a glass leaf, opened inward, the shop dim behind it
+    const dx = w * 0.66, dw = w * 0.32, dy = h * 0.06;
+    const ig = c.createLinearGradient(0, dy, 0, h); ig.addColorStop(0, '#6a4a2a'); ig.addColorStop(1, '#2a1a0e'); c.fillStyle = ig; c.fillRect(dx, dy, dw, h - dy);
+    c.fillStyle = 'rgba(255,220,150,0.25)'; c.fillRect(dx + dw * 0.1, dy + h * 0.1, dw * 0.25, h * 0.55);           // a lit fridge deep inside
+    c.fillStyle = 'rgba(30,22,14,0.8)'; c.fillRect(dx + dw * 0.55, dy + h * 0.45, dw * 0.4, h * 0.4);                 // stacked boxes
+    c.fillStyle = '#9ea3a8'; c.fillRect(dx, dy, dw, 5 * u); c.fillRect(dx, dy, 5 * u, h - dy); c.fillRect(dx + dw - 5 * u, dy, 5 * u, h - dy);
+    // the leaf swung in: seen edge-on-ish, its frame and glass narrower, the push plate and the pull
+    const lx = dx + dw * 0.08, lw = dw * 0.36;
+    c.fillStyle = 'rgba(190,215,225,0.28)'; c.fillRect(lx, dy + 6 * u, lw, h - dy - 12 * u);
+    c.fillStyle = '#b4b9be'; c.fillRect(lx, dy + 6 * u, 4 * u, h - dy - 12 * u); c.fillRect(lx + lw - 4 * u, dy + 6 * u, 4 * u, h - dy - 12 * u); c.fillRect(lx, dy + 6 * u, lw, 4 * u); c.fillRect(lx, h - 18 * u, lw, 12 * u);
+    c.fillStyle = '#e1e4e7'; c.fillRect(lx + lw - 10 * u, h * 0.5, 3 * u, h * 0.16);
+    // the 营业中 card hung inside the glass on a string
+    const cx0 = dx + dw * 0.52, cy0 = h * 0.24;
+    c.strokeStyle = '#ccc'; c.lineWidth = 1 * u; c.beginPath(); c.moveTo(cx0 + dw * 0.08, dy + 6 * u); c.lineTo(cx0 + dw * 0.02, cy0); c.moveTo(cx0 + dw * 0.08, dy + 6 * u); c.lineTo(cx0 + dw * 0.36, cy0); c.stroke();
+    c.fillStyle = '#fbf6ea'; c.fillRect(cx0, cy0, dw * 0.38, h * 0.1); c.strokeStyle = '#c22'; c.lineWidth = 2 * u; c.strokeRect(cx0 + 2 * u, cy0 + 2 * u, dw * 0.38 - 4 * u, h * 0.1 - 4 * u);
+    c.fillStyle = '#d22'; c.font = `700 ${h * 0.06}px ${FONT.sans}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(T.shopOpen, cx0 + dw * 0.19, cy0 + h * 0.052);
+    // a few stickers by the door: Alipay / WeChat Pay style payment marks without their logos, a no-smoking sign
+    c.fillStyle = '#1677ff'; c.fillRect(w * 0.6, h * 0.5, 14 * u, 14 * u); c.fillStyle = '#07c160'; c.fillRect(w * 0.6, h * 0.5 + 17 * u, 14 * u, 14 * u);
+    c.fillStyle = '#fff'; c.fillRect(w * 0.6 + 3 * u, h * 0.5 + 3 * u, 8 * u, 8 * u); c.fillRect(w * 0.6 + 3 * u, h * 0.5 + 20 * u, 8 * u, 8 * u);
+    // reflections across the glass: the street opposite, a sky streak
+    c.fillStyle = 'rgba(255,255,255,0.08)'; c.beginPath(); c.moveTo(0, h * 0.7); c.lineTo(w * 0.45, 0); c.lineTo(w * 0.55, 0); c.lineTo(w * 0.05, h * 0.8); c.closePath(); c.fill();
+  }, { emissive: 0.9, px: 768 });
   place(group, shopGlass, -69.2, CH + 1.35, wz + 0.02, 0);
   place(group, sign(4.8, 0.8, (c, w, h) => {
     c.fillStyle = '#5a1512'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffe9b0'; c.textBaseline = 'middle';
@@ -308,7 +379,7 @@ export function createStreet(M) {
   }, { emissive: 0.5 }), sx, CH + 2.25, wz + 0.03, 0);
   place(group, sign(0.3, 0.21, (c, w, h) => {
     c.fillStyle = '#f4f1e8'; c.fillRect(0, 0, w, h); c.fillStyle = '#1c1c1c'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = `${h * 0.42}px ${FONT.hand}`; c.fillText(T.stallClosed, w / 2, h * 0.52);
+    c.font = `${h * 0.42}px ${FONT.hand}`; fitText(c, T.stallClosed, w / 2, h * 0.52, w * 0.9);
   }, { emissive: 0.45, px: 128 }), sx - 0.2, CH + 0.52, sz + 0.322, 0);
 
   // his wall clock, stopped
@@ -347,6 +418,33 @@ export function createStreet(M) {
     }
   });
 
+  // under the Bund's kerb trees: plane leaves and ginkgo fans on the paving, a drift of them in the gutter
+  bundTrees.forEach((t) => {
+    const batch = t.species === 'ginkgo' ? B.leafGold : B.leafLitter;
+    for (let k = 0; k < 46; k++) {
+      const a = lr() * 6.283, d = 0.5 + lr() * lr() * 5, lz = t.z + Math.sin(a) * d * 1.3;
+      let lx = t.x + Math.cos(a) * d * 0.6;
+      if (lx < L.eastCurbX - 0.5 || lx > L.wallX - 0.2) continue;
+      if (lx < L.eastCurbX && lx > L.eastCurbX - 0.12) lx -= 0.15;
+      const y = (lx < L.eastCurbX ? 0 : CH) + 0.014, sz = (t.species === 'ginkgo' ? 0.045 : 0.07) + lr() * 0.05;
+      const g = new THREE.CircleGeometry(sz, 5); g.rotateX(-Math.PI / 2); g.rotateY(lr() * 6.283);
+      batch.add(g, { x: lx, y, z: lz, sx: 1.4 });
+    }
+  });
+
+  // setts: 10 x 15 cm grey granite blocks in stretcher courses, each its own shade, dark joints
+  const settTex = (() => {
+    const [c, ctx] = makeCanvas(256, 256), r = rng(77);
+    ctx.fillStyle = '#2a2a2a'; ctx.fillRect(0, 0, 256, 256);
+    const rows = 6, cols = 4, rh = 256 / rows, cw = 256 / cols;
+    for (let j = 0; j < rows; j++) for (let i = -1; i < cols; i++) {
+      const x = i * cw + (j % 2 ? cw / 2 : 0), v = 92 + r() * 40, w = r() * 6;
+      ctx.fillStyle = `rgb(${v + w},${v + w},${v + 2})`; ctx.fillRect(x + 2.5, j * rh + 2.5, cw - 5, rh - 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x + 3, j * rh + 3, cw - 8, 3);
+    }
+    grainOver(ctx);
+    return tex(c);
+  })();
   const shutterTex = (() => {
     const [c, ctx] = makeCanvas(64, 256);
     for (let y = 0; y < 256; y += 8) { const g = ctx.createLinearGradient(0, y, 0, y + 8); g.addColorStop(0, '#8b9094'); g.addColorStop(1, '#3f4447'); ctx.fillStyle = g; ctx.fillRect(0, y, 64, 8); }
@@ -360,7 +458,12 @@ export function createStreet(M) {
     leafLitter: std({ color: 0x9a7a1e, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     canvas: std({ color: 0x24406a, roughness: 0.9 }), glassDark2: std({ color: 0x0b1014, roughness: 0.08, metalness: 0.8 }),
     shutter: std({ map: shutterTex, roughness: 0.5, metalness: 0.5 }),
+    leafGold: std({ color: 0xd9a92a, roughness: 0.7, emissive: 0x231806, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    setts: std({ map: settTex, color: 0xd8d8d4, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    humpY: std({ color: 0xd9a514, roughness: 0.6 }), humpK: std({ color: 0x1a1b1d, roughness: 0.8 }),
+    kerbBlack: std({ color: 0x1c1d1f, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   }, group, 'street-');
+  group.add(createRoadMarkings());
 
   return {
     group, lanterns,

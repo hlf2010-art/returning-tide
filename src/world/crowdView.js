@@ -8,19 +8,23 @@
 // Far figures are lit by where they stand: the gold wash off the Bund's façades, the promenade
 // lamps, the blue of the night sky.
 import * as THREE from 'three';
+import { PEOPLE_LAYER } from './peopleReflect.js';
 import { createPerson } from './people.js';
 import { holdPhone } from './pedestriansReal.js';
-import { twoBone } from './driverPose.js';
+import { applyPose, blendPose, palmPhone, phoneMesh, phoneCase } from './photoPose.js';
 import { L, deckLamps, DECK_LAMP_X } from './layout.js';
 import { flinchPose } from '../engine/flinch.js';
+import { nearRank, viewCos } from '../engine/crowd.js';
 import { bakeBones } from './crowdBake.js';
 import { createCrowdMid } from './crowdMid.js';
+import { canopyGeometry } from './umbrella.js';
+import { lookOf, markZones, lookMaterial, lookPartOf, setLookUniforms, accessoriesFor, wearAccessories, cardTint } from './crowdLooks.js';
 
 // a reaction to being bumped (engine/social.js kinds, set by main.js on a crowd person) -> clip
 const GESTURE = { sorry: 'wave', fine: 'shrug', scold: 'angry', tut: 'look', look: 'look' };
 
-const COLS = 10, ROWS = 8, CW = 48, CH = 96, GRID = 4;     // per avatar: 8 walk steps + standing + phone, 8 sides
-const FRAME_W = 1.1, FRAME_H = 2.2;                        // the card in metres (people are ~1.6-1.9 m)
+export const COLS = 10, ROWS = 8, CW = 48, CH = 96, GRID = 4;     // per avatar: 8 walk steps + standing + phone, 8 sides
+export const FRAME_W = 1.1, FRAME_H = 2.2;                        // the card in metres (people are ~1.6-1.9 m)
 
 // ---- the impostor atlas: rendered once at load ----
 export function bakeImpostors(renderer, people, roles) {
@@ -46,18 +50,20 @@ export function bakeImpostors(renderer, people, roles) {
   roles.forEach((role, ri) => {
     const bx = ri % GRID, by = Math.floor(ri / GRID);
     cells[role] = [bx, by];
-    const views = [];
+    const views = [], phones = [];
     for (let k = 0; k < ROWS; k++) {
       const p = createPerson(people, role);
       p.root.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
       scene.add(p.root); views.push(p);
+      const ph = phoneMesh(); ph.matrixAutoUpdate = false; ph.visible = false; scene.add(ph); phones.push(ph);
     }
     const clips = people.clips[views[0].sex];
     const walkDur = clips.find((c) => c.name === 'walk').duration;
     const poses = [];
     for (let f = 0; f < 8; f++) poses.push(['walk', walkDur * f / 8]);
-    poses.push(['idle', 0.6], ['phone', (clips.find((c) => c.name === 'phone') || { duration: 2 }).duration * 0.4]);
-    poses.forEach(([clip, time], col) => {
+    // (the last column: a phone up for a photo, landscape, in both hands: world/photoPose.js)
+    poses.push(['idle', 0.6], ['phone', (clips.find((c) => c.name === 'phone') || { duration: 2 }).duration * 0.4, 'land']);
+    poses.forEach(([clip, time, held], col) => {
       // pose each view directly (no cross-fades: they run on the mixer's clock, which this jumps about)
       const name = clips.some((c) => c.name === clip) ? clip : 'idle';
       views.forEach((p, k) => {
@@ -67,6 +73,8 @@ export function bakeImpostors(renderer, people, roles) {
         p.root.rotation.set(0, k * Math.PI / 4, 0); p.root.position.set(0, 0, 0); p.root.updateMatrixWorld(true);
         p.bones.chest.getWorldPosition(hips);              // keep the body centred in its cell (walks can drift)
         p.root.position.set(-hips.x, k * FRAME_H, -hips.z); p.root.updateMatrixWorld(true);
+        const m = held ? applyPose(p, held) : null;
+        phones[k].visible = !!m; if (m) phones[k].matrix.copy(m);
       });
       const x = (bx * COLS + col) * CW, y = by * ROWS * CH;
       rt.viewport.set(x, y, CW, CH * ROWS); rt.scissor.set(x, y, CW, CH * ROWS);
@@ -74,6 +82,7 @@ export function bakeImpostors(renderer, people, roles) {
       renderer.render(scene, cam);
     });
     for (const p of views) { scene.remove(p.root); p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); }
+    for (const ph of phones) scene.remove(ph);
   });
   console.info(`crowd impostors: ${roles.length} avatars baked in ${Math.round(performance.now() - t0)} ms`);
   rt.scissorTest = false; rt.viewport.set(0, 0, W, H); rt.scissor.set(0, 0, W, H);
@@ -129,7 +138,8 @@ function impostorMaterial(atlas, size) {
 // material, so the same avatar in a camel coat and in black reads as two people, and summer clothes
 // darken toward a 12-degree evening. Kept on the person through every tier: the full person, the
 // middle tier and (paler) the far card. Light colours are mixed toward white so they tint, not paint.
-const COATS = ['#2a2a2e', '#1f2740', '#45464c', '#a98a62', '#8b8468', '#6a2a33', '#d9d2c4', '#3c4a3e', '#5b4636', '#ffffff', '#ffffff', '#ffffff']
+const COATS = ['#2a2a2e', '#1f2740', '#45464c', '#a98a62', '#8b8468', '#6a2a33', '#d9d2c4', '#3c4a3e', '#5b4636', '#a9bcd6', '#d4a5a5', '#a3242c',
+  '#c8b28a', '#7a7a7e', '#eceae6', '#b8902f', '#5d6043', '#a99ac2', '#ffffff', '#ffffff']   // (the throng's cards; the crowd's own people: world/crowdLooks.js)
   .map((c) => new THREE.Color(c));
 const _coat = new THREE.Color();
 export function coatOf(id, out = _coat) {
@@ -141,6 +151,7 @@ const WHITE = new THREE.Color(1, 1, 1);
 
 // the hour's part in it (setCrowdLight, from engine/timeOfDay.js)
 const LT = { day: 0, floods: 1, lamps: 1, shops: 1, night: 0 };
+export const crowdDaylight = () => LT.day;
 export function setCrowdLight(s) { LT.day = s.daylight; LT.floods = s.floods; LT.lamps = s.lamps; LT.shops = s.shops; LT.night = s.night; }
 // the light a figure stands in (rgb multiplier on the neutrally lit atlas): at night the sky, the
 // floodlit façades, the lamps; by day the hazy daylight
@@ -170,15 +181,34 @@ function flagMesh(color) {
   return g;
 }
 
-export function createCrowdView({ scene, renderer, people, crowd, roles, nearCount = 16, midCount = 0, camera }) {
+export function createCrowdView({ scene, renderer, people, crowd, roles, nearCount = 16, midCount = 0, camera, lod = true }) {
   const group = new THREE.Group(); group.name = 'crowd'; scene.add(group);
+  // each person's own clothes, hair and build (world/crowdLooks.js): mark what is a top, a bottom and hair on every body
+  for (const r of roles) if (people.avatars[r]) markZones(people.avatars[r]);
+  const castOf = (role) => people.manifest.cast[role] || {};
+  const look = (a) => lookOf(a, castOf(a.role));
   const atlas = bakeImpostors(renderer, people, roles);
   // the middle tier: GPU-skinned instances from a baked bone texture (world/crowdBake.js, crowdMid.js)
   let mid = null;
   if (midCount > 0) {
     try { mid = createCrowdMid({ group, people, bake: bakeBones(people, roles), roles, max: midCount }); } catch (err) { console.warn('crowd middle tier unavailable', err); mid = null; }
   }
-  const MID_FAR = 30, MID_FADE = 0.35;
+  // Phase 2b: each avatar's lighter one-mesh version, made in the background an avatar at a time
+  // (world/crowdLod.js); until it's ready the middle tier draws the full meshes
+  const lodStats = { done: 0, tris: 0, from: 0, ms: 0 };
+  if (mid && lod) {
+    import('./crowdLod.js').then(async ({ buildLod, lodReady }) => {
+      await lodReady;
+      for (const role of mid.roles()) {
+        await new Promise((r) => setTimeout(r, 30));
+        const t0 = performance.now();
+        try { const l = buildLod(people.avatars[role]); if (l && mid.upgrade(role, l)) { lodStats.done++; lodStats.tris += l.tris; lodStats.from += l.from; } } catch (err) { console.warn('crowd lod', role, err); }
+        lodStats.ms += performance.now() - t0;
+      }
+      console.info('crowd middle tier: lighter meshes', { avatars: lodStats.done, tris: Math.round(lodStats.tris), from: Math.round(lodStats.from), ms: Math.round(lodStats.ms) });
+    }).catch((err) => console.warn('crowd lod unavailable', err));
+  }
+  const MID_FAR = 30, MID_FADE = 0.35, midMax = midCount;
   // the far crowd: one instanced card per person
   const N = crowd.agents.length;
   const base = new THREE.PlaneGeometry(FRAME_W, FRAME_H); base.translate(0, FRAME_H / 2, 0);
@@ -188,10 +218,10 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   geo.setAttribute('iPos', iPos); geo.setAttribute('iCell', iCell); geo.setAttribute('iTint', iTint);
   geo.instanceCount = 0;
   const mat = impostorMaterial(atlas.texture, atlas.size); mat.uniforms.atlas.value = atlas.texture;
-  const far = new THREE.Mesh(geo, mat); far.frustumCulled = false; far.name = 'crowd-impostors';
+  const far = new THREE.Mesh(geo, mat); far.frustumCulled = false; far.name = 'crowd-impostors'; far.layers.enable(PEOPLE_LAYER);   // (in the paving's reflection: world/peopleReflect.js)
   group.add(far);
   // soft contact shadows under the far figures
-  const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.72)'); g.addColorStop(0.45, 'rgba(0,0,0,0.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
   const blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), N);
   blobs.frustumCulled = false; blobs.count = 0; blobs.name = 'crowd-blobs'; group.add(blobs);
   const _m = new THREE.Matrix4();
@@ -201,16 +231,16 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   const hash = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
   const uOpen = new Float32Array(N);
   const tint = new Float32Array(N * 3), tintAt = new Int32Array(N).fill(-1); let frameNo = 0;   // (each figure's light, kept: see update)
-  const canopyGeo = new THREE.ConeGeometry(0.5, 0.26, 12, 1, true); canopyGeo.translate(0, -0.13, 0);
+  const canopyGeo = canopyGeometry({ r: 0.5, h: 0.22, perRib: 2, rings: 4 });           // (apex at the origin)
   const canopyMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0, side: THREE.DoubleSide });
-  const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, N); canopies.frustumCulled = false; canopies.count = 0; canopies.name = 'crowd-umbrellas';
+  const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, N); canopies.frustumCulled = false; canopies.count = 0; canopies.name = 'crowd-umbrellas'; canopies.layers.enable(PEOPLE_LAYER);
   for (let i = 0; i < N; i++) canopies.setColorAt(i, UMB_COLORS[0]);
   group.add(canopies);
   const _um = new THREE.Matrix4(), _uq = new THREE.Quaternion(), _us = new THREE.Vector3(), _up = new THREE.Vector3(), _ue = new THREE.Euler();
   let rain = 0;
   function umbrellaFor(a, dt) {
-    const carries = !a.child && a.kind !== 'jogger' && hash(a.id, 1) < 0.62;
-    const th = 0.14 + hash(a.id, 2) * 0.4;
+    const carries = !a.child && a.kind !== 'jogger' && hash(a.id, 1) < 0.76;   // (Shanghai opens umbrellas at the first drops)
+    const th = 0.1 + hash(a.id, 2) * 0.3;
     const want = carries && (rain > th || (uOpen[a.id] > 0.5 && rain > th - 0.1)) ? 1 : 0;
     uOpen[a.id] += Math.sign(want - uOpen[a.id]) * Math.min(Math.abs(want - uOpen[a.id]), dt / 1.4);
     return uOpen[a.id];
@@ -227,22 +257,26 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     if (made >= cap) return null;
     made++;
     const person = createPerson(people, role);
-    let bodyMat = null;
+    let bodyMat = null; const lookMats = [], ref = people.avatars[role].userData.zoneRef;
     person.root.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true;
-      if (!bodyMat && o.material && /_body$/i.test(o.material.name || '')) { o.material = bodyMat = o.material.clone(); }   // (its own, for the coat)
+      // its own body and hair materials, for this person's clothes and hair (world/crowdLooks.js)
+      const part = o.isSkinnedMesh ? lookPartOf(o, ref) : null;
+      if (part) { o.material = lookMaterial(o.material, part); lookMats.push(o.material); if (!part.hair) bodyMat = o.material; }
+      else if (!bodyMat && o.material && /_body$/i.test(o.material.name || '')) { o.material = bodyMat = o.material.clone(); }
     });
-    const phone = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.15, 0.009), phoneMat); phone.visible = false;
+    const kit = accessoriesFor(person, people.avatars[role]);                                     // (scarf, hats, glasses, mask, bags: shown per person)
+    const phone = phoneMesh(); phone.visible = false; phone.material[0].color.copy(phoneCase(made));
     group.add(person.root, phone);
     const umb = new THREE.Group(); umb.visible = false;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.72, 6), phoneMat); shaft.position.y = 0.36;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.92, 6), phoneMat); shaft.position.y = 0.46;
     const cmat = new THREE.MeshStandardMaterial({ roughness: 0.45, side: THREE.DoubleSide });
-    const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.3, 14, 1, true), cmat); canopy.position.y = 0.7; canopy.castShadow = true;
+    const canopy = new THREE.Mesh(canopyGeometry({ r: 0.55, h: 0.24 }), cmat); canopy.position.y = 0.95; canopy.castShadow = true;   // (apex: clear of the head)
     umb.add(shaft, canopy); group.add(umb);
     // paper carrier bags (after a shop), in the hands
     const bags = [0, 1, 2].map(() => { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ roughness: 0.75 }); const bx = new THREE.Mesh(BAG_BOX, m); bx.position.y = -0.27; bx.castShadow = true; g.add(bx, new THREE.Mesh(BAG_CORD, phoneMat)); g.children[1].position.y = -0.1; g.visible = false; group.add(g); return g; });
-    const b = { person, phone, agent: null, flag: null, umb, canopy, bodyMat, bags };
+    const b = { person, phone, agent: null, flag: null, umb, canopy, bodyMat, bags, pk: null, pw: 0, lookMats, kit };
     pool.push(b);
     return b;
   }
@@ -250,35 +284,56 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   const BAG_COLORS = [0xf3f1ec, 0x1a1a1c, 0xb98a55, 0xb3262e, 0xe7d9c4, 0x2b4a7a, 0xe86a2a].map((c) => new THREE.Color(c));
   const flags = crowd.tours.map((t, i) => { const f = flagMesh(t.flag || FLAG_COLORS[i % 4]); group.add(f); return f; });
   const _e = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3(), _h = new THREE.Vector3();
-  function raise(b, tx, tz, up = 0) {
-    const bones = b._bones || (b._bones = ['Bip01_R_UpperArm', 'Bip01_R_Forearm', 'Bip01_R_Hand'].map((n) => b.person.root.getObjectByName(n)));
-    if (!bones[2]) return; b.person.bones.head.getWorldPosition(_e);
-    const dx = tx - _e.x, dz = tz - _e.z, d = Math.hypot(dx, dz) || 1, fx = dx / d, fz = dz / d;
-    _t.set(_e.x + fx * 0.32 - fz * 0.04, _e.y - 0.05 + up, _e.z + fz * 0.32 + fx * 0.04); _p.set(-fz * 0.8, -1, fx * 0.8).normalize();
-    twoBone(bones[0], bones[1], bones[2], _t, _p);
+  // at the railing (engine/crowd.js railSpot): which pose now (world/photoPose.js) over which clip, and is a
+  // phone in hand. A photo isn't one long hold: the phone goes up for a few seconds, comes down to look at
+  // what was taken (the texting clip), goes up again; everyone on their own rhythm
+  const PHOTO_CLIP = { land: 'photo:land', port: 'photo:port', one: 'photo:one', selfie: 'selfie', lean: 'lean' };
+  function railPose(a, now) {
+    const act = a.state === 'act' ? a.act : null;
+    if (act === 'photo' || act === 'selfie') {
+      const period = 6 + hash(a.id, 11) * 7, ph = (now / period + hash(a.id, 12)) % 1;
+      const up = ph < (act === 'selfie' ? 0.8 : 0.7);
+      return { kind: up ? (act === 'selfie' ? 'selfie' : a.shot || 'land') : null, base: 'phone', phone: true };
+    }
+    if (act === 'lean') return { kind: 'lean', base: 'idle', phone: false };
+    return null;
   }
-  let nearSet = new Set(), rankT = 0;
+  const _pp = new THREE.Vector3(), _pq2 = new THREE.Quaternion(), _ps = new THREE.Vector3();
+  let nearSet = new Set(), rankT = 0, rankFx = 0, rankFz = 0;
   const S = { near: 0, mid: 0, far: 0 };
   // middle tier state per agent: in it (fading in), leaving it (fading out); its own stride phase
   let midSet = new Set();
   const midFade = new Float32Array(N), midPhase = new Float32Array(N), midYaw = new Float32Array(N).fill(NaN);
   const fading = new Set();
-  const _fw = new THREE.Vector3();
+  const _fw = new THREE.Vector3(), _ct = [1, 1, 1];
   const view = {
     group, atlas, stats: S,
     setNearCount(n) { nearCount = n; },
+    // (the renderer's step-down thins the middle tier first: engine/renderer.js, main.js)
+    setMidCount(n) { midCount = Math.max(0, Math.min(n, midMax)); },
+    get midCount() { return midCount; }, get midMax() { return midMax; },
     // who's near enough to be a full person (and to talk to, bump into)
     nearAgents() { return [...live.keys()].map((id) => crowd.agents[id]).filter(Boolean); },
     bodyOf(a) { return live.get(a.id) || null; },
     update(dt, eye, opts = {}) {
-      const t0 = performance.now() / 260;
+      const t0 = performance.now() / 260, nowS = performance.now() / 1000;
       rain = opts.rain || 0;
-      // every quarter second: the nearest few become full people (with some hysteresis)
+      // every quarter second, or at once when you turn: the nearest few become full people, those in
+      // view first (engine/crowd.js nearRank), with some hysteresis
+      let fx = 0, fz = 0, cosHalf = -1;
+      if (camera) {
+        camera.getWorldDirection(_fw); const h = Math.hypot(_fw.x, _fw.z);
+        if (h > 0.2) { fx = _fw.x / h; fz = _fw.z / h; cosHalf = viewCos(camera.fov, camera.aspect); }
+      }
       rankT -= dt;
+      if ((fx || fz) && (rankFx || rankFz) && fx * rankFx + fz * rankFz < 0.9) rankT = 0;   // turned more than ~25 degrees since the last ranking
       if (rankT <= 0) {
-        rankT = 0.25;
+        rankT = 0.25; rankFx = fx; rankFz = fz;
         const cand = [];
-        for (const a of crowd.agents) if (!a.gone && !a.out && !a.inside) { const d = Math.hypot(a.x - eye.x, a.z - eye.z, (a.y - eye.y) * 2); if (d < 44) cand.push([d - (nearSet.has(a.id) ? 4 : 0), a, d]); }
+        for (const a of crowd.agents) if (!a.gone && !a.out && !a.inside) {
+          const dy = (a.y - eye.y) * 2, d = Math.hypot(a.x - eye.x, a.z - eye.z, dy);
+          if (d < 44) cand.push([nearRank(a.x - eye.x, a.z - eye.z, fx, fz, cosHalf, d) - (nearSet.has(a.id) ? 4 : 0), a, d]);   // (d: the middle tier's distance)
+        }
         cand.sort((p, q) => p[0] - q[0]);
         nearSet = new Set(cand.slice(0, nearCount).map(([, a]) => a.id));
         if (mid) {
@@ -297,13 +352,15 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           for (const id of next) { fading.delete(id); if (!midSet.has(id) && midFade[id] === 0) midYaw[id] = NaN; }
           midSet = next;
         }
-        for (const [id, b] of live) if (!nearSet.has(id)) { b.agent = null; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; live.delete(id); }
+        for (const [id, b] of live) if (!nearSet.has(id)) { b.agent = null; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false; live.delete(id); }   // (the carrier bags too: they hang in the group, not on the body)
         for (const id of nearSet) if (!live.has(id)) {
           const a = crowd.agents[id], b = body(a.role);
           if (!b) { nearSet.delete(id); continue; }
           b.agent = a; live.set(id, b); b.person.root.visible = true; b.person.root.rotation.y = Number.isNaN(midYaw[id]) ? a.heading : midYaw[id];
-          b.person.root.scale.setScalar(0.01 * (a.scale || 1));                     // the same height as their card
-          if (b.bodyMat) coatOf(a.id, b.bodyMat.color);
+          const lk = look(a), sc = 0.01 * (a.scale || 1);
+          b.person.root.scale.set(sc * lk.w, sc, sc * lk.w);                      // the same height as their card, their own build
+          if (b.lookMats.length) { for (const m of b.lookMats) setLookUniforms(m.userData.look, lk); } else if (b.bodyMat) coatOf(a.id, b.bodyMat.color);
+          wearAccessories(b.kit, lk);
           if (midFade[id] > 0 && a.v > 0.2 && b.person.actions.base.walk) {         // (in step with how they were walking a moment ago)
             b.person.play('walk', 0); b.person.actions.base.walk.time = midPhase[id] * b.person.actions.base.walk.getClip().duration;
           }
@@ -320,7 +377,8 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         const moving = a.v > 0.2;
         const act = a.state === 'act' ? a.act : null;
         const gesture = act === 'look' && a.gesture ? GESTURE[a.gesture] : null;
-        b.person.play(moving ? (a.kind === 'jogger' && a.v > 1.6 ? 'jog' : 'walk') : gesture || (act === 'look' || a.kind === 'guide' ? 'look' : 'idle'), 0.35);
+        const rp = moving ? null : railPose(a, nowS);
+        b.person.play(moving ? (a.kind === 'jogger' && a.v > 1.6 ? 'jog' : 'walk') : gesture || (rp ? rp.base : act === 'look' || a.kind === 'guide' ? 'look' : 'idle'), 0.35);
         b.person.setGait(a.v);
         const phoneWalk = moving && a.phone;
         b.person.setPhoneHold(phoneWalk ? 1 : 0);
@@ -329,7 +387,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         // a bump: the shoulder swings back, a lean away, a glance at whoever it was (engine/flinch.js)
         const fp = a.flinch ? flinchPose(a.flinch) : null;
         b.person.setFlinch(fp);
-        b.person.update(dt, fp && fp.look ? fp.look : a.faceTo || (Math.hypot(eye.x - a.x, eye.z - a.z) < 3.5 ? [eye.x, eye.z] : null));
+        b.person.update(dt, fp && fp.look ? fp.look : (a.glance && a.glance.until > a.glance.now && a.glance.now > a.glance.from ? a.glance.at : null) || a.faceTo || a.photoAt || (Math.hypot(eye.x - a.x, eye.z - a.z) < 3.5 ? [eye.x, eye.z] : null));
         b.umb.visible = u > 0.02;
         if (b.umb.visible) {
           b.canopy.material.color.copy(UMB_COLORS[Math.floor(hash(a.id, 3) * UMB_COLORS.length)]);
@@ -337,11 +395,18 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           b.umb.quaternion.setFromEuler(_ue.set(0.06, root.rotation.y, 0, 'YXZ'));
           b.canopy.scale.set(0.15 + 0.85 * u, 0.5 + 0.5 * u, 0.15 + 0.85 * u);
         }
-        const photo = u < 0.3 && (act === 'photo' || act === 'selfie');
-        if (act === 'photo') { if (a.photoAt) raise(b, a.photoAt[0], a.photoAt[1]); else raise(b, a.x + 50, a.z); }
-        if (act === 'selfie') raise(b, a.x - 50, a.z, 0.18);
+        // the railing's poses, eased in and out (down to nothing before changing to another), the phone in
+        // the hands throughout: in the palm while looking at it, up in both hands for the photo
+        const rpu = rp && u < 0.3 ? rp : null, want = rpu ? rpu.kind : null;
+        if (want && want === b.pk) b.pw = Math.min(1, b.pw + dt * 2.2);
+        else { b.pw = Math.max(0, b.pw - dt * 2.2); if (b.pw <= 0) b.pk = want; }
+        const palm = rpu && rpu.phone ? palmPhone(b.person) : null;
+        const sw = b.pw * b.pw * (3 - 2 * b.pw);
+        const held = b.pk && sw > 0.001 ? blendPose(b.person, b.pk, sw, { at: a.photoAt, from: palm }) : null;
+        const photo = !!(rpu && rpu.phone);
         b.phone.visible = photo || phoneWalk;
-        if (b.phone.visible) { holdPhone(b.phone, b.person, root.rotation.y); if (act === 'photo') b.phone.rotateZ(Math.PI / 2); }
+        if (photo) { (held || palm).decompose(_pp, _pq2, _ps); b.phone.position.copy(_pp); b.phone.quaternion.copy(_pq2); }
+        else if (phoneWalk) holdPhone(b.phone, b.person, root.rotation.y);
         // bags: shared between the hands, or all in the left while the right holds a phone or an umbrella
         const nb = a.bags || 0, busyR = b.phone.visible || b.umb.visible || photo, sn = Math.sin(root.rotation.y), cs = Math.cos(root.rotation.y);
         b.bags.forEach((g, i) => {
@@ -380,10 +445,13 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
             const c = bk.clips[clip], sp = (bk.speeds && bk.speeds[clip]) || 1.1;
             midPhase[id] = (midPhase[id] + a.v * dt / (sp * c.dur)) % 1; t = midPhase[id];
           } else {
-            clip = act === 'photo' || act === 'selfie' || a.phone ? 'phone' : act === 'look' || a.kind === 'guide' ? 'look' : act === 'talk' ? 'talk1' : 'idle';
-            const c = bk.clips[clip] || bk.clips.idle; t = now / c.dur + hash(id, 5);
+            const rp = railPose(a, now);
+            clip = rp ? (rp.kind ? PHOTO_CLIP[rp.kind] : rp.base) : a.phone ? 'phone' : act === 'look' || a.kind === 'guide' ? 'look' : act === 'talk' ? 'talk1' : 'idle';
+            const c = bk.clips[clip] || bk.clips.idle; if (!bk.clips[clip]) clip = 'idle'; t = now / c.dur + hash(id, 5);
           }
-          return mid.push(a.role, a.x, a.y, a.z, yaw, a.scale || 1, clip, t, midFade[id], coatOf(id));
+          const lk = look(a), pushed = mid.push(a.role, a.x, a.y, a.z, yaw, a.scale || 1, clip, t, midFade[id], people.avatars[a.role].userData.zoneRef ? null : coatOf(id), id);   // (the look dyes the clothes: no coat over it)
+          if (pushed) mid.dress(a.role, lk);
+          return pushed;
         };
         for (const id of midSet) drawMid(id, true);
         for (const id of fading) if (!drawMid(id, false)) fading.delete(id);
@@ -394,17 +462,21 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       frameNo++;
       let n = 0, nu = 0;
       for (const a of crowd.agents) {
-        if (a.gone || a.out || a.inside || live.has(a.id)) continue;
+        if (a.gone || a.out || a.inside) continue;
+        // the full people near you: a contact shadow under them too (the sun's shadow map only reaches them
+        // where the sun does; in Nanjing Road's shade, at night and indoors, this is what grounds them)
+        if (live.has(a.id)) { _m.makeTranslation(a.x, a.y + 0.02, a.z); blobs.setMatrixAt(n, _m); iPos.setXYZW(n, a.x, -1000, a.z, a.heading); iCell.setXYZW(n, 0, 0, 8, 0); iTint.setXYZ(n, 0, 0, 0); n++; continue; }
         const inMid = midFade[a.id] >= 1;
         const dx = a.x - eye.x, dz = a.z - eye.z;
         if (dx * dx + dz * dz > 330 * 330) continue;
         const c = atlas.cells[a.role] || [0, 0];
-        const pose = a.v > 0.2 ? Math.floor(a.phase * 8) % 8 : a.state === 'act' && (a.act === 'photo' || a.act === 'selfie') ? 9 : 8;
+        const fr = a.v > 0.2 ? null : railPose(a, nowS);
+        const pose = a.v > 0.2 ? Math.floor(a.phase * 8) % 8 : fr && fr.phone && fr.kind ? 9 : 8;
         if (inMid) {                                          // (drawn in the middle tier: only its umbrella and blob here)
           _m.makeTranslation(a.x, a.y + 0.02, a.z); blobs.setMatrixAt(n, _m);
           const u = umbrellaFor(a, dt);
           if (u > 0.02) {
-            const h = (a.child ? 1.35 : 2.02) * (a.scale || 1);
+            const h = (a.child ? 1.42 : 2.1) * (a.scale || 1);
             _up.set(a.x + Math.sin(a.heading) * 0.08, a.y + h, a.z + Math.cos(a.heading) * 0.08);
             _us.set(0.15 + 0.85 * u, 0.5 + 0.5 * u, 0.15 + 0.85 * u);
             _um.compose(_up, _uq.setFromEuler(_ue.set(0.06, a.heading, 0, 'YXZ')), _us); canopies.setMatrixAt(nu, _um);
@@ -417,13 +489,13 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         iCell.setXYZW(n, c[0], c[1], pose, a.scale || 1);
         // the light they stand in changes slowly: worked out for an eighth of the crowd each frame
         if (tintAt[a.id] < 0 || ((frameNo + a.id) & 7) === 0) { const t3 = lightAt(a.x, a.z, a.y); tint[a.id * 3] = t3[0]; tint[a.id * 3 + 1] = t3[1]; tint[a.id * 3 + 2] = t3[2]; tintAt[a.id] = frameNo; }
-        const cc = coatOf(a.id), ck = 0.45;                  // (the coat, paler: the card is the whole figure, face and all)
-        iTint.setXYZ(n, tint[a.id * 3] * (1 - ck + ck * cc.r), tint[a.id * 3 + 1] * (1 - ck + ck * cc.g), tint[a.id * 3 + 2] * (1 - ck + ck * cc.b));
+        const cc = cardTint(look(a), _ct);                  // (their top's colour, paler: the card is the whole figure, face and all)
+        iTint.setXYZ(n, tint[a.id * 3] * cc[0], tint[a.id * 3 + 1] * cc[1], tint[a.id * 3 + 2] * cc[2]);
         _m.makeTranslation(a.x, a.y + 0.02, a.z); blobs.setMatrixAt(n, _m);
         // an umbrella over the card: up in the raised hand, held a little forward
         const u = umbrellaFor(a, dt);
         if (u > 0.02) {
-          const h = (a.child ? 1.35 : 2.02) * (a.scale || 1);
+          const h = (a.child ? 1.42 : 2.1) * (a.scale || 1);
           _up.set(a.x + Math.sin(a.heading) * 0.08, a.y + h, a.z + Math.cos(a.heading) * 0.08);
           _us.set(0.15 + 0.85 * u, 0.5 + 0.5 * u, 0.15 + 0.85 * u);
           _um.compose(_up, _uq.setFromEuler(_ue.set(0.06, a.heading, 0, 'YXZ')), _us); canopies.setMatrixAt(nu, _um);

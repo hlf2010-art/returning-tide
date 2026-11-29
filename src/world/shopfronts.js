@@ -19,6 +19,8 @@
 import * as THREE from 'three';
 import { Batch } from './geo.js';
 import { TOD } from './dayNight.js';
+import { brushedTextures } from './surfaceDetail.js';
+import { makeCanvas, tex, FONT } from './canvas.js';
 
 // the rooms, and which of their walls make a good back wall (0: the cube's +Z face, 1: +X, 2: -Z, 3: -X)
 export const ROOMS = {
@@ -31,7 +33,7 @@ export const ROOMS = {
   royal_esplanade: { yaws: [0, 3] },
 };
 const ROOM_FOR = {
-  丝绸: 'witsand_woolshop', 时装: 'witsand_woolshop', 鞋帽: 'decor_shop', 箱包: 'decor_shop', 运动: 'decor_shop', 书店: 'decor_shop',
+  丝绸: 'witsand_woolshop', 时装: 'decor_shop', 鞋帽: 'decor_shop', 箱包: 'decor_shop', 运动: 'decor_shop', 书店: 'decor_shop',
   钟表: 'museum_of_ethnography', 珠宝: 'museum_of_ethnography', 工艺美术: 'museum_of_ethnography', 纪念品: 'museum_of_ethnography', 茶庄: 'museum_of_ethnography',
   照相器材: 'phone_shop', 数码: 'phone_shop', 眼镜: 'phone_shop', 药房: 'phone_shop',
   糕团: 'comfy_cafe', 咖啡: 'comfy_cafe', 酒家: 'warm_restaurant', 生煎: 'warm_restaurant', 食品: 'warm_restaurant', 百货: 'royal_esplanade',
@@ -120,9 +122,12 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
       Q.room.push(room.s0, room.s1, room.y0, room.y1); Q.box.push(T.x, T.z, room.depth); Q.yaw.push(room.yaw);
     }
   }
-  // the shop's light on the pavement in front of the glass, fading out over `reach` m
-  function pool(F, ua, ub, y, reach = 3.2) {
-    const p = [F.at(ua, y, 0.12), F.at(ub, y, 0.12), F.at(ub, y, reach), F.at(ua, y, reach)], uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  // the shop's light on the pavement in front of the glass, fading out over `reach` m; it spills a little
+  // past the ends of the opening (`side` m each way), so neighbouring bays' pools run into each other
+  // and no edge of it is ever a line
+  function pool(F, ua, ub, y, reach = 4.0, side = 0.7) {
+    ua -= side; ub += side;
+    const p = [F.at(ua, y, 0.06), F.at(ub, y, 0.06), F.at(ub, y, reach), F.at(ua, y, reach)], uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
     const up = new THREE.Vector3().subVectors(p[1], p[0]).cross(new THREE.Vector3().subVectors(p[2], p[0])).y > 0;
     for (const k of up ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { spill.pos.push(p[k].x, p[k].y, p[k].z); spill.uv.push(...uv[k]); }
   }
@@ -135,12 +140,13 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
   // A shopfront on a façade. f: { axis: 'x' (the front runs along x, faces ±z) or 'z', plane (the façade's
   // z, or x), out (+1/-1: which way it faces) }; u0..u1 its extent along the front; doorAt: the ways in;
   // type: what the sign says it sells (picks the room). y0 the pavement.
-  function addFront(f, u0, u1, { y0 = 0.15, top = 4.1, doorAt = [], type = null, room: roomId = null, depth = 5 } = {}) {
-    const F = frame(f), id = roomId || roomFor(type, rnd), yaw = yawFor(id, rnd);
+  function addFront(f, u0, u1, { y0 = 0.15, top = 4.1, doorAt = [], type = null, room: roomId = null, depth = 5, transom = 2.9 } = {}) {
+    const F = frame(f), id = roomId || roomFor(type, rnd), ys = ROOMS[id].yaws;
+    let yi = Math.floor(rnd() * ys.length);                 // each room along the front turned to another wall: no twin bays
     // a room behind the stretch of front from ua to ub (along the front), a little wider than it
     const roomOver = (ua, ub, d = depth) => {
       const sA = F.at(ua, 0, 0).dot(F.T), sB = F.at(ub, 0, 0).dot(F.T);
-      return { id, s0: Math.min(sA, sB) - 0.5, s1: Math.max(sA, sB) + 0.5, y0, y1: top + 0.25, depth: d, yaw };
+      return { id, s0: Math.min(sA, sB) - 0.5, s1: Math.max(sA, sB) + 0.5, y0, y1: top + 0.25, depth: d, yaw: ys[yi++ % ys.length] };
     };
     const lo = Math.min(u0, u1), hi = Math.max(u0, u1);
     // the stretches of window between the doors
@@ -157,10 +163,10 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
         const ba = ra + ((rb - ra) * i) / bays + (i ? 0.18 : 0), bb = ra + ((rb - ra) * (i + 1)) / bays - (i < bays - 1 ? 0.18 : 0), w = bb - ba, cu = (ba + bb) / 2;
         if (i % per === 0) room = roomOver(ra + ((rb - ra) * i) / bays, ra + ((rb - ra) * Math.min(bays, i + per)) / bays);
         fbox(stone, F, f, cu, y0, 0, w + 0.06, 0.32, 0.16);                                   // the stall riser
-        pane(F, room, ba, bb, y0 + 0.32, top, 0.045); pool(F, ba - 0.2, bb + 0.2, y0 + 0.012);
+        pane(F, room, ba, bb, y0 + 0.32, top, 0.045); pool(F, ba, bb, y0 + 0.012);
         fbox(metal, F, f, cu, y0 + 0.32, 0.02, w, 0.06, 0.1);                                  // sill
         fbox(metal, F, f, cu, top - 0.07, 0.02, w, 0.09, 0.1);                                 // head
-        fbox(metal, F, f, cu, y0 + 2.9, 0.03, w, 0.07, 0.08);                                  // transom
+        if (transom != null && y0 + transom < top - 0.2) fbox(metal, F, f, cu, y0 + transom, 0.03, w, 0.07, 0.08);   // transom
         for (const e of [ba + 0.03, bb - 0.03]) fbox(metal, F, f, e, y0 + 0.32, 0.02, 0.07, top - y0 - 0.32, 0.1);
         const m = Math.max(0, Math.round(w / 1.6) - 1);
         for (let k = 1; k <= m; k++) fbox(metal, F, f, ba + (w * k) / (m + 1), y0 + 0.32, 0.03, 0.045, top - y0 - 0.39, 0.07);
@@ -171,7 +177,7 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
     for (const u of cuts) {
       const dr = roomOver(u - DOOR.half, u + DOOR.half, depth + 1.5);
       pane(F, dr, u - DOOR.half, u + DOOR.half, y0, y0 + DOOR.h + 0.05, 0.02);
-      pane(F, dr, u - DOOR.half, u + DOOR.half, y0 + DOOR.h + 0.42, top, 0.045); pool(F, u - DOOR.half - 0.2, u + DOOR.half + 0.2, y0 + 0.012, 3.8);
+      pane(F, dr, u - DOOR.half, u + DOOR.half, y0 + DOOR.h + 0.42, top, 0.045); pool(F, u - DOOR.half, u + DOOR.half, y0 + 0.012, 4.6);
       fbox(metal, F, f, u, y0 + DOOR.h + 0.05, 0.0, DOOR.half * 2 + 0.2, 0.37, 0.3);            // the operator box
       for (const e of [u - DOOR.half - 0.04, u + DOOR.half + 0.04]) fbox(metal, F, f, e, y0, 0.0, 0.1, DOOR.h + 0.42, 0.18);
       for (const e of [u - DOOR.leaf, u + DOOR.leaf]) fbox(metal, F, f, e, y0, 0.02, 0.05, DOOR.h + 0.05, 0.05);   // the fixed panels' stiles
@@ -179,7 +185,7 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
       const led = F.at(u + DOOR.half - 0.3, y0 + DOOR.h + 0.2, 0.31); lamp.box(led.x, led.y, led.z, 0.03, 0.03, 0.03);
       doors.push({ u, f, F, y0, open: 0, hold: 0, x: F.at(u, 0, 0).x, z: F.at(u, 0, 0).z });
     }
-    return { id, yaw };
+    return { id, yaw: ys[0] };
   }
 
   // ---- the meshes ----
@@ -189,7 +195,7 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
   let leafFrames = null, leafGlass = null, leafBands = null;
   // the light pools: warm, brightest at the glass, soft at the ends; added to the paving after dark
   const spillMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: new THREE.Color(0, 0, 0), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: true });
-  const SPILL = new THREE.Color(1.0, 0.72, 0.42).multiplyScalar(0.16);
+  const SPILL = new THREE.Color(1.0, 0.72, 0.42).multiplyScalar(0.13);
   function build() {
     for (const [id, Q] of Object.entries(quads)) {
       if (!Q.pos.length) continue;
@@ -204,8 +210,11 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
       g.computeBoundingSphere();
       const pools = new THREE.Mesh(g, spillMat); pools.name = 'shop-light-pools'; pools.renderOrder = 1; group.add(pools);
     }
-    const bronze = new THREE.MeshStandardMaterial({ color: 0x2a241d, metalness: 0.8, roughness: 0.34 });
-    const riser = new THREE.MeshStandardMaterial({ color: 0x1f1d1c, metalness: 0.05, roughness: 0.18 });
+    // close up: the frames are brushed bronze, the risers polished granite (UVs are metres / 2: geo.js Batch.box)
+    const br = brushedTextures(), brR = br.roughnessMap.clone(), brN = br.normalMap.clone(); brR.repeat.set(4, 4); brN.repeat.set(4, 4);
+    const bronze = new THREE.MeshStandardMaterial({ color: 0x2a241d, metalness: 0.8, roughness: 0.7, roughnessMap: brR, normalMap: brN, normalScale: new THREE.Vector2(0.25, 0.25) });
+    const riser = new THREE.MeshStandardMaterial({ color: 0x4a4642, metalness: 0.05, roughness: 0.16 });
+    if (typeof document !== 'undefined') new THREE.TextureLoader().load('./textures/granite_tile_04_diff_1k.jpg', (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1.3, 1.3); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; riser.map = t; riser.needsUpdate = true; });
     const led = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 2.2, 0.6) });
     if (metal.list.length) group.add(metal.mesh(bronze, 'shop-frames'));
     if (stone.list.length) group.add(stone.mesh(riser, 'shop-risers'));
@@ -222,6 +231,18 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
     leafFrames = new THREE.InstancedMesh(fg, leafFrameMat, Math.max(1, doors.length * 2)); leafFrames.name = 'shop-door-leaves';
     leafGlass = new THREE.InstancedMesh(gg, leafGlassMat, Math.max(1, doors.length * 2)); leafGlass.name = 'shop-door-glass'; leafGlass.renderOrder = 2;
     for (const im of [leafFrames, leafGlass, leafBands]) { im.frustumCulled = false; im.castShadow = false; group.add(im); }
+    // the stickers every Nanjing Road door wears on its fixed panels, at eye height: the opening hours on one side,
+    // the automatic-door and mind-the-glass notices on the other (they don't move with the leaves)
+    if (doors.length && typeof document !== 'undefined') {
+      const deco = new THREE.PlaneGeometry(0.3, 0.42);
+      for (const [kind, side] of [['hours', -1], ['notice', 1]]) {
+        const mat = new THREE.MeshStandardMaterial({ map: stickerTexture(kind), roughness: 0.6, transparent: true, emissive: 0xffffff, emissiveIntensity: 0.12, polygonOffset: true, polygonOffsetFactor: -2 });
+        mat.emissiveMap = mat.map;
+        const im = new THREE.InstancedMesh(deco, mat, doors.length); im.name = `shop-door-${kind}`; im.castShadow = false;
+        doors.forEach((d, i) => { _q.setFromAxisAngle(UP, Math.atan2(d.F.n.x, d.F.n.z)); _p.copy(d.F.at(d.u + side * (DOOR.leaf + 0.62), d.y0 + 1.38, 0.032)); _m.compose(_p, _q, _s); im.setMatrixAt(i, _m); });
+        im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); group.add(im);
+      }
+    }
     place(true);
     return group;
   }
@@ -270,18 +291,51 @@ export function createShopfronts({ base = './rooms/', size = 512, rnd = Math.ran
   };
 }
 
-// the light pool: falling off away from the glass (v), and toward the two ends (u)
+// a door sticker, 300 x 420 mm, on clear film
+function stickerTexture(kind) {
+  const [c, x] = makeCanvas(256, 360);
+  x.clearRect(0, 0, 256, 360);
+  const round = (px, py, w, h, r) => { x.beginPath(); x.moveTo(px + r, py); x.arcTo(px + w, py, px + w, py + h, r); x.arcTo(px + w, py + h, px, py + h, r); x.arcTo(px, py + h, px, py, r); x.arcTo(px, py, px + w, py, r); x.closePath(); };
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (kind === 'hours') {
+    x.fillStyle = 'rgba(250,250,247,0.92)'; round(8, 8, 240, 220, 14); x.fill();
+    x.fillStyle = '#222'; x.font = `700 30px ${FONT.sans}`; x.fillText('营业时间', 128, 46);
+    x.font = `500 16px ${FONT.sans}`; x.fillText('OPENING HOURS', 128, 76);
+    x.fillStyle = '#b81c22'; x.fillRect(40, 94, 176, 2);
+    x.fillStyle = '#222'; x.font = `600 22px ${FONT.sans}`; x.fillText('周一至周日', 128, 124); x.font = `700 34px ${FONT.sans}`; x.fillText('10:00 – 22:00', 128, 166);
+    x.font = `500 14px ${FONT.sans}`; x.fillStyle = '#555'; x.fillText('MON – SUN', 128, 200);
+    x.fillStyle = 'rgba(250,250,247,0.92)'; round(78, 250, 100, 100, 10); x.fill();         // a payment QR card
+    x.fillStyle = '#111'; for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) if ((i * 7 + j * 13 + i * j) % 3 === 0) x.fillRect(88 + i * 9, 260 + j * 9, 8, 8);
+    for (const [a, b] of [[88, 260], [146, 260], [88, 318]]) { x.fillRect(a, b, 22, 22); x.fillStyle = '#fff'; x.fillRect(a + 4, b + 4, 14, 14); x.fillStyle = '#111'; x.fillRect(a + 8, b + 8, 6, 6); }
+  } else {
+    x.fillStyle = 'rgba(28,98,170,0.95)'; round(18, 10, 220, 150, 12); x.fill();
+    x.fillStyle = '#fff'; x.font = `700 34px ${FONT.sans}`; x.fillText('自动门', 128, 60); x.font = `500 16px ${FONT.sans}`; x.fillText('AUTOMATIC DOOR', 128, 96);
+    x.font = `500 18px ${FONT.sans}`; x.fillText('请慢行  ⇆', 128, 128);
+    x.fillStyle = 'rgba(250,200,20,0.95)'; x.beginPath(); x.moveTo(128, 190); x.lineTo(218, 340); x.lineTo(38, 340); x.closePath(); x.fill();
+    x.strokeStyle = '#111'; x.lineWidth = 6; x.stroke(); x.fillStyle = '#111'; x.font = `900 64px ${FONT.sans}`; x.fillText('!', 128, 290);
+    x.font = `700 18px ${FONT.sans}`; x.fillText('小心玻璃', 128, 330);
+  }
+  return tex(c, { repeat: false });
+}
+// the light pool: brightest at the glass (v = 0) and falling off smoothly away from it, and toward the two
+// ends (u), to nothing at every edge of the quad. Linear values (no sRGB decode, which would steepen the
+// fall into a hard rim); the canvas's top row is v = 1 (flipY), so it is drawn from the far edge down.
 function poolTexture() {
   if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
-  const x = c.getContext('2d'), d = x.createImageData(64, 64);
-  for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
-    const v = j / 63, u = i / 63, fall = Math.pow(1 - v, 3.2), ends = Math.min(1, Math.min(u, 1 - u) / 0.3);
-    const k = Math.round(255 * fall * (0.15 + 0.85 * ends * ends)), o = (j * 64 + i) * 4;
+  const W = 64, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), d = x.createImageData(W, H);
+  const sm = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const v = 1 - j / (H - 1), u = i / (W - 1);
+    // along: a soft exponential from the glass that eases to zero at the far edge
+    const fall = Math.exp(-3.2 * v) * (1 - sm(0.45, 1, v));
+    // across: full over the opening, rolling off over the spill at each end; a little wider further out
+    const e = 0.2 + 0.06 * v, ends = sm(0, e, u) * sm(0, e, 1 - u);
+    const k = Math.round(255 * fall * ends), o = (j * W + i) * 4;
     d.data[o] = d.data[o + 1] = d.data[o + 2] = k; d.data[o + 3] = 255;
   }
   x.putImageData(d, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; return t;
 }
 // (a few BoxGeometries into one; all non-indexed after toNonIndexed)
 function mergeGeos(list) {

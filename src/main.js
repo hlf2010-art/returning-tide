@@ -11,7 +11,7 @@ import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';
 import * as THREE from 'three';
 import { createRenderer } from './engine/renderer.js';
-import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, shouldDraw, treeStep, resolve as gfxResolve } from './engine/gfx.js';
+import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, shouldDraw, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
 import { createPlayer } from './engine/player.js';
 import { createAudio } from './engine/audio.js';
 import { L, NJ, npcs as npcLayout } from './world/layout.js';
@@ -24,6 +24,8 @@ import { createRiver } from './world/river.js';
 import { createBridges } from './world/bridges.js';
 import { createBund, loadBundKit } from './world/bund.js';
 import { createPromenade } from './world/promenade.js';
+import { createFloodWall } from './world/floodWall.js';
+import { createSignalTower } from './world/signalTower.js';
 import { createStreet } from './world/street.js';
 import { createLighting, captureEnvironment } from './world/lighting.js';
 import { createClue } from './world/clue.js';
@@ -49,6 +51,10 @@ import { createMissionOne } from './missionOne.js';
 import { pickTarget, segmentHitsBox, BLOCKING_TAGS } from './engine/targeting.js';
 import { createWeather } from './engine/weather.js';
 import { createRain, RAIN_LAYER } from './world/rain.js';
+import { createSnow } from './world/snow.js';
+import { createSharedBikes } from './world/sharedBikes.js';
+import { createPeaceStreet, STREET_NAMES } from './world/peaceStreet.js';
+import { plan as climatePlan, at as climateAt } from './engine/climate.js';
 import { weatherUniforms, ssrMask, setArchLight } from './world/materials.js';
 import { todState, passedLateNight } from './engine/timeOfDay.js';
 import { applyDayNight, autoLights } from './world/dayNight.js';
@@ -65,7 +71,8 @@ import { createCruise } from './world/cruise.js';
 import { createDumpling } from './world/dumpling.js';
 import { createEntrances, entranceList } from './world/entrances.js';
 import { underCover } from './world/layout.js';
-import { colliders } from './world/layout.js';
+import { colliders, groundHeight } from './world/layout.js';
+import { createPeopleReflection } from './world/peopleReflect.js';
 import { crossing, addDynamicCollider } from './world/layout.js';
 import { createTraffic } from './engine/traffic.js';
 import { startFlinch } from './engine/flinch.js';
@@ -73,6 +80,8 @@ import { createVehicles } from './world/vehicles.js';
 import { createVehicleLamps } from './world/vehicleLamps.js';
 import { createDressing } from './world/dressing.js';
 import { createPulse } from './world/pulse.js';
+import { createEbikes, EBIKE } from './engine/ebikes.js';
+import { createEbikeView } from './world/ebikeView.js';
 import { createSignals } from './world/signals.js';
 import { createPedestrians } from './world/pedestrians.js';
 import { loadPeople, cullPeople } from './world/people.js';
@@ -88,11 +97,13 @@ import { createBelongings } from './world/belongings.js';
 import { createHuracan, HURACAN_SPOT } from './world/huracan.js';
 import { createCarSale } from './world/carSale.js';
 import { createInteriors, PEACE, AIA } from './world/interiors.js';
+import { createAiaLife } from './world/aiaLife.js';
 import { createHotelUpper } from './world/hotelUpper.js';
 import { createJazzBar } from './world/jazzBar.js';
 import { createHailers } from './world/hailers.js';
 import { createShoppers } from './world/shoppers.js';
 import { createTrams } from './world/tram.js';
+import { createStreetLife } from './world/streetLife.js';
 import { createDestinations } from './world/destinations.js';
 import { createDriving } from './world/driving.js';
 import { createRoadReactions } from './world/roadReactions.js';
@@ -135,6 +146,8 @@ import { careerEvent } from './world/career.js';   // a row outside the Peace Ho
 import { createDinner } from './world/dinner.js';
 import { createJournal } from './ui/journal.js';
 import { createCrowdView } from './world/crowdView.js';
+import { createThrongView } from './world/throngView.js';
+import { throngPeople } from './engine/throng.js';
 import { lead as carLead, contact as carContact, choosePlate, payBalance, stepPurchase } from './engine/carPurchase.js';
 import { usePhotoSurfaces } from './world/photoTextures.js';
 import { createDidi, PICKUP } from './world/didi.js';
@@ -149,7 +162,7 @@ import { createPhone } from './ui/phone/phone.js';
 import { t as tx, tr, getLang, setLang, onLang } from './ui/i18n.js';
 import { createMinimapState, updateMinimap, zoneAt } from './engine/minimapLogic.js';
 import { createWind, WIND_LEVELS } from './world/wind.js';
-import { planterIslands, streetTrees } from './world/layout.js';
+import { planterIslands, streetTrees, bundTrees } from './world/layout.js';
 import { icon } from './ui/icons.js';
 import './ui/fonts.js';                                     // the display type and colour tokens the theme uses (also loaded by profile.js / season.js)
 import './ui/deco.css';                                     // Bund Deco: loaded last, restyles the UI in the title screen's manner (ui/deco.css)
@@ -186,6 +199,8 @@ let gfx = loadGfx(gpuName);
 if (params.has('gfx')) gfx = gfxResolve({ preset: params.get('gfx') });
 if (params.has('lod')) gfx = { ...gfx, lod: gfxResolve({ ...gfx, preset: 'custom', lod: params.get('lod') }).lod };
 if (BENCH_URL && !params.has('gfx')) gfx = gfxResolve({ preset: 'mac' });   // a known preset (not saved)
+let crowdLevel = params.has('q') || BENCH_URL ? 'medium' : loadCrowd();   // Crowds (Settings > Graphics); tools and the benchmark measure the default
+const bootCrowd = crowdLevel;
 const bootLod = gfx.lod;                                         // crowd and traffic sizes are set when the world is built
 const R = createRenderer(canvas, scene, camera, { fixedLevel: params.has('q') ? Number(params.get('q')) : null, gfx });
 const player = createPlayer(camera, canvas);
@@ -222,11 +237,22 @@ camera.layers.enable(HELD_LAYER); camera.layers.enable(RAIN_LAYER);
 const weather = createWeather();
 if (params.get('weather') === 'drizzle') weather.set('drizzle', { instant: true });
 const _metroFog = new THREE.Color(0.32, 0.33, 0.34), HAZE_FOG = new THREE.Color(0.072, 0.108, 0.2), FOG_DENSITY = scene.fog.density, HAZE_DENSITY = 0.00028;
-let weatherTime = 0, suUmbrella = 0, treeLevel = -1;
+let weatherTime = 0, suUmbrella = 0, treeLevel = -1, midDrop = 0;
 // Wind in the trees: a river breeze that rises with the drizzle. Developer control F6 cycles
 // auto / calm / breeze / windy / gale; ?wind=<level> pins it.
 const wind = createWind();
-const TREE_SPOTS = [...streetTrees, ...planterIslands.map((p) => ({ x: (p.x0 + p.x1) / 2, z: (p.z0 + p.z1) / 2 }))];
+// the river-side kerb of Zhongshan Road (layout.js bundTrees), grouped so a long row costs a few draw calls
+function bundTreeClusters() {
+  const groups = new Map();
+  bundTrees.forEach((t, i) => {
+    const k = `${t.species}:${Math.floor((t.z + 300) / 96)}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push({ x: t.x, y: L.curbH, z: t.z, species: t.species, seed: 101 + i,
+      h: t.species === 'plane' ? 9.6 + (i % 3) * 0.6 : 8.2 + (i % 2) * 0.9, bare: t.species === 'plane' ? 0.18 : 0.06, away: [-1, 0], lite: true });
+  });
+  return [...groups.values()].map((cluster) => ({ ...cluster[0], cluster }));
+}
+const TREE_SPOTS = [...streetTrees, ...bundTrees, ...planterIslands.map((p) => ({ x: (p.x0 + p.x1) / 2, z: (p.z0 + p.z1) / 2 }))];
 if (params.get('wind') in WIND_LEVELS) wind.setOverride(params.get('wind'));
 const _pairPos = new THREE.Vector3(npcLayout.pairFocus.x, npcLayout.pairFocus.y, npcLayout.pairFocus.z);
 
@@ -241,15 +267,16 @@ async function boot() {
   river.setMirrorSize(gfx.mirror);
   await loadBundKit();                                                   // the Bund's columns and cornices, modelled in Blender (world/bund.js)
   const bund = createBund(M), promenade = createPromenade(M), street = createStreet(M), clue = createClue();
-  // real people (Microsoft Rocketbox, MIT) when their files load; the hand-built figures otherwise
+  // real people (Microsoft Rocketbox, MIT) when their files load; the hand-built figures otherwise (Crowds Low: the original
+  // fifteen street bodies only, not the extra thirteen)
   let people = null;
-  try { people = await loadPeople('./people/', { lean: ['low', 'medium'].includes(bootLod) && params.get('lean') !== '0' }); } catch (err) { console.warn('people assets unavailable, using simple figures', err); }
+  try { people = await loadPeople('./people/', { lean: ['low', 'medium'].includes(bootLod) && params.get('lean') !== '0', extras: bootCrowd !== 'low' && params.get('extras') !== '0' }); } catch (err) { console.warn('people assets unavailable, using simple figures', err); }
   const npcs = people ? createRealNpcs(people) : createNpcs(M);
   // the player's own body, seen when looking down (?body=0 to leave it out)
   const playerBody = people && people.avatars.player && params.get('body') !== '0' ? createPlayerBody(people, { walk: WALK_SPEED, run: RUN_SPEED }) : null;
   if (playerBody) scene.add(playerBody.root);
   const pouch = createPouch();
-  const rain = createRain();
+  const rain = createRain(), snow = createSnow();
   // the signal-controlled crossing: one controller, through traffic, background pedestrians
   // how much traffic: the level of detail; tools (?q=) keep the crossing's own seven unless ?traffic=<factor>
   const vehSpecs = params.has('traffic') ? trafficSpecs(Number(params.get('traffic'))) : params.has('q') ? crossing.vehicles : trafficSpecs(gfxDetail({ ...gfx, lod: bootLod }).traffic);
@@ -278,14 +305,17 @@ async function boot() {
   pedBoxes = traffic.peds.map((p) => { const b = addDynamicCollider('npc'); b.id = p.id; return b; });
   traffic.vehicles.forEach((v, i) => { v.ice = ['taxi', 'sedan'].includes(vehSpecs[i].model); });   // petrol engines get an engine note
   scene.add(sky.mesh, skyline.group, bridges.group, river.group, bund.group, promenade.group, street.group, clue.mesh, npcs.group, ...pouch.meshes,
-    vehicles.group, signals.group, pedestrians.group, rain.mesh, buses.group);
+    vehicles.group, signals.group, pedestrians.group, rain.mesh, snow.mesh, buses.group);
   // trees: London planes on Hankou Road (November: turning, some twigs already bare), camphor
   // laurels in the promenade planters
   const trees = createTrees([
     ...streetTrees.map((t, i) => ({ x: t.x, y: L.curbH, z: t.z, h: 8.4 + (i % 2) * 0.7, species: 'plane', seed: 31 + i, bare: 0.12, away: [0, -Math.sign(t.z)] })),
     ...planterIslands.map((p, i) => ({ x: (p.x0 + p.x1) / 2, y: L.deckY + 0.5, z: (p.z0 + p.z1) / 2 + (i % 2 ? 1.5 : -1.5), h: 4.2 + (i % 3) * 0.3, species: 'camphor', seed: 1 + i })),
+    ...nanjing.trees,                                                     // Century Square's planes, People's Park
+    ...bundTreeClusters(),                                                // the Bund's kerb: planes and ginkgos, a mesh pair per 96 m and species
   ], { wetBoost: weatherUniforms.wetBoost });
   scene.add(trees.group);
+  scene.add(createFloodWall(M).group, createSignalTower().group);       // and the Gutzlaff Signal Tower down at Yan'an Road (world/signalTower.js)                                  // the shops in the flood wall's lower level (world/floodWall.js)
   // Manner Coffee's takeaway front on Hankou Road (world/shops.js), lit from inside
   const manner = createManner(L.curbH); scene.add(manner.group);
   const baristas = createBaristas({ scene, people, work: manner.work });   // and the two making the coffee in it (world/baristas.js)
@@ -297,9 +327,10 @@ async function boot() {
     traffic.setObstacles([-1.5, 0, 1.5].map((dx) => ({ x: HURACAN_SPOT.x + dx, z: HURACAN_SPOT.z, r: 1.15 })));   // and walk round it
   });
   // the Peace Hotel's ground floor and the AIA lobby (world/interiors.js); their lamps join the light pool
-  const interiors = createInteriors({ scene, people, hud, audio, getLife: () => life, save: () => saveLife(), player, onCard: showInfoCard, onLift: () => upper.goUp() });
+  const interiors = createInteriors({ scene, renderer: R.renderer, people, hud, audio, getLife: () => life, save: () => saveLife(), player, onCard: showInfoCard, onLift: () => upper.goUp() });
+  const aiaLife = createAiaLife({ scene, people, hud, getLife: () => life });   // agents and their clients in the AIA lobby (world/aiaLife.js)
   // up the lifts: the sixth floor and room 612 (world/hotelUpper.js)
-  const upper = createHotelUpper({ scene, hud, audio, getLife: () => life, save: () => saveLife(), player, travel });
+  const upper = createHotelUpper({ scene, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, getWorld: () => world });
   // the Jazz Bar off the hall: the trio, Momo's night (world/jazzBar.js)
   // places a DiDi takes you that you can walk into (the North Bund flat, IFC 32F)
   const dests = createDestinations({ scene, people, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, voice });
@@ -345,13 +376,48 @@ async function boot() {
   // once it's yours: drive it (world/driving.js)
   // people getting out of its way, and what happens if someone can't (world/roadReactions.js)
   const roads = createRoadReactions({ scene, people, hud, audio, traffic, player, getLife: () => life, save: () => saveLife(), getCrowd: () => world && world.crowd, onHit: (L, info) => carFallout(L, info) });
-  const driving = createDriving({ huracan, traffic, camera, player, audio, hud, getLife: () => life, save: () => saveLife(), onMode: driveMode, carSale, crowdPeople: () => (world && world.crowd ? world.crowd.onCarriageway() : []), reactions: roads });
+  const driving = createDriving({ huracan, traffic, camera, player, audio, hud, getLife: () => life, save: () => saveLife(), onMode: driveMode, carSale, crowdPeople: () => (world && world.crowd ? world.crowd.onCarriageway() : []), reactions: roads,
+    bikes: () => (world && world.ebikes ? world.ebikes.riders : []) });   // (and you don't drive through e-bikes)
   const dressing = params.get('dress') === '0' ? null : createDressing({ scene, addCollider: addDynamicCollider });   // bikes, bins, bollards... (world/dressing.js)
   const lamps = params.get('lamps') === '0' ? null : createVehicleLamps({ scene });   // night traffic as lamps (world/vehicleLamps.js)
   lampSources = [{ list: traffic.vehicles, z: 0 }, { list: henan.traffic.vehicles, z: NJ.zc }];
   const pulse = params.get('pulse') === '0' ? null : createPulse({ scene, getCrowd: () => world && world.crowd, getTraffic: () => lampSources,
     cameras: dressing ? dressing.spots.camera : [], police: dressing ? dressing.spots.police : [] });   // flashes, strobes, barges, leaves (world/pulse.js)
-  world = { pulse, dressing, lamps, people, baristas, entrances, cruise, dumpling, dawn: createDawn({ scene, people, addCollider: addDynamicCollider }), buses, nanjing, henan, sky, skyline, river, bund, street, clue, lighting, npcs, pouch, vehicles, signals, pedestrians, vehicleBoxes, rain, playerBody, trees, belongings, didi, rideFlow, huracan, carSale, interiors, upper, jazz, dest: dests, driving, roads, makerspace: makers, walkers: createWalkers({ scene, people }), hailers: createHailers({ scene, people, traffic, vehicles, audio }), shoppers: createShoppers({ scene, people, traffic, vehicles, audio, doors: nanjing.doors }), trams: createTrams({ scene, people, audio, addCollider: addDynamicCollider }) };
+  if (pulse && audio.onHorn) audio.onHorn((x, z) => pulse.horn(x, z, camera.position));   // a ship's horn turns heads toward the river
+  // e-bikes and couriers on Henan Road, Hankou Road and Jiujiang Road (engine/ebikes.js, world/ebikeView.js)
+  let ebikes = null, ebikeView = null;
+  const ebikeObs = [];
+  if (params.get('ebikes') !== '0' && people) {
+    const hc = henan.traffic.controller, _fw = new THREE.Vector3();
+    ebikes = createEbikes({
+      count: gfxDetail({ ...gfx, lod: bootLod }).ebikes || 60,
+      signal: (id) => (id === 'henan' ? { go: hc.vehAspect === 'green' || hc.vehAspect === 'green-flash', yellow: hc.vehAspect === 'yellow', early: hc.phase === 'AR2' && !hc.extending, toGreen: henan.traffic.config.allRedPed - hc.time } : { go: true }),
+      // (the side streets' ends: only where you aren't looking, or far enough off)
+      canVanish: (x, z) => { const dx = x - camera.position.x, dz = z - camera.position.z, d = Math.hypot(dx, dz); if (d > 75) return true; camera.getWorldDirection(_fw); return (dx * _fw.x + dz * _fw.z) / (d || 1) < 0.35; },
+      blocked: (x, z) => Math.abs(player.body.x - x) < 4 && Math.abs(player.body.z - z) < 3.5,
+      // what's in the road besides them: the Strale (parked or driven), you on foot, a Henan Road car easing in
+      // to the kerb, people on Henan Road's carriageway; ridden round or waited for, never through
+      obstacles: () => {
+        ebikeObs.length = 0;
+        const car = driving.body(), b = player.body;
+        if (car) ebikeObs.push(car);
+        if (!driving.driving && b.y < 1) ebikeObs.push({ x: b.x, z: b.z, hl: 0.3, hw: 0.3, vx: b.vx || 0, vz: b.vz || 0, kind: 'person' });
+        for (const v of henan.traffic.vehicles) if (v.active && Math.abs(v.dx || 0) > 0.3) ebikeObs.push({ x: v.x, z: v.z + NJ.zc, fx: 0, fz: v.lane.dir, hl: v.len / 2, hw: v.width / 2, vx: 0, vz: v.v * v.lane.dir, kind: 'car' });
+        if (world && world.crowd && Math.abs(b.x - NJ.henan.xc) < 120) for (const q of world.crowd.onHenan()) ebikeObs.push({ x: q.x, z: q.z + NJ.zc, hl: 0.3, hw: 0.3, vx: q.vx, vz: q.vz, kind: 'person' });
+        return ebikeObs;
+      },
+      // couriers' pickups: Nanjing Road's shop doors by the Henan Road corners; who's open (Linger on Hankou
+      // Road 7:30 to 20:00, the shops by the shops' own hours)
+      doors: nanjing.doors,
+      open: (h) => { const m = life ? life.clock.minute : 720; return h === 'cafe' ? m >= 450 && m < 1200 : m >= 600 && m < 1320; },
+    });
+    ebikeView = createEbikeView({ scene, people, roles: ['c5', 'c1'].filter((r) => people.manifest.cast[r]),
+      // couriers off their bikes as full people near you: how many at once, by the Crowds setting; the
+      // phone poses go with the lowest
+      footMax: () => ({ low: 1, medium: 2, high: 3 }[crowdLevel] ?? 2), poses: () => crowdLevel !== 'low',
+      talk: (e) => riderTalk(e) });
+  }
+  world = { peopleMirror: createPeopleReflection(), ebikes, ebikeView, pulse, dressing, lamps, people, baristas, entrances, cruise, dumpling, dawn: createDawn({ scene, people, addCollider: addDynamicCollider }), buses, nanjing, henan, sky, skyline, river, bund, street, clue, lighting, npcs, pouch, vehicles, signals, pedestrians, vehicleBoxes, rain, snow, playerBody, trees, belongings, didi, rideFlow, huracan, carSale, interiors, upper, jazz, dest: dests, driving, roads, makerspace: makers, walkers: createWalkers({ scene, people }), hailers: createHailers({ scene, people, traffic, vehicles, audio }), shoppers: createShoppers({ scene, people, traffic, vehicles, audio, doors: nanjing.doors }), trams: createTrams({ scene, people, audio, addCollider: addDynamicCollider }), streetLife: createStreetLife({ scene, people }), aiaLife };
   // the evening crowd (engine/crowd.js, world/crowdView.js): how many from the level of detail;
   // tools (?q=) run a light one unless ?crowd=<density> says otherwise
   if (people && params.get('crowd') !== '0' && !(params.has('q') && !params.has('crowd'))) {
@@ -359,21 +425,27 @@ async function boot() {
     const det = gfxDetail({ ...gfx, lod: bootLod });
     const density = params.has('crowd') ? Number(params.get('crowd')) : params.has('q') ? 0 : det.crowd;   // tools: none unless asked
     // the preset's population at its busiest (engine/gfx.js LOD people); ?crowd=<density> (tools) as before
-    world.crowd = createCrowd({ net: keepShopsWithDoors(buildNet(), nanjing.doors), density, count: params.has('crowd') || params.has('q') ? null : det.people, roles });
-    world.crowdView = createCrowdView({ scene, renderer: R.renderer, people, crowd: world.crowd, roles, nearCount: params.has('q') ? 5 : det.nearPeople, midCount: params.get('t1') === '0' ? 0 : det.mid || 0, camera });
+    const cc = crowdCounts(bootLod, bootCrowd);                                          // (the Crowds setting's share of it)
+    world.crowd = createCrowd({ net: keepShopsWithDoors(buildNet(), nanjing.doors), density, count: params.has('crowd') || params.has('q') ? null : cc.people, roles });
+    world.crowdView = createCrowdView({ scene, renderer: R.renderer, people, crowd: world.crowd, roles, nearCount: params.has('q') ? 5 : cc.nearPeople, midCount: params.get('t1') === '0' ? 0 : cc.mid, camera, lod: params.get('midlod') !== '0' });
+    // Nanjing Road's throng beyond the simulated crowd (engine/throng.js, world/throngView.js): GPU-moved
+    // cards, one draw call; ?throng=0 turns it off, ?throng=<n> sets how many at the busiest
+    // (built for the most the Crowds setting allows, then drawn as many as it asks: it changes at once)
+    const nThrong = params.has('throng') ? Number(params.get('throng')) : params.has('q') ? 0 : crowdCounts(bootLod, 'high').throng;
+    if (nThrong > 0) { world.throng = createThrongView({ group: world.crowdView.group, atlas: world.crowdView.atlas, roles, count: nThrong }); if (!params.has('throng')) world.throng.setCount(cc.throng); }
     traffic.setExtraPeople(() => world.crowd.onCarriageway());
     henan.traffic.setExtraPeople(() => world.crowd.onHenan());
-    crowdBoxes = Array.from({ length: (params.has('q') ? 5 : det.nearPeople) + 2 }, () => addDynamicCollider('npc'));
+    crowdBoxes = Array.from({ length: (params.has('q') ? 5 : cc.nearPeople) + 2 }, () => addDynamicCollider('npc'));
   }
   // the friends in person after the first days (world/friendScenes.js): Yu'an at the AIA, Momo in 612, LiDAR scans
   world.friends = createFriendScenes({ scene, people, hud, audio, voice, getLife: () => life, save: () => saveLife(), player, interiors });
   // Line 2: down an exit's stairs, through the gates, a real train under the river to Lujiazui and back (world/metro.js)
   world.metro = createMetro({ scene, camera, renderer: R.renderer, hud, audio, voice, player, people, travel, getLife: () => life, save: () => saveLife(), open: () => hourState.metro, onPudongSoon: () => world.ljz.buildAsync() });
   // the story: a sat-down conversation, and dinner with Dad (world/story.js, world/dinner.js)
-  world.sceneTalk = createSceneTalk({ voice, getLife: () => life, save: () => saveLife(), names: { dad: ['爸爸', 'Dad'], fang: ['老方', 'Old Fang'], ...MOMENT_NAMES } });
+  world.sceneTalk = createSceneTalk({ voice, getLife: () => life, save: () => saveLife(), names: { dad: ['爸爸', 'Dad'], fang: ['老方', 'Old Fang'], ...MOMENT_NAMES, ...STREET_NAMES } });
   world.dinner = createDinner({ scene, people, player, getLife: () => life, save: () => saveLife(), sceneTalk: world.sceneTalk, onMode: seatMode, hud });
   // small things that happen on the street (world/moments.js): off for measurement tools unless ?moments
-  world.moments = createMoments({ scene, people, player, camera, canvas: R.renderer.domElement, hud, audio, voice, sceneTalk: world.sceneTalk, getLife: () => life, save: () => saveLife(),
+  world.moments = createMoments({ scene, people, player, camera, canvas: R.renderer.domElement, hud, audio, voice, sceneTalk: world.sceneTalk, getLife: () => life, save: () => saveLife(), getBikes: () => world.bikes,
     getHour: () => life.clock.minute, isFree: () => mode === 'play' && !phone.isOpen && !talk.open && !world.sceneTalk.active, enabled: !!people && (!params.has('q') || params.has('moments')) && !BENCH_URL });
   // something of your own (engine/studio.js): lending the gimbal on the promenade at dusk, the desk in 612
   world.fieldTest = createFieldTest({ scene, people, player, hud, audio, voice, getLife: () => life, save: () => saveLife(), getCrowdView: () => world.crowdView, getRain: () => weather.rain,
@@ -382,7 +454,10 @@ async function boot() {
   // the year (world/yearWorld.js): Marlowe Finch on IFC 28F, the flat he rents, days played as a card, the stall; arrivals at Lujiazui go through it
   world.year = createYearWorld({ scene, people, player, hud, audio, voice, travel, sceneTalk: world.sceneTalk, dests, getLife: () => life, save: () => saveLife(), lifeOn: params.get('life') !== '0',
     freeze: (on) => { player.enabled = !on && mode === 'play'; if (on) { player.clearInput(); hud.prompt(false); } }, onWork: () => openWork('desk'), onSeason: (days, gap) => openSeason(days, gap) });
-  places = [interiors, upper, jazz, dests, driving, makers, world.friends, world.metro, world.dinner, world.moments, world.cruise, world.dumpling, world.fieldTest, world.workDesk];
+  world.bikes = createSharedBikes({ scene, player, hud, audio, getLife: () => life, save: () => saveLife() });   // shared bikes in their bays off the Bund and by the metro
+  // outside the Peace Hotel's door: the heritage plaques, a volunteer, a street sweeper (world/peaceStreet.js)
+  world.peaceStreet = createPeaceStreet({ scene, people, player, sceneTalk: world.sceneTalk, onCard: showInfoCard, getMinute: () => life.clock.minute, getRain: () => weather.rain });
+  places = [interiors, upper, jazz, dests, driving, makers, world.friends, world.metro, world.dinner, world.moments, world.cruise, world.dumpling, world.fieldTest, world.workDesk, world.bikes, world.peaceStreet];
   places.push(world.year);
   // the sightseeing trains: E at a stopped one to ride (seat mode; world/tram.js has the seat)
   places.push({ candidates: () => world.trams.candidates(player.body), owns: (id) => id === 'tram',
@@ -463,13 +538,24 @@ async function boot() {
 }
 
 // ---- mode changes ----
+// a delivery rider says something near you (world/ebikeView.js, world/riderLines.js): heard where they are;
+// the words on screen when you're close, and only while you're out walking about
+function riderTalk(e) {
+  if (mode !== 'play') return;
+  const zh = getLang() === 'zh';
+  const who = e.speakerKind === 'app' ? (zh ? '骑手的手机' : "Rider's phone") : e.speakerKind === 'barista' ? (zh ? 'Linger 店员' : 'Linger barista') : (zh ? '外卖骑手' : 'Delivery rider');
+  if (e.lang !== 'wuu') voice.say({ zh: e.zh, en: e.en, who: e.who, at: e.at, gain: e.urgent ? 1 : 0.85, lang: 'zh', sex: e.who === 'barista' || e.who === 'riderapp' ? 'f' : 'm', phone: !!e.phone });
+  if (e.d < 9) hud.bark({ speaker: who, text: zh ? e.zh : e.en, gloss: e.gloss || null, lang: e.lang || 'zh', voice: false, seconds: Math.min(5, 2.2 + e.zh.length * 0.12) });
+}
+
 function lock() {
   if (noLock) return;
   try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch { /* handled by pointerlockerror */ }
 }
 // a card for an evening somewhere (the Jazz Bar): E or click to carry on
-function showInfoCard({ place, line, fare = '', back = '' }) {
+function showInfoCard({ place, line, fare = '', back = '', kicker = null }) {
   const c = document.getElementById('ride-card'); if (!c) return;
+  const k = c.querySelector('.kicker [data-t]'); if (k) k.textContent = kicker || tx('rideArrived');
   c.querySelector('.place').textContent = place; c.querySelector('.line').textContent = line;
   c.querySelector('.fare').textContent = fare; c.querySelector('.back').textContent = back; c.querySelector('.go').textContent = tx('rideContinue');
   c.classList.add('on'); c.dataset.info = '1';
@@ -482,7 +568,7 @@ function travel(during, opts) {
   const from = mode; mode = 'travel'; player.enabled = false; player.clearInput(); hud.prompt(false); target = null;
   veil.cover(during, opts).then(() => { if (mode === 'travel') { mode = opts && opts.to ? opts.to : from === 'travel' ? 'play' : from; player.enabled = mode === 'play'; if (mode === 'play') player.lookOnly = false; player.clearInput(); } });
 }
-function closeInfoCard() { const c = document.getElementById('ride-card'); if (c && c.dataset.info) { c.classList.remove('on'); delete c.dataset.info; return true; } return false; }
+function closeInfoCard() { const c = document.getElementById('ride-card'); if (c && c.dataset.info) { c.classList.remove('on'); delete c.dataset.info; const k = c.querySelector('.kicker [data-t]'); if (k) k.textContent = tx('rideArrived'); return true; } return false; }
 // talking with Vivian at the car (1-4), or sat in it (the car sale has the camera)
 function saleMode(m) {
   if (m === 'sale') { mode = 'sale'; player.enabled = false; player.lookOnly = false; player.clearInput(); hud.prompt(false); target = null; }
@@ -692,7 +778,7 @@ function syncSettings() {
     const c = llm.conf();
     const k = seg.dataset.setting;
     const cur = k.startsWith('g.') ? String(typeof gfx[k.slice(2)] === 'boolean' ? +gfx[k.slice(2)] : gfx[k.slice(2)])
-      : { music: worldMusic.on ? 'on' : 'off', lang: getLang(), subs: subtitlesOn ? 'on' : 'off', sound: audio.muted ? 'off' : 'on', voices: voice.mode, voiceServer: voice.newLines === 'server' ? 'server' : voice.newLines, ai: c.mode === 'browser' ? 'browser' : c.mode === 'off' ? 'off' : 'auto', tips: tips.on ? 'on' : 'off' }[k];
+      : { crowd: crowdLevel, lighting: lightingOf(gfx), music: worldMusic.on ? 'on' : 'off', lang: getLang(), subs: subtitlesOn ? 'on' : 'off', sound: audio.muted ? 'off' : 'on', voices: voice.mode, voiceServer: voice.newLines === 'server' ? 'server' : voice.newLines, ai: c.mode === 'browser' ? 'browser' : c.mode === 'off' ? 'off' : 'auto', tips: tips.on ? 'on' : 'off' }[k];
     for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === cur);
   }
   syncGfx();
@@ -713,12 +799,29 @@ function syncGfx() {
   if (!sl) return;
   if (document.activeElement !== sl) sl.value = Math.round(gfx.scale * 100);
   const [w, h] = R.pixels; out.textContent = `${Math.round(gfx.scale * 100)}% · ${w}×${h}`;
-  document.querySelector('#settings .g-reload').hidden = gfx.lod === bootLod;
+  document.querySelector('#settings .g-reload').hidden = gfx.lod === bootLod && crowdCounts(bootLod, crowdLevel).people <= crowdCounts(bootLod, bootCrowd).people;
   const st = document.getElementById('g-status');
   if (st) st.textContent = tx('gStatus', (gpuName.replace(/^ANGLE \(|\)$/g, '').replace(/\s*\(0x[0-9a-f]+\)|Direct3D.*|ANGLE Metal Renderer: |, Unspecified Version/gi, '').split(',').slice(-1)[0] || '?').trim().slice(0, 40), Math.round(1000 / R.frameMs), R.frameMs.toFixed(1), w, h, R.drop);
 }
-function setGfx(key, value) {
-  gfx = gfxTweak(gfx, key, value);
+// Crowds: lowering it takes effect at once (fewer of the people already made are out, fewer near and middle
+// ones drawn, the throng thinned); raising it past what was built at load needs a reload
+function crowdThin() { const a = crowdCounts(bootLod, crowdLevel).people, b = crowdCounts(bootLod, bootCrowd).people; return Math.min(1, a / Math.max(1, b)); }
+function crowdMidShare() { const a = crowdCounts(bootLod, crowdLevel).mid, b = crowdCounts(bootLod, bootCrowd).mid; return b ? Math.min(1, a / b) : 1; }
+function setCrowdLevel(v) {
+  if (!saveCrowd(v)) return;
+  crowdLevel = v;
+  if (world) {
+    const now = crowdCounts(bootLod, v), boot = crowdCounts(bootLod, bootCrowd);
+    if (world.throng) world.throng.setCount(now.throng);
+    if (world.crowdView) world.crowdView.setNearCount(Math.min(now.nearPeople, boot.nearPeople));
+    midDrop = -1;                                                                       // (the middle tier's share, next frame)
+    if (world.crowd && world.crowdShare != null) world.crowd.setActive(world.crowdShare * crowdThin());
+  }
+  syncSettings();
+}
+function setGfx(key, value) { setGfxAll(gfxTweak(gfx, key, value)); }
+function setGfxAll(next) {
+  gfx = next;
   saveGfx(gfx);
   if (!params.has('q')) R.apply(gfx);
   if (world) world.river.setMirrorSize(gfx.mirror);
@@ -739,7 +842,9 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('.seg[data-setting] button');
   if (b) {
     const k = b.parentElement.dataset.setting, v = b.dataset.v;
-    if (k.startsWith('g.')) { if (!b.disabled) setGfx(k.slice(2), ['ao', 'ssr', 'bloom', 'auto'].includes(k.slice(2)) ? v === '1' : ['preset', 'lod'].includes(k.slice(2)) ? v : Number(v)); return; }
+    if (k.startsWith('g.')) { if (!b.disabled) setGfx(k.slice(2), ['ao', 'ssr', 'refl', 'bloom', 'auto'].includes(k.slice(2)) ? v === '1' : ['preset', 'lod'].includes(k.slice(2)) ? v : Number(v)); return; }
+    if (k === 'crowd') { setCrowdLevel(v); return; }
+    if (k === 'lighting') { setGfxAll(setLighting(gfx, v)); return; }
     if (k === 'lang') setLang(v);
     if (k === 'subs') subtitlesOn = v === 'on';
     if (k === 'sound' && (audio.muted !== (v === 'off'))) audio.toggleMute();
@@ -797,6 +902,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (k === 'F7' && devControls) {
     e.preventDefault();
+    climateOn = false;   // (the weather set by hand: the day's own stops for this session)
     hud.toast(weather.toggle() === 'drizzle' ? tx('devDrizzle') : tx('devClear'), 2.4);
     return;
   }
@@ -903,6 +1009,7 @@ for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => {
 
 // ---- frame ----
 let target = null, boundaryCooldown = 0, talkTarget = null;   // target: { id, dist, cos } or null
+let groundDamp = -1;                                           // see the weather in the frame loop
 const debug = { noReflect: false, freezeTraffic: false };   // freezeTraffic: screenshot tool only
 debug.music = worldMusic;                                     // music in the world: what plays where (tools)
 const _v = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -930,7 +1037,7 @@ const PROMPTS = {
   },
 };
 const _player = { x: 0, z: 0, vx: 0, vz: 0 };
-let pedBoxes = [], crowdBoxes = [], bumps = null;
+let pedBoxes = [], crowdBoxes = [], ebikeBoxes = [], bumps = null;
 // ---- the protagonist's life and phone (engine/life.js, world/agenda.js, ui/phone) ----
 const LIFE_KEY = slotKey(currentSlot());   // the slot you're playing (ui/saves.js); slot 1 is the original save
 let life = null;
@@ -1086,6 +1193,7 @@ function liveSources() {
     for (const a of world.crowd.agents) if (!a.gone && !a.out && !a.inside) people.push({ x: a.x, y: a.y, z: a.z, near: near.has(a.id), state: a.state, act: a.act, kind: a.kind, v: a.v, phone: a.phone, kid: a.kid, leader: a.leader, partner: a.partner, window: a.atRail && a.x < L.facadeX });
   }
   if (traffic) for (const p of traffic.peds) people.push({ x: p.x, y: p.y ?? L.curbH, z: p.z, near: true, activity: p.errand ? 'getting a coffee' : p.crossing ? 'crossing the road' : p.phoneWalk ? 'walking on the phone' : 'walking' });
+  if (world.throng && world.throng.mesh.visible) for (const p of throngPeople(world.throng.data, world.throng.time, world.throng.active, camera.position.x, camera.position.z, world.throng.count)) people.push({ x: p.x, y: 0.15, z: p.z, near: false, activity: p.activity });
   for (const n of LIN_SU) people.push({ ...n, near: true, activity: 'chatting' });
   for (const o of world.dawn.others()) people.push({ x: o.x, y: L.deckY, z: o.z, near: true, activity: 'tai chi' });
   if (traffic) for (const v of traffic.vehicles) if (v.active) vehicles.push({ x: v.x, z: v.z, model: v.model });
@@ -1407,11 +1515,12 @@ function updateTraffic(dt) {
     const canSpawnAt = (n) => { const dx = n.x - eye.x, dz = n.z - eye.z, d = Math.hypot(dx, dz); return d > 45 || (d > 14 && (dx * _d.x + dz * _d.z) / d < -0.2); };
     const others = [...traffic.peds, ...npcLayout.list, ...world.dawn.others(), ...world.moments.others(), ...world.fieldTest.others()];
     others.push(...world.hearts.others());
-    others.push(...world.shoppers.others(), ...world.trams.others());
+    others.push(...world.shoppers.others(), ...world.trams.others(), ...world.streetLife.others(), ...(world.ebikeView ? world.ebikeView.others() : []));
     others.push(...world.confront.others());                                        // (the crowd walks round a row, too)
     cr.setCars(traffic.obstacles);                                                   // the Strale, parked or driven: walked round, not through
     cr.update(dt, { player: b.y > 1.5 && b.x < L.wallX ? null : (world.driving && world.driving.driving ? null : b), canSpawnAt, others, focus: eye });
     world.crowdView.update(dt, eye, { rain: weather.rain });
+    if (world.throng) world.throng.update(dt, world.crowdShare ?? 1, weather.rain);
     // the murmur of the people round you (engine/audio.js): how many, how near (twice a second)
     crowdHear -= dt;
     // (everyone counts: the crowd, the crossing's walkers, Old Lin and Ms. Su, the tai chi group... engine/soundscape.js)
@@ -1435,7 +1544,20 @@ function updateTraffic(dt) {
   world.buses.update(dt);
   world.henan.update(dt, { player: world.driving && world.driving.driving ? null : b, eye: camera.position, rain: weather.rain });
   world.vehicles.update(traffic.vehicles, camera.position);
-  if (world.lamps) world.lamps.update(lampSources, camera.position, hourState.lamps);
+  if (world.ebikes) {
+    world.ebikes.setDensity(Math.max(0.15, Math.min(1, hourState.traffic ?? 1))); world.ebikes.update(mode === 'pause' ? 0 : dt); world.ebikeView.update(world.ebikes.riders, camera.position, mode === 'pause' ? 0 : dt);
+    // the bikes nearest you are solid: you walk round them, not through (they wait for you, or ride round you)
+    if (!ebikeBoxes.length) for (let i = 0; i < 6; i++) ebikeBoxes.push(addDynamicCollider('vehicle'));
+    let n = 0;
+    for (const r of world.ebikes.riders) {
+      if (n >= ebikeBoxes.length) break;
+      if (!r.active || r.state === 'gone' || r.fade < 0.5 || Math.abs(r.x - b.x) > 6 || Math.abs(r.z - b.z) > 6 || b.y > 1) continue;
+      const cx = r.x - r.lane.fx * EBIKE.len / 2, cz = r.z - r.lane.fz * EBIKE.len / 2, ex = Math.abs(r.lane.fx) * EBIKE.len / 2 + Math.abs(r.lane.fz) * EBIKE.width / 2, ez = Math.abs(r.lane.fz) * EBIKE.len / 2 + Math.abs(r.lane.fx) * EBIKE.width / 2;
+      Object.assign(ebikeBoxes[n++], { minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, id: `ebike:${r.id}` });
+    }
+    for (; n < ebikeBoxes.length; n++) Object.assign(ebikeBoxes[n], { minX: 1e6, maxX: 1e6, minZ: 1e6, maxZ: 1e6 });
+  }
+  if (world.lamps) world.lamps.update(world.ebikes ? [...lampSources, { list: world.ebikes.riders, z: 0 }] : lampSources, camera.position, hourState.lamps);
   if (world.pulse) world.pulse.update(dt, camera.position, hourState);
   world.pedestrians.update(traffic.peds, dt, camera.position);
   world.signals.update(traffic.controller);
@@ -1459,7 +1581,34 @@ function nanjingDin(b) {
 }
 let lampSources = [];
 let crowdHear = 0, envCaptures = 0, world0 = null, hourState = todState(17 * 60 + 42), hourAt = -1, hourTick = 0, envAt = null, envWait = 0, lastHourMin = null;
-const _hazeFog = new THREE.Color(), DAY_HAZE_FOG = new THREE.Color(0.64, 0.66, 0.68);
+const _hazeFog = new THREE.Color(), DAY_HAZE_FOG = new THREE.Color(0.64, 0.66, 0.68), FOG_WX_DENSITY = 0.0065;
+// ---- the day's weather (engine/climate.js): Shanghai's climate for the date the game stands on, the same each time
+// that day is played; it sets what the weather heads for (engine/weather.js), the wind, and a storm's lightning.
+// Off for tools (?q=) unless ?climate=1, and whenever the weather is set by hand (?weather=, the dev key) ----
+let climateOn = params.get('climate') === '1' || (!params.has('q') && !params.has('weather')), climateKey = '', climateDay = null, climateT = 0, climateLast = null, boltT = 8;
+const flashEl = (() => { const d = document.createElement('div'); d.id = 'lightning'; d.style.cssText = 'position:fixed;inset:0;background:#dfe6ff;opacity:0;pointer-events:none;z-index:5;transition:opacity 0.12s ease-out'; document.body.appendChild(d); return d; })();
+function updateClimate(dt) {
+  if (!climateOn || !life) return;
+  climateT -= dt; if (climateT > 0) return; climateT = 1;
+  const t = dateOf(life), key = `${t.y}-${t.m}-${t.d}`, m = life.clock.minute;
+  if (key !== climateKey) { climateKey = key; climateDay = climatePlan(t.y, t.m, t.d); debug.weatherDay = climateDay; }
+  const w = climateAt(climateDay, m), now = lifeStamp(life);
+  const jump = climateLast == null || Math.abs(now - climateLast) > 20;   // (a night's sleep, a ride: the sky is simply as it is now)
+  climateLast = now;
+  weather.setTargets(w, { instant: jump });
+  wind.setDay(w.wind, climateDay.windDir);
+  // a thunderstorm: lightning now and then, the thunder after it (sooner and louder the nearer)
+  if (w.storm > 0.4 && mode === 'play') {
+    boltT -= 1;
+    if (boltT <= 0) {
+      boltT = 6 + Math.random() * 18; const near = Math.random();
+      flashEl.style.opacity = String(0.18 + near * 0.3); setTimeout(() => { flashEl.style.opacity = '0'; }, 90 + Math.random() * 80);
+      if (Math.random() < 0.5) setTimeout(() => { flashEl.style.opacity = String(0.12 + near * 0.2); setTimeout(() => { flashEl.style.opacity = '0'; }, 70); }, 160);
+      audio.cue('thunder', 0.4 + (1 - near) * 3.5, 0.5 + near * 0.6);
+    }
+  }
+}
+debug.climate = { get on() { return climateOn; }, set on(v) { climateOn = !!v; }, plan: climatePlan, at: climateAt };
 // tools: ?hour=HH:MM sets today's clock at load (the screenshots of the day); debug.setHour too
 function applyHour(dt, { force = false } = {}) {
   const w = world || world0; if (!w) return;
@@ -1477,12 +1626,14 @@ function applyHour(dt, { force = false } = {}) {
   const b = player.body, inR = (r) => b.x > r.x0 && b.x < r.x1 && b.z > r.z0 && b.z < r.z1;
   const under = world && world.metro ? world.metro.under : 0;                         // down in the metro: its own light, not the sky's
   const inside = Math.max(under, world && (world.upper.here || world.dest.here || world.makerspace.here) ? 1 : inR(PEACE) || inR(AIA) ? 0.8 : 0);
-  w.lighting.setTime(s, inside, under);
+  w.lighting.setCover(weather.cover); w.lighting.setTime(s, inside, under);
   R.renderer.toneMappingExposure = THREE.MathUtils.lerp(s.exposure * (1 + 0.25 * inside * s.daylight), 0.92, under);
+  weatherUniforms.dayGround.value = s.daylight;
   R.bloom.strength = s.bloom;
   if (world) {
     // the hour's share of everyone; a weekday has about three quarters of a weekend's visitors
-    if (world.crowd) world.crowd.setActive(s.crowd * (life && !isWorkday(life) ? 1 : 0.75), { dawn: s.dawn, instant: jump || force });
+    world.crowdShare = s.crowd * (life && !isWorkday(life) ? 1 : 0.75);
+    if (world.crowd) world.crowd.setActive(world.crowdShare * crowdThin(), { dawn: s.dawn, instant: jump || force });
     traffic.setDensity(s.traffic); world.henan.traffic.setDensity(s.traffic);
     if (prev != null && !jump && passedLateNight(prev, minute)) lateNight();
     // the floods coming on (~17:10): phones go up along the promenade
@@ -1490,9 +1641,9 @@ function applyHour(dt, { force = false } = {}) {
   }
   // the captured environment (what wet stone and glass reflect) follows the light, now and then
   envWait -= Math.max(dt, 0.25);
-  const want = { d: s.daylight, n: s.night, f: s.floods, m: s.media };
+  const want = { d: s.daylight, n: s.night, f: s.floods, m: s.media, c: weather.cover };
   if (!envAt) envAt = want;
-  else if (world && envWait <= 0 && (Math.abs(want.d - envAt.d) > 0.12 || Math.abs(want.n - envAt.n) > 0.3 || Math.abs(want.f - envAt.f) > 0.3 || Math.abs(want.m - envAt.m) > 0.5 || (jump && (want.d !== envAt.d || want.f !== envAt.f)))) {
+  else if (world && envWait <= 0 && (Math.abs(want.d - envAt.d) > 0.12 || Math.abs(want.n - envAt.n) > 0.3 || Math.abs(want.f - envAt.f) > 0.3 || Math.abs(want.m - envAt.m) > 0.5 || Math.abs(want.c - (envAt.c || 0)) > 0.3 || (jump && (want.d !== envAt.d || want.f !== envAt.f)))) {
     envAt = want; envWait = 4; envCaptures++;
     const old = scene.environment; scene.updateMatrixWorld(true); captureEnvironment(R.renderer, scene); if (old && old !== scene.environment) old.dispose();
   }
@@ -1552,12 +1703,14 @@ function frame(now) {
   world.carSale.update(mode === 'pause' ? 0 : dt, player.body);
   world.hailers.update(mode === 'pause' ? 0 : dt, player.body);                      // other people getting DiDis
   world.shoppers.update(mode === 'pause' ? 0 : dt, player.body);                     // shoppers coming and going by DiDi
+  world.streetLife.update(mode === 'pause' ? 0 : dt, camera.position, life.clock.minute);                // the patrol, the delivery riders
   if (life && (seasonT = (seasonT || 0) - dt) <= 0) { seasonT = 5; world.nanjing.season(dateOf(life)); }
   world.trams.update(mode === 'pause' ? 0 : dt, player.body, world.crowd ? world.crowd.agents : null, camera.position, life ? life.clock.minute : 720);   // Nanjing Road's sightseeing trains
   if (mode !== 'pause' && Math.abs(player.body.z + 201) < 60 && player.body.x < -20) {         // Nanjing Road's automatic doors: who's at them
     const b = player.body, near = [b];
     if (world.crowd) for (const a of world.crowd.agents) if (!a.inside && !a.gone && !a.out && a.x < -34 && Math.abs(a.z + 201) < 14 && Math.abs(a.x - b.x) < 90) near.push(a);
     near.push(...world.shoppers.others());
+    if (world.ebikeView) near.push(...world.ebikeView.others());                   // (couriers going in for an order)
     world.nanjing.doorsUpdate(dt, near, b);
   }
   world.dest.update(mode === 'pause' ? 0 : dt, player.body);
@@ -1575,7 +1728,7 @@ function frame(now) {
   // the Bund (through the doors) or inside; away from it nothing in them is drawn (docs/living-city-architecture.md §6.1)
   { const b = player.body, nearBlocks = b.z < -110 && b.z > -290 && b.x > -110;
     world.interiors.group.visible = nearBlocks;
-    if (b.z < -120) { world.interiors.update(mode === 'pause' ? 0 : dt, b); world.upper.update(mode === 'pause' ? 0 : dt, b); world.jazz.update(mode === 'pause' ? 0 : dt, b, camera); }
+    if (b.z < -120) { world.interiors.update(mode === 'pause' ? 0 : dt, b); world.aiaLife.update(mode === 'pause' ? 0 : dt, b, life.clock.minute); world.upper.update(mode === 'pause' ? 0 : dt, b); world.jazz.update(mode === 'pause' ? 0 : dt, b, camera); }
     else {
       world.upper.group.visible = false; world.jazz.group.visible = false;
       if (world.jazz.music.playing) world.jazz.update(0, b, camera);   // walked away: the band fades out
@@ -1600,33 +1753,47 @@ function frame(now) {
   else if (!riding && mode !== 'sale-seat' && mode !== 'bench') player.update(mode === 'pause' ? 0 : dt);
   const seated = mode === 'seat' || (mode === 'pause' && pausedFrom === 'seat') || driving;
   { const st = player.stamina, show = mode === 'play' && (player.running || st.level < 0.995 || st.winded > 0); hud.stamina(st.level, show, st.exhausted || st.winded > 0); }
-  if (world.playerBody) { world.playerBody.setVisible(!riding && !seated); if (!riding && !seated) world.playerBody.update(mode === 'pause' ? 0 : dt, player, camera.position); }
+  if (world.bikes) world.bikes.update(mode === 'pause' ? 0 : dt);
+  if (world.peaceStreet) world.peaceStreet.update(mode === 'pause' ? 0 : dt, player.body);
+  const onBike = world.bikes && world.bikes.riding && !world.bikes.pushing;   // (on a bike his standing legs would be wrong: the bike's bars are what you see)
+  if (world.playerBody) { world.playerBody.setVisible(!riding && !seated && !onBike); if (!riding && !seated) world.playerBody.update(mode === 'pause' ? 0 : dt, player, camera.position); }
   world.confront.late(mode === 'pause' ? 0 : dt);                                      // ...and after it: its people, your hands, the camera's kicks
 
   // weather (frozen while paused): every value is exactly the approved clear scene at 0
   if (mode !== 'pause') {
+    updateClimate(dt);
     weather.update(dt); weatherTime += dt;
     // Ms. Su opens her umbrella once it is properly drizzling, folds it when it has stopped
     const want = weather.rain > 0.3 ? 1 : weather.rain < 0.08 ? 0 : suUmbrella > 0.5 ? 1 : 0;
     suUmbrella = Math.max(0, Math.min(1, suUmbrella + (want ? dt : -dt) / 1.4));
   }
-  world.rain.update(weatherTime, weather.rain, camera);
+  const windDrift = 0.3 + wind.level * 1.6;   // the drops' and flakes' drift on the wind (m/s)
+  world.rain.update(weatherTime, weather.rain, camera, { heavy: weather.heavy, wind: [wind.dir[0] * windDrift, wind.dir[1] * windDrift] });
+  world.snow.update(weatherTime, weather.snow, camera, { wind: [wind.dir[0] * windDrift * 0.8, wind.dir[1] * windDrift * 0.8], viewH: R.renderer.domElement.height });
   if (mode !== 'pause') wind.update(dt, weather.rain);
   world.trees.update(weatherTime, wind.level, weather.rain, wind.dir);
   weatherUniforms.wetBoost.value = weather.wet;
+  // the ground's own memory of rain: wet within half a minute of real drizzle, dry again over about twenty
+  // minutes (eighty on the city's clock) once it stops; puddles only while it's damp
+  if (groundDamp < 0) groundDamp = weather.wet;
+  if (mode !== 'pause') groundDamp = weather.rain > 0.25 ? Math.min(1, groundDamp + dt / 30) : Math.max(weather.wet, groundDamp - dt / 1200);
+  weatherUniforms.groundDamp.value = groundDamp;
   weatherUniforms.rainRipples.value = weather.rain; weatherUniforms.rippleTime.value = weatherTime;
   applyHour(dt);
-  scene.fog.density = FOG_DENSITY * hourState.fog + HAZE_DENSITY * weather.haze;
-  fogColorAt(hourState, scene.fog.color).lerp(_hazeFog.copy(HAZE_FOG).lerp(DAY_HAZE_FOG, hourState.daylight), weather.haze);
+  scene.fog.density = FOG_DENSITY * hourState.fog + HAZE_DENSITY * weather.haze + FOG_WX_DENSITY * weather.fog;   // (a morning fog: thick, grey)
+  fogColorAt(hourState, scene.fog.color).lerp(_hazeFog.copy(HAZE_FOG).lerp(DAY_HAZE_FOG, hourState.daylight), Math.min(1, weather.haze + weather.fog));
   if (world.metro.under > 0) { const u = world.metro.under; scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.0026, u); scene.fog.color.lerp(_metroFog, u); }   // a long platform's own haze
-  audio.setRain(weather.rain, underCover(player.body.x, player.body.z, player.body.y + L.eye) || world.belongings.umbrellaUp);
+  audio.setRain(Math.min(1.5, weather.rain * (1 + 0.5 * weather.heavy)), underCover(player.body.x, player.body.z, player.body.y + L.eye) || world.belongings.umbrellaUp);
   // the light shows (the Pearl's colours, LED façades, boats' strips, screens); debug.freezeShow holds them for tools
   const showT = debug.freezeShow ? 0 : t;
-  world.sky.update(t, weather.haze); world.skyline.update(showT); world.river.update(t, dt, showT); world.bund.update(t); world.street.update(t); world.nanjing.update(showT);
+  world.sky.update(t, weather.haze, weather.cover); world.skyline.update(showT); world.river.update(t, dt, showT); world.bund.update(t); world.street.update(t); world.nanjing.update(showT);
   world.ljz.update(mode === 'pause' ? 0 : dt, player.body, { eye: camera.position, hour: hourState, playing: mode === 'play' });   // Lujiazui (only when you're there)
   world.metro.update(mode === 'pause' ? 0 : dt, { playing: mode === 'play' });         // Line 2 (only near a station or aboard)
   world.lighting.setShadowCount(params.get('shadows') === '0' ? 0 : R.quality.shadows);
   { const tl = params.has('q') ? R.level : treeStep(gfx, R.drop); if (tl !== treeLevel) { treeLevel = tl; world.trees.setQuality(tl); } }
+  // when frames run long the crowd's middle tier is the first thing thinned (half at the first step,
+  // a quarter from the fourth), before resolution and shadows go (docs/living-city-architecture.md §6.8)
+  if (world.crowdView && world.crowdView.setMidCount && R.drop !== midDrop) { midDrop = R.drop; world.crowdView.setMidCount(Math.round(world.crowdView.midMax * crowdMidShare() * (midDrop >= 4 ? 0.25 : midDrop >= 1 ? 0.5 : 1))); }
   if (world.playerBody) world.playerBody.shadow.visible = world.lighting.shadowCount > 0;   // the shadow copy only matters with shadows
   world.lighting.update(camera.position, dt);
   // environment yields to NPC speech: fully while in conversation, by audibility otherwise
@@ -1742,6 +1909,9 @@ function frame(now) {
 
   cullPeople(camera.position);   // people far away aren't drawn; only those near cast shadows (world/people.js)
   if (!debug.noReflect) world.river.renderReflection(R.renderer, scene, camera);
+  // people mirrored in the paving under the eye (world/peopleReflect.js; Lighting: Medium and High)
+  world.peopleMirror.set(R.peopleReflections && !debug.noReflect, gfx.scale >= 1 ? 0.5 : 0.42);
+  world.peopleMirror.render(R.renderer, scene, camera, groundHeight(camera.position.x, camera.position.z, camera.position.y - 1.6));
   R.renderer.info.reset();
   R.renderer.shadowMap.needsUpdate = true;
   R.frame(t);
