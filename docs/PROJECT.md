@@ -52,9 +52,9 @@ The release-blockers inventory (25 November 2026) listed five; four are fixed on
 
 Still open:
 
-- **Character art provenance:** what is and isn't recorded is in `tools/jibai/README.md` ("Provenance"). Missing:
-  which image tool made the character sheets (and its plan and terms), and whether the Hunyuan 3D bodies came from
-  Tencent's hosted service or the open weights (whose licence excludes the EU, the UK and South Korea).
+- **Character art provenance:** recorded and credited (`tools/jibai/README.md`, "Provenance"): the sheets and
+  portraits are ChatGPT output (owned by the user under OpenAI's terms), the two 3D bodies come from the Hunyuan 3D
+  website. Left to do: read that website's user agreement on commercial use while signed in.
 - **The BYD Han model** (CC BY 4.0, badges removed) is credited; consider replacing it with an invented saloon.
 
 ## Working on the repo
