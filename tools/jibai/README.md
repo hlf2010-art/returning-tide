@@ -35,16 +35,15 @@ pose tore the hand. The fitted finger bones don't sit inside his modelled finger
 as one, in bands past the knuckle line on the middle finger's bones, and the thumb rides with the hand. First person
 (`world/playerBody.js` gripCup) closes the hand round a cup with the middle finger's chain.
 
-## Provenance (checked 25 November 2026)
+## Provenance (updated 29 November 2026)
 
-What the repo and project notes record, and what they don't:
+| Asset | Made with | Terms |
+|---|---|---|
+| `docs/jibai-reference.webp`, `docs/gunian-reference.webp`, `docs/jibai-views/`, `docs/zhiwei-reference.jpg`, `docs/yuan-reference.jpg`, and the portraits and expressions in `public/people/{jibai,gunian,zhiwei,yuan}/` | ChatGPT (OpenAI), by the project owner (confirmed 29 November 2026; plan not recorded) | OpenAI Terms of Use (effective 1 January 2026): the user owns the output and OpenAI assigns its rights in it, on any plan; no restriction on commercial use; don't present it as human-made; output isn't exclusive (others may get similar images). Embedded metadata was stripped before the repo. |
+| `public/people/player.glb`, `public/people/gunian.glb` | the Tencent Hunyuan 3D **website** (3d.hunyuan.tencent.com), by the project owner (confirmed 29 November 2026), then simplified and rigged here | the website's own user agreement, not the open-weights community licence (so its EU, UK and South Korea exclusion doesn't apply). Its text could not be read from the build environment (the page needs a signed-in browser); check its clauses on generated content and commercial use, and whether a free account differs from a paid one, before release. |
+| `public/people/jibai/head.glb` | MPFB2 in Blender (`tools/characters/`) | open tools: MakeHuman assets are CC0; MPFB is GPL (the tool, not its output) |
 
-| Asset | Made from | Recorded | Not recorded |
-|---|---|---|---|
-| `docs/jibai-reference.webp`, `docs/gunian-reference.webp`, `docs/jibai-views/`, `docs/zhiwei-reference.jpg`, `docs/yuan-reference.jpg`, and the portraits and expressions in `public/people/{jibai,gunian,zhiwei,yuan}/` | character sheets supplied by the project owner (Character Bible v2.2, F01 to F04 cards; uploaded 17 November 2026) | that they are the owner's approved sheets | which image tool made them, on which plan, and under which terms; any embedded metadata (C2PA, XMP, EXIF) was stripped before they reached the repo |
-| `public/people/player.glb`, `public/people/gunian.glb` | Tencent Hunyuan 3D, from the A-pose views, then simplified and rigged here | the tool's name | the version, and whether it ran as Tencent's hosted service (its service terms apply) or as the open weights (the Tencent Hunyuan 3D community licence: not for use in the EU, the UK or South Korea, and a separate licence above a monthly-user threshold; see `docs/research-hero-characters.md`) |
-| `public/people/jibai/head.glb` | MPFB2 in Blender (`tools/characters/`) | open tools: MakeHuman assets are CC0, MPFB is GPL (the tool, not its output) | |
-
-Before release: record the image tool, plan and terms for the sheets, and the Hunyuan route and version, here and in
-`src/ui/credits.js`. The hero-face pipeline (`docs/hero-faces.md`) is replacing the faces with MPFB heads, which removes
-the Hunyuan faces from close-ups; the Hunyuan bodies stay until it covers bodies too.
+Both are credited in `src/ui/credits.js`. If the game is distributed in mainland China, its AI-generated content
+labelling rules (人工智能生成合成内容标识办法, in force since 1 September 2025) should be checked too.
+The hero-face pipeline (`docs/hero-faces.md`) is replacing the faces with MPFB heads; the Hunyuan bodies stay until it
+covers bodies too.

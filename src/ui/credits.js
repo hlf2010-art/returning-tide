@@ -49,10 +49,18 @@ export const CREDITS = [
   {
     id: 'hunyuan',
     what: B('季白和顾念的 3D 模型（由角色设定图生成）', 'Ji Bai\'s and Gu Nian\'s 3D models (generated from their character sheets)'),
-    who: 'Generated with Tencent Hunyuan 3D',
-    licence: B('腾讯混元 3D 的使用条款', 'Tencent Hunyuan 3D terms'),
-    url: null, licenceUrl: null,
+    who: 'Generated on the Tencent Hunyuan 3D website (3d.hunyuan.tencent.com)',
+    licence: B('腾讯混元 3D 网站用户协议', 'Tencent Hunyuan 3D website user agreement'),
+    url: 'https://3d.hunyuan.tencent.com', licenceUrl: null,
     files: ['public/people/player.glb', 'public/people/gunian.glb'],
+  },
+  {
+    id: 'chatgpt',
+    what: B('角色设定图、头像与表情（季白、顾念、许知微、林予安）', 'The character sheets, portraits and expressions (Ji Bai, Gu Nian, Xu Zhiwei, Lin Yu\'an)'),
+    who: 'Generated with ChatGPT (OpenAI)',
+    licence: B('OpenAI 使用条款（生成内容归用户所有）', 'OpenAI Terms of Use (output owned by the user)'),
+    url: 'https://chatgpt.com', licenceUrl: 'https://openai.com/policies/row-terms-of-use/',
+    files: ['public/people/jibai', 'public/people/gunian', 'public/people/zhiwei', 'public/people/yuan'],
   },
   {
     id: 'osm',
