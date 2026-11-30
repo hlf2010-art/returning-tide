@@ -81,11 +81,13 @@ function plateTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
-export function createHuracan(scene) {
+// after: a promise to wait for before downloading the body (main.js: the title screen being ready, so the
+// car's 6.8 MB doesn't compete with what the first frame needs)
+export function createHuracan(scene, { after = null } = {}) {
   const group = new THREE.Group(); group.name = 'huracan'; scene.add(group);
   const collider = addDynamicCollider('car');
   const S = { root: null, wheels: [], lights: [] };
-  const ready = loadBody().then((root) => {
+  const ready = Promise.resolve(after).then(loadBody).then((root) => {
     root.updateMatrixWorld(true);
     // which way is the front: from the front wheels to the rear ones
     const pos = (n) => { const o = root.getObjectByName(n); return o ? o.getWorldPosition(new THREE.Vector3()) : null; };

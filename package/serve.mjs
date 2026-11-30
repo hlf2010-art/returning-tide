@@ -12,7 +12,13 @@ http.createServer((req, res) => {
   if (!f.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
   fs.stat(f, (err, st) => {
     if (err || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size });
+    // caching: the build's hashed files (assets/) never change, so the browser keeps them; everything else
+    // (people, voices, textures) is checked with one quick request and reused when unchanged
+    const tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`, modified = st.mtime.toUTCString();
+    const head = { 'Content-Type': TYPES[path.extname(f).toLowerCase()] || 'application/octet-stream', ETag: tag, 'Last-Modified': modified,
+      'Cache-Control': p.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' };
+    if (req.headers['if-none-match'] === tag) { res.writeHead(304, head); return res.end(); }
+    res.writeHead(200, { ...head, 'Content-Length': st.size });
     fs.createReadStream(f).pipe(res);
   });
 }).listen(PORT, '127.0.0.1', () => {

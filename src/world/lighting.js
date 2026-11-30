@@ -176,14 +176,27 @@ export function createLighting(scene, lanterns, extra = []) {
 }
 
 // One-off capture of the surroundings from above the deck -> prefiltered environment.
+// The first capture, at boot, is where most of the world's shaders are first built. Rendered with no
+// environment at all, every lit material would get a shader without the environment map, then a second
+// one for the game's own frames once the capture is in place: twice the shader builds. So the capture
+// renders with a stand-in environment of the same size whose strength is zero: the picture is the same
+// (zero adds nothing) and its shaders are the very ones the game's frames then use.
+const ENV_SIZE = 256;
 export function captureEnvironment(renderer, scene) {
-  const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+  const rt = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType });
   const cam = new THREE.CubeCamera(0.5, 4000, rt);
   cam.position.set(13, L.deckY + 5.5, 14);
-  cam.update(renderer, scene);
   const pmrem = new THREE.PMREMGenerator(renderer);
+  let standIn = null;
+  if (!scene.environment) {
+    const blank = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType });
+    standIn = pmrem.fromCubemap(blank.texture); blank.dispose();
+    scene.environment = standIn.texture;
+  }
+  if (standIn) scene.environmentIntensity = 0;
+  cam.update(renderer, scene);
   const env = pmrem.fromCubemap(rt.texture).texture;
   scene.environment = env; scene.environmentIntensity = 0.9;
-  rt.dispose(); pmrem.dispose();
+  rt.dispose(); pmrem.dispose(); if (standIn) standIn.dispose();
   return env;
 }

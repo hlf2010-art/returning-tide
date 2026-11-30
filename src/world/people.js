@@ -1243,14 +1243,16 @@ export async function loadPeople(base = './people/', { lean = false, extras = tr
   const avatars = {}, clips = {};
   await Promise.all([
     ...Object.entries(manifest.cast).map(async ([role, c]) => {
-      avatars[role] = (await loader.loadAsync(base + c.file)).scene;
+      // the body and its replacement head download side by side (the head used to wait for the body)
+      const [body, head] = await Promise.all([loader.loadAsync(base + c.file), c.head ? loader.loadAsync(base + c.head) : null]);
+      avatars[role] = body.scene;
       mergeByMaterial(avatars[role]);
       if (lean && !c.named && !['lin', 'su', 'player', 'dad'].includes(role)) {
         dropMaps(avatars[role], ['normalMap']);
         avatars[role].traverse((o) => { if (o.material && (/_opacity$/i.test(o.material.name || '') || (c.extra && /_body$|_head$/i.test(o.material.name || ''))) && o.material.map) shrink(o.material.map, 512); });   // (the crowd's extra bodies: their clothes and faces at 512 too)
       }
       fixHair(avatars[role], c.hairTint || null);
-      if (c.head) swapHead(avatars[role], (await loader.loadAsync(base + c.head)).scene, { tint: c.headTint || null, keepHair: !!c.keepHair, tone: c.skinTone || null, hairLum: c.hairLum || 0.42, conform: c.conformNeck !== false });
+      if (head) swapHead(avatars[role], head.scene, { tint: c.headTint || null, keepHair: !!c.keepHair, tone: c.skinTone || null, hairLum: c.hairLum || 0.42, conform: c.conformNeck !== false });
       if (c.cleanSpecks) cleanSpecks(avatars[role]);
       // the children's rig is the same Biped, named Bip02: rename it so the shared clips bind to it
       if (c.child) avatars[role].traverse((o) => { if (o.name.startsWith('Bip02')) o.name = o.name.replace('Bip02', 'Bip01'); });

@@ -11,6 +11,11 @@ class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=ROOT, **k)
     def guess_type(self, path): return TYPES.get(os.path.splitext(path)[1].lower()) or super().guess_type(path)
     def log_message(self, *a): pass
+    # caching: the build's hashed files (assets/) never change, so the browser keeps them; everything else is
+    # checked with one quick request (the server already answers If-Modified-Since) and reused when unchanged
+    def end_headers(self):
+        self.send_header('Cache-Control', 'public, max-age=31536000, immutable' if self.path.startswith('/assets/') else 'no-cache')
+        super().end_headers()
 socketserver.TCPServer.allow_reuse_address = True
 with socketserver.ThreadingTCPServer(('127.0.0.1', PORT), H) as s:
     url = f'http://localhost:{PORT}/'
