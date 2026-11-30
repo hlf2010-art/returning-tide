@@ -256,7 +256,15 @@ const TREE_SPOTS = [...streetTrees, ...bundTrees, ...planterIslands.map((p) => (
 if (params.get('wind') in WIND_LEVELS) wind.setOverride(params.get('wind'));
 const _pairPos = new THREE.Vector3(npcLayout.pairFocus.x, npcLayout.pairFocus.y, npcLayout.pairFocus.z);
 
+// resolved when the title screen says the world is ready: what waits for it loads after the first frame
+let titleIsUp = null;
+const titleUp = new Promise((resolve) => { titleIsUp = resolve; });
 async function boot() {
+  // the big downloads start first, side by side with the fonts and the sky being built (they used to
+  // wait their turn: fonts, then the Bund's kit, then the people)
+  const kitLoading = loadBundKit();
+  const peopleLoading = loadPeople('./people/', { lean: ['low', 'medium'].includes(bootLod) && params.get('lean') !== '0', extras: bootCrowd !== 'low' && params.get('extras') !== '0' })
+    .catch((err) => { console.warn('people assets unavailable, using simple figures', err); return null; });
   await loadFonts([
     [`900 40px ${FONT.serif}`, ALL_TEXT], [`500 40px ${FONT.serif}`, ALL_TEXT],
     [`700 40px ${FONT.sans}`, ALL_TEXT], [`40px ${FONT.hand}`, ALL_TEXT],
@@ -265,12 +273,11 @@ async function boot() {
   usePhotoSurfaces(M, R.renderer).then((r) => { if (r) console.info('photo surfaces', r); });   // CC0 photographed stone and asphalt, swapped in when loaded
   const sky = createSky(), skyline = createSkyline(), river = createRiver(), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
   river.setMirrorSize(gfx.mirror);
-  await loadBundKit();                                                   // the Bund's columns and cornices, modelled in Blender (world/bund.js)
+  await kitLoading;                                                      // the Bund's columns and cornices, modelled in Blender (world/bund.js)
   const bund = createBund(M), promenade = createPromenade(M), street = createStreet(M), clue = createClue();
   // real people (Microsoft Rocketbox, MIT) when their files load; the hand-built figures otherwise (Crowds Low: the original
   // fifteen street bodies only, not the extra thirteen)
-  let people = null;
-  try { people = await loadPeople('./people/', { lean: ['low', 'medium'].includes(bootLod) && params.get('lean') !== '0', extras: bootCrowd !== 'low' && params.get('extras') !== '0' }); } catch (err) { console.warn('people assets unavailable, using simple figures', err); }
+  const people = await peopleLoading;
   const npcs = people ? createRealNpcs(people) : createNpcs(M);
   // the player's own body, seen when looking down (?body=0 to leave it out)
   const playerBody = people && people.avatars.player && params.get('body') !== '0' ? createPlayerBody(people, { walk: WALK_SPEED, run: RUN_SPEED }) : null;
@@ -319,10 +326,13 @@ async function boot() {
   // Manner Coffee's takeaway front on Hankou Road (world/shops.js), lit from inside
   const manner = createManner(L.curbH); scene.add(manner.group);
   const baristas = createBaristas({ scene, people, work: manner.work });   // and the two making the coffee in it (world/baristas.js)
-  // a Corvina Strale parked on Hankou Road (loads in the background; world/huracan.js)
-  const huracan = createHuracan(scene);
+  // a Corvina Strale parked on Hankou Road (loads in the background once the title is up; world/huracan.js);
+  // its shaders are built off the frame loop where the browser can, so it doesn't hitch when it appears
+  // (the benchmark keeps the old timing so its runs stay comparable)
+  const huracan = createHuracan(scene, { after: BENCH_URL ? null : titleUp });
   huracan.ready.then((r) => {
     if (!r) return;
+    R.renderer.compileAsync(huracan.group, camera, scene).catch(() => {});
     traffic.setSights([{ id: 'huracan', x: HURACAN_SPOT.x, z: HURACAN_SPOT.z }]);                        // passers-by look; some take a photo
     traffic.setObstacles([-1.5, 0, 1.5].map((dx) => ({ x: HURACAN_SPOT.x + dx, z: HURACAN_SPOT.z, r: 1.15 })));   // and walk round it
   });
@@ -532,6 +542,7 @@ async function boot() {
   mode = 'entry';
   hud.ready(lifeClock(life.clock.minute));
   titleScreen.ready();
+  requestAnimationFrame(() => requestAnimationFrame(() => titleIsUp())); setTimeout(() => titleIsUp(), 4000);   // (after the first frames are drawn; or soon, in a hidden tab)
   liveliness = createLiveliness({ camera, renderer: R.renderer, getSources: liveSources });
   if (params.has('live')) liveOverlay.set(true);
   if (BENCH_URL && benchPanel) benchPanel.ready();
