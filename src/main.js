@@ -166,6 +166,7 @@ import { planterIslands, streetTrees, bundTrees } from './world/layout.js';
 import { icon } from './ui/icons.js';
 import './ui/fonts.js';                                     // the display type and colour tokens the theme uses (also loaded by profile.js / season.js)
 import './ui/deco.css';                                     // Bund Deco: loaded last, restyles the UI in the title screen's manner (ui/deco.css)
+import './ui/title.css';                                    // the title screen, 潮线 (after deco.css, which it overrides on #entry)
 import { setSpringViewer } from './world/springs.js';
 import { createAmbience } from './engine/ambience.js';
 import { peopleNear } from './engine/soundscape.js';
