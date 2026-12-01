@@ -99,8 +99,9 @@ function impostorMaterial(atlas, size) {
       attribute vec4 iPos;        // x, y, z, heading
       attribute vec4 iCell;       // block x, block y, pose column, scale
       attribute vec3 iTint;
+      attribute float iFade;      // how far the middle tier has faded in over this card (0: not at all)
       uniform vec2 atlasSize;
-      varying vec2 vUv; varying vec3 vTint;
+      varying vec2 vUv; varying vec3 vTint; varying float vFade;
       #include <common>
       #include <fog_pars_vertex>
       void main() {
@@ -114,16 +115,19 @@ function impostorMaterial(atlas, size) {
         float row = mod(floor(rel / (PI / 4.0) + 0.5), 8.0);
         vec2 cell = vec2(iCell.x * ${COLS}.0 + iCell.z, iCell.y * ${ROWS}.0 + row);
         vUv = (cell * vec2(${CW}.0, ${CH}.0) + uv * vec2(${CW}.0, ${CH}.0)) / atlasSize;
-        vTint = iTint;
+        vTint = iTint; vFade = iFade;
         vec4 mvPosition = viewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D atlas; varying vec2 vUv; varying vec3 vTint;
+      uniform sampler2D atlas; varying vec2 vUv; varying vec3 vTint; varying float vFade;
       #include <common>
       #include <fog_pars_fragment>
       void main() {
+        // a dissolve into the middle tier: the card gives up exactly the pixels the person takes
+        // (the same screen-door pattern as world/crowdMid.js, the other way round)
+        if (vFade > 0.001) { float dz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (dz < vFade) discard; }
         vec4 c = texture2D(atlas, vUv);
         if (c.a < 0.5) discard;
         gl_FragColor = vec4(c.rgb / max(c.a, 0.001) * vTint, 1.0);
@@ -213,9 +217,9 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   const N = crowd.agents.length;
   const base = new THREE.PlaneGeometry(FRAME_W, FRAME_H); base.translate(0, FRAME_H / 2, 0);
   const geo = new THREE.InstancedBufferGeometry(); geo.index = base.index; geo.attributes.position = base.attributes.position; geo.attributes.uv = base.attributes.uv;
-  const iPos = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), iCell = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), iTint = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
-  for (const a of [iPos, iCell, iTint]) a.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('iPos', iPos); geo.setAttribute('iCell', iCell); geo.setAttribute('iTint', iTint);
+  const iPos = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), iCell = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4), iTint = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3), iFade = new THREE.InstancedBufferAttribute(new Float32Array(N), 1);
+  for (const a of [iPos, iCell, iTint, iFade]) a.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('iPos', iPos); geo.setAttribute('iCell', iCell); geo.setAttribute('iTint', iTint); geo.setAttribute('iFade', iFade);
   geo.instanceCount = 0;
   const mat = impostorMaterial(atlas.texture, atlas.size); mat.uniforms.atlas.value = atlas.texture;
   const far = new THREE.Mesh(geo, mat); far.frustumCulled = false; far.name = 'crowd-impostors'; far.layers.enable(PEOPLE_LAYER);   // (in the paving's reflection: world/peopleReflect.js)
@@ -305,6 +309,35 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   let midSet = new Set();
   const midFade = new Float32Array(N), midPhase = new Float32Array(N), midYaw = new Float32Array(N).fill(NaN);
   const fading = new Set();
+  // card -> full person never in one frame where you can see it: someone ranked near who is in view and
+  // still a card dissolves in through the middle tier first (MID_FADE), then becomes the full person at
+  // the same stride and heading; going the other way the full person hands over to the middle tier whole,
+  // which dissolves into the card. The middle tier and the full person look alike at these distances.
+  const pendNear = new Set();
+  const PEND_MIN = 4;                                      // (closer than this: at once, so you can bump into them)
+  function promote(id) {
+    const a = crowd.agents[id], b = body(a.role);
+    if (!b) { nearSet.delete(id); return; }
+    b.agent = a; live.set(id, b); b.person.root.visible = true; b.person.root.rotation.y = Number.isNaN(midYaw[id]) ? a.heading : midYaw[id];
+    const lk = look(a), sc = 0.01 * (a.scale || 1);
+    b.person.root.scale.set(sc * lk.w, sc, sc * lk.w);                      // the same height as their card, their own build
+    if (b.lookMats.length) { for (const m of b.lookMats) setLookUniforms(m.userData.look, lk); } else if (b.bodyMat) coatOf(a.id, b.bodyMat.color);
+    wearAccessories(b.kit, lk);
+    if (midFade[id] > 0 && a.v > 0.2 && b.person.actions.base.walk) {         // (in step with how they were walking a moment ago)
+      b.person.play('walk', 0); b.person.actions.base.walk.time = midPhase[id] * b.person.actions.base.walk.getClip().duration;
+    }
+    midFade[id] = 0; fading.delete(id); pendNear.delete(id);
+  }
+  function demote(id, b) {
+    const a = b.agent;
+    b.agent = null; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false;   // (the carrier bags too: they hang in the group, not on the body)
+    live.delete(id);
+    if (!mid || !a || a.gone || a.out || a.inside || !mid.has(a.role)) return;
+    midFade[id] = 1; midYaw[id] = b.person.root.rotation.y;
+    const w = b.person.actions.base.walk;
+    if (w && a.v > 0.2) { const dur = w.getClip().duration; midPhase[id] = (((w.time / dur) % 1) + 1) % 1; }
+    if (!midSet.has(id)) fading.add(id);
+  }
   const _fw = new THREE.Vector3(), _ct = [1, 1, 1];
   const view = {
     group, atlas, stats: S,
@@ -315,6 +348,8 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     // who's near enough to be a full person (and to talk to, bump into)
     nearAgents() { return [...live.keys()].map((id) => crowd.agents[id]).filter(Boolean); },
     bodyOf(a) { return live.get(a.id) || null; },
+    // (tools only: who is in which tier now, and how far through its fade)
+    tiers() { const mids = {}; for (const id of new Set([...midSet, ...fading])) if (midFade[id] > 0) mids[id] = midFade[id]; return { near: [...live.keys()], mid: mids, pend: [...pendNear] }; },
     update(dt, eye, opts = {}) {
       const t0 = performance.now() / 260, nowS = performance.now() / 1000;
       rain = opts.rain || 0;
@@ -348,29 +383,26 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
             if (d > 8 && ((a.x - eye.x) * fx + (a.z - eye.z) * fz) / d < -0.25) continue;
             next.add(a.id);
           }
-          for (const id of midSet) if (!next.has(id)) { if (nearSet.has(id)) midFade[id] = 0; else fading.add(id); }
+          for (const id of midSet) if (!next.has(id) && !nearSet.has(id)) fading.add(id);   // (to a full person: kept as it is until it takes over)
           for (const id of next) { fading.delete(id); if (!midSet.has(id) && midFade[id] === 0) midYaw[id] = NaN; }
           midSet = next;
         }
-        for (const [id, b] of live) if (!nearSet.has(id)) { b.agent = null; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false; live.delete(id); }   // (the carrier bags too: they hang in the group, not on the body)
+        for (const [id, b] of live) if (!nearSet.has(id)) demote(id, b);
+        for (const id of pendNear) if (!nearSet.has(id)) { pendNear.delete(id); if (midFade[id] > 0) fading.add(id); }
         for (const id of nearSet) if (!live.has(id)) {
-          const a = crowd.agents[id], b = body(a.role);
-          if (!b) { nearSet.delete(id); continue; }
-          b.agent = a; live.set(id, b); b.person.root.visible = true; b.person.root.rotation.y = Number.isNaN(midYaw[id]) ? a.heading : midYaw[id];
-          const lk = look(a), sc = 0.01 * (a.scale || 1);
-          b.person.root.scale.set(sc * lk.w, sc, sc * lk.w);                      // the same height as their card, their own build
-          if (b.lookMats.length) { for (const m of b.lookMats) setLookUniforms(m.userData.look, lk); } else if (b.bodyMat) coatOf(a.id, b.bodyMat.color);
-          wearAccessories(b.kit, lk);
-          if (midFade[id] > 0 && a.v > 0.2 && b.person.actions.base.walk) {         // (in step with how they were walking a moment ago)
-            b.person.play('walk', 0); b.person.actions.base.walk.time = midPhase[id] * b.person.actions.base.walk.getClip().duration;
+          const a = crowd.agents[id];
+          if (mid && mid.has(a.role) && midFade[id] < 1 && camera) {
+            const dx = a.x - eye.x, dz = a.z - eye.z, g = Math.hypot(dx, dz);
+            if (g >= PEND_MIN && (!fx && !fz || (dx * fx + dz * fz) / g >= cosHalf)) { pendNear.add(id); fading.delete(id); continue; }   // (in view: dissolve in first)
           }
-          midFade[id] = 0; fading.delete(id);
+          promote(id);
         }
       }
+      for (const id of pendNear) if (midFade[id] >= 1) promote(id);   // (dissolved in: the full person takes over)
       // full people
       for (const [id, b] of live) {
         const a = crowd.agents[id], root = b.person.root;
-        if (a.gone || a.out || a.inside) { b.agent = null; root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false; live.delete(id); nearSet.delete(id); continue; }
+        if (a.gone || a.out || a.inside) { demote(id, b); nearSet.delete(id); continue; }
         root.position.set(a.x, a.y, a.z);
         let dh = a.heading - root.rotation.y; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
         root.rotation.y += dh * Math.min(1, dt * 6);
@@ -454,6 +486,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           return pushed;
         };
         for (const id of midSet) drawMid(id, true);
+        for (const id of pendNear) if (!drawMid(id, true)) promote(id);   // (no room in the middle tier: as before, at once)
         for (const id of fading) if (!drawMid(id, false)) fading.delete(id);
         mid.end();
         S.mid = mid.stats.drawn;
@@ -486,7 +519,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           n++; continue;
         }
         iPos.setXYZW(n, a.x, a.y, a.z, a.heading);
-        iCell.setXYZW(n, c[0], c[1], pose, a.scale || 1);
+        iCell.setXYZW(n, c[0], c[1], pose, a.scale || 1); iFade.setX(n, midFade[a.id]);
         // the light they stand in changes slowly: worked out for an eighth of the crowd each frame
         if (tintAt[a.id] < 0 || ((frameNo + a.id) & 7) === 0) { const t3 = lightAt(a.x, a.z, a.y); tint[a.id * 3] = t3[0]; tint[a.id * 3 + 1] = t3[1]; tint[a.id * 3 + 2] = t3[2]; tintAt[a.id] = frameNo; }
         const cc = cardTint(look(a), _ct);                  // (their top's colour, paler: the card is the whole figure, face and all)
@@ -505,9 +538,9 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       }
       canopies.count = nu; if (nu) { canopies.instanceMatrix.needsUpdate = true; canopies.instanceColor.needsUpdate = true; }
       geo.instanceCount = n; blobs.count = n;
-      iPos.needsUpdate = iCell.needsUpdate = iTint.needsUpdate = true; blobs.instanceMatrix.needsUpdate = true;
-      iPos.clearUpdateRanges(); iCell.clearUpdateRanges(); iTint.clearUpdateRanges();
-      iPos.addUpdateRange(0, n * 4); iCell.addUpdateRange(0, n * 4); iTint.addUpdateRange(0, n * 3);
+      iPos.needsUpdate = iCell.needsUpdate = iTint.needsUpdate = iFade.needsUpdate = true; blobs.instanceMatrix.needsUpdate = true;
+      iPos.clearUpdateRanges(); iCell.clearUpdateRanges(); iTint.clearUpdateRanges(); iFade.clearUpdateRanges();
+      iPos.addUpdateRange(0, n * 4); iCell.addUpdateRange(0, n * 4); iTint.addUpdateRange(0, n * 3); iFade.addUpdateRange(0, n);
       S.near = live.size; S.far = n;
     },
   };
