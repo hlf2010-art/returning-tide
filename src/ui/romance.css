@@ -15,7 +15,3 @@
 #journal .people .hh .hb .bar i { display: block; height: 100%; background: #d98aa6; border-radius: 2px; }
 #journal .people { overflow-y: auto; }
 
-#phone .chat .bar .htag { display: inline-block; margin-left: 8px; font-size: 10px; font-weight: 600; color: #b03a63; background: rgba(192, 80, 122, 0.14); border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
-#phone .chat .bar .htag.over { color: #777; background: rgba(0, 0, 0, 0.07); }
-#phone .chat .replies.hask { padding-bottom: 0; }
-#phone .chat .replies.hask .chip { border-style: dashed; }
