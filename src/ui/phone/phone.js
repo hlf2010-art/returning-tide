@@ -25,6 +25,7 @@ import { spoken, isZh } from '../../engine/llm.js';
 import { summary as workSummary, unwritten as workUnwritten } from '../../engine/studio.js';
 import { ROMANCE } from '../../engine/hearts.js';
 import { askToMeet, romanceStanding } from '../../world/romance.js';
+import { sky, skyVars, dayX, until, depth, waveBars, tideChart } from './tide.js';
 
 // one language at a time: Z(zh, en) picks; X(text) translates what people wrote; nm(id) names them
 const Z = (zh, en) => (getLang() === 'zh' ? zh : en);
@@ -59,18 +60,28 @@ const LOGO_AV = { jd: 'jd', taobao: 'taobao', didi: 'didi', manner: 'manner' };
 // people with a photograph (their character sheets: public/people/<id>/): the rest get a coloured initial
 // approved character-sheet faces (Character Bible F01 Zhiwei, F03 Gu Nian, F04 Lin Yu'an)
 const PHOTO_AV = { me: './people/jibai/face-neutral.jpg', gunian: './people/gunian/face-smile.jpg', zhiwei: './people/zhiwei/face-neutral.jpg', yuan: './people/yuan/face-neutral.jpg' };
-const avatar = (id, size = '') => { const p = person(id); if (LOGO_AV[id]) return `<div class="av logo ${size}" style="background:${BRAND_COLOR[LOGO_AV[id]]}">${appGlyph(LOGO_AV[id], 22)}</div>`; if (PHOTO_AV[id]) return `<div class="av photo ${size}" style="background-image:url('${PHOTO_AV[id]}')"></div>`; return `<div class="av ${size}" style="background:${id === 'me' ? '#2d6cdf' : p.color}">${esc(initial(id))}</div>`; };
-// a notification as iOS draws a messaging app's (WeChat has shown the sender's photo there since late 2025): the
-// sender's round photo (or initial) with the app's icon as a badge, the name as the title, the time on the right
+// faces are round (a 2026 messaging app's): a photograph, a service's mark, or an initial on the person's colour
+const avatar = (id, size = '') => { const p = person(id); if (LOGO_AV[id]) return `<div class="av logo ${size}" style="background:${BRAND_COLOR[LOGO_AV[id]]}">${appGlyph(LOGO_AV[id], 20)}</div>`; if (PHOTO_AV[id]) return `<div class="av photo ${size}" style="background-image:url('${PHOTO_AV[id]}')"></div>`; return `<div class="av ${size}" style="background:${id === 'me' ? '#2d6cdf' : p.color}">${esc(initial(id))}</div>`; };
+// a group's face: its members' faces as four tiles in one circle (the most recent speakers first)
+function groupAv(t, size = '') {
+  const seen = []; for (let i = t.messages.length - 1; i >= 0 && seen.length < 4; i--) { const f = t.messages[i].from; if (f !== 'me' && !seen.includes(f)) seen.push(f); }
+  for (const m of t.members) if (seen.length < 4 && m !== 'me' && !seen.includes(m)) seen.push(m);
+  const tile = (id) => PHOTO_AV[id] ? `<i style="background-image:url('${PHOTO_AV[id]}')"></i>` : `<i style="background:${person(id).color}">${esc(initial(id))}</i>`;
+  return `<div class="av grp ${size}">${seen.map(tile).join('')}</div>`;
+}
+// what a thread looks like in a list: its face, its title
+const threadAv = (l, t, size = '') => (t.kind === 'group' ? groupAv(t, size) : avatar(t.members.find((m) => m !== 'me') || t.id, size));
+// a notification: the river's own row (the lock screen, the banner while the phone is down). The sender's face
+// with the app's mark, the name in the serif, the words, how long ago; unread faces wear the gold ring
 const NOTE_APPS = { jd: 'jd', taobao: 'taobao', didi: 'didi', manner: 'manner' };
-function noteCard(l, n, { act = 'openThread', hint = '' } = {}) {
-  const mins = Math.max(0, Math.floor((stamp(l) - (n.at || stamp(l)))));
-  const when = mins < 1 ? Z('现在', 'now') : mins < 60 ? Z(`${mins}分钟前`, `${mins}m ago`) : clockText((n.at || 0) % 1440);
+function noteCard(l, n, { act = 'openThread', hint = '', cls = '', more = 0 } = {}) {
+  const mins = Math.max(0, Math.floor((stamp(l) - (n.at ?? stamp(l)))));
+  const when = mins < 1 ? Z('刚刚', 'now') : mins < 60 ? Z(`${mins} 分钟前`, `${mins} min`) : clockText((n.at || 0) % 1440);
   const app = NOTE_APPS[n.from];
-  const face = app ? `<div class="ic app" style="background:${BRAND_COLOR[app]}">${appGlyph(app, 22)}</div>`
-    : `<div class="ic">${PHOTO_AV[n.from] ? `<div class="pic" style="background-image:url('${PHOTO_AV[n.from]}')"></div>` : `<div class="pic init" style="background:${person(n.from).color}">${esc(initial(n.from))}</div>`}<span class="badge" style="background:${BRAND_COLOR.wechat}">${appGlyph('wechat', 11)}</span></div>`;
+  const face = app ? `<div class="ic app" style="background:${BRAND_COLOR[app]}">${appGlyph(app, 18)}</div>`
+    : `<div class="ic">${PHOTO_AV[n.from] ? `<div class="pic" style="background-image:url('${PHOTO_AV[n.from]}')"></div>` : `<div class="pic init" style="background:${person(n.from).color}">${esc(initial(n.from))}</div>`}<span class="badge" style="background:${BRAND_COLOR.wechat}">${appGlyph('wechat', 10)}</span></div>`;
   const group = n.thread === GROUP.id, title = app ? nm(n.from) : group ? GROUP_NAME() : nm(n.from), body = group ? `${short(n.from)}：${X(n.text)}` : X(n.text);
-  return `<div class="ios-note" data-act="${act}" data-id="${esc(n.thread)}">${face}<div class="tx"><div class="hd"><b>${esc(title)}</b><span class="tm">${esc(hint || when)}</span></div><div class="bd">${esc(body)}</div></div></div>`;
+  return `<div class="tnote ${cls} d${depth(mins)}" data-act="${act}" data-id="${esc(n.thread)}">${face}<div class="tx"><div class="hd"><b>${esc(title)}</b><span class="tm">${esc(hint || when)}</span></div><div class="bd">${esc(body)}</div>${more > 0 ? `<div class="more">${Z(`还有 ${more} 条`, `${more} more`)}</div>` : ''}</div></div>`;
 }
 const initial = (id) => { const p = person(id); if (getLang() === 'en') return id === 'me' ? 'J' : (PEOPLE[id] ? shortEn(id, PEOPLE[id]) : '?')[0]; return (id === 'me' ? '白' : p.short || p.name).slice(0, 1); };
 const ago = (L, at) => { const d = stamp(L) - at; if (d < 1) return Z('刚刚', 'now'); if (d < 60) return Z(`${d}分钟前`, `${d} min ago`); return clockText(at); };
@@ -115,7 +126,7 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
 
   const L = () => getLife();
   const top = () => S.stack[S.stack.length - 1];
-  const go = (s, arg = {}) => { S.stack.push({ s, ...arg }); S.sel = null; render(); };
+  const go = (s, arg = {}) => { S.stack.push({ s, ...arg }); S.sel = null; S.nav = 'push'; render(); };
   const shopApp = createShopApp({ L: () => getLife(), Z, esc, yuan, go: (s, arg) => go(s, arg), render: () => render(), top: () => top(), openSheet: (sh) => { S.sheet = sh; render(); } });
   const didiApp = createDidiApp({
     L: () => getLife(), Z, esc, go: (s, arg) => go(s, arg), render: () => render(), top: () => top(),
@@ -125,7 +136,7 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
   const back = () => {
     if (S.sheet) { S.sheet = null; render(); return; }
     if (S.call) return;                                                     // hang up with the red button
-    if (S.stack.length > 1) { S.stack.pop(); S.sel = null; render(); } else close();
+    if (S.stack.length > 1) { S.stack.pop(); S.sel = null; S.nav = 'pop'; render(); } else close();
   };
 
   function setOpen(v) {
@@ -139,14 +150,19 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
   const close = () => { if (S.call && S.call.state === 'active') return; setOpen(false); };
 
   // ---- rendering ----
+  // the status bar takes the ink of what's under it: the sky's (dark by day, pale by night), the river's, the paper's
+  const RIVER = ['chats', 'chat', 'calendar', 'recents', 'photos', 'call'];
   function status() {
-    const l = L(), dark = ['lock', 'home', 'call'].includes(S.call ? 'call' : top().s);
-    statusEl.style.color = dark ? '#fff' : '#111';
-    homebar.classList.toggle('light', dark);
-    const key = `${clockText(l.clock.minute)}|${dark}`;
+    const l = L(), s = S.call ? 'call' : top().s, sk = sky(l.clock.minute);
+    const ink = s === 'lock' || s === 'home' ? sk.ink : RIVER.includes(s) ? '#f1e8d4' : '#1d1c22';
+    statusEl.style.color = ink; homebar.style.background = ink; homebar.style.opacity = '0.55';
+    const key = `${clockText(l.clock.minute)}|${ink}`;
     if (key === statusKey) return; statusKey = key;
-    statusEl.innerHTML = `<span>${clockText(l.clock.minute)}</span><span class="right"><span class="bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:10px"></i></span><span>5G</span><span class="batt"></span></span>`;
+    statusEl.innerHTML = `<span class="st-t">${clockText(l.clock.minute)}</span><span class="right"><span class="bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:10px"></i></span><span>5G</span><span class="batt"></span></span>`;
   }
+  // a screen comes in and the last one goes out together: pushed in from the right (the last one drifting left under
+  // it, dimmed), popped back the other way, the home screen rising out of the lock screen's water. A redraw of the
+  // same screen (a message arriving, a voice note playing) replays nothing
   function render() {
     status();
     const l = L(), t = S.call ? { s: 'call' } : top();
@@ -166,104 +182,170 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
     else if (didiApp.views[t.s]) html = didiApp.views[t.s](l, t);
     if (media.isPlaying() && (t.s !== 'chat' || !S.open || (S.lastChat && S.lastChat !== t.id))) media.stop();      // a voice note or a clip plays while its chat is open
     const keep = t.s === 'chat' ? host.querySelector('.msgs') : null, atEnd = !keep || keep.scrollHeight - keep.scrollTop - keep.clientHeight < 40, was = keep ? keep.scrollTop : 0;
+    const nav = S.open ? S.nav : null; S.nav = null;
+    const old = nav ? host.querySelector(':scope > .view') : null;
+    const hadSheet = !!host.querySelector(':scope > .sheet');
     host.innerHTML = html + (S.sheet ? sheetView(l) : '');
+    const view = host.querySelector(':scope > .view');
+    if (S.sheet && !hadSheet) host.querySelector(':scope > .sheet')?.classList.add('in');
+    if (view && nav) {
+      view.classList.add(`in-${nav}`);
+      if (old && !reduced()) {
+        for (const el of [old, ...old.querySelectorAll('*')]) for (const a of [...el.attributes]) if (a.name.startsWith('data-') || a.name === 'id' || a.name === 'tabindex') el.removeAttribute(a.name);
+        old.classList.add('leaving', `out-${nav}`); old.setAttribute('aria-hidden', 'true'); old.inert = true;
+        host.appendChild(old); setTimeout(() => old.remove(), 520);
+      }
+    }
     if (t.s === 'chat') { const m = host.querySelector('.msgs'); if (m) m.scrollTop = atEnd || S.lastChat !== t.id ? m.scrollHeight : was; S.lastChat = t.id; } else S.lastChat = null;
     media.paint(host, (id) => findMsg(L(), id));
     markSel();
   }
+  const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 
-  function lockView(l) {
-    const yd = isYear(l) ? dateOf(l) : null, d = yd ? new Date(yd.y, yd.m - 1, yd.d) : new Date(2026, 10, 14 + (l.clock.day - 1));   // a year game stands on real dates (engine/year.js)
-    const notes = l.notifications.slice(-5).sort((a, b) => (b.at || 0) - (a.at || 0)).map((n) => noteCard(l, n)).join('');   // newest first
-    const date = Z(`${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}`, `${DAYS_EN[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`);
-    return `<div class="view lock"><div class="date">${date}</div><div class="time">${clockText(l.clock.minute)}</div>
-      <div class="notes">${notes}</div>${S.unlocking ? '<div class="face"></div>' : ''}<div class="hint" data-act="unlock" style="cursor:pointer">${Z('轻点或按 Enter 用面容解锁', 'Tap or press Enter to unlock')}</div></div>`;
+  // ---- the screens (潮线: ./tide.js; the look: ./phone.css) ----
+  const CHEV = '<svg viewBox="0 0 12 20" width="10" height="17"><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // an app's header: back, the title in the serif (left, as a page has a title), a quiet line under it
+  const head = (title, { sub = '', right = '', extra = '' } = {}) => `<div class="bar"><span class="back" data-act="back" role="button" aria-label="${Z('返回', 'Back')}">${CHEV}</span>${extra}<div class="ttl"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`;
+  const dateOfLife = (l) => { const yd = isYear(l) ? dateOf(l) : null; return yd ? new Date(yd.y, yd.m - 1, yd.d) : new Date(2026, 10, 14 + (l.clock.day - 1)); };
+  const longDate = (d) => Z(`${d.getMonth() + 1}月${d.getDate()}日 · 星期${WEEK[d.getDay()]}`, `${DAYS_EN[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`);
+  // what's next today: the first plan still ahead (accepted, or yours to answer)
+  function nextPlan(l) {
+    const now = stamp(l), day = Math.floor(now / 1440);
+    const planned = l.calendar.filter((c) => c.at >= now - 10 && Math.floor(c.at / 1440) === day).map((c) => ({ ...c, pending: false }));
+    const pend = l.invites.filter((i) => i.status === 'pending' && i.at >= now && Math.floor(i.at / 1440) === day).map((i) => ({ ...i, with: i.from, pending: true }));
+    return [...planned, ...pend].sort((a, b) => a.at - b.at);
   }
+  // the horizon: the waking day, the sun (or moon) at this minute, today's plans as marks still ahead of it
+  function horizon(l, plans) {
+    const m = l.clock.minute, sk = sky(m), x = dayX(m) * 100;
+    const ticks = [6, 9, 12, 15, 18, 21, 24].map((h) => { const tx = dayX(h * 60) * 100; return `<i class="tk" style="left:${tx}%">${Math.abs(tx - x) < 5 ? '' : `<span>${String(h % 24).padStart(2, '0')}</span>`}</i>`; }).join('');   // (the sun stands in for the hour it covers)
+    const marks = plans.map((p, i) => `<i class="ev${p.pending ? ' pend' : ''}${i === 0 ? ' first' : ''}" style="left:${dayX(p.at % 1440) * 100}%"></i>`).join('');
+    return `<div class="hzn"><div class="ax"></div><div class="gone" style="width:${x}%"></div>${ticks}${marks}<i class="orb ${sk.sun ? 'sun' : 'moon'}" style="left:${x}%"></i></div>`;
+  }
+  function lockView(l) {
+    // newest nearest the surface; several from one thread lie stacked under its newest, with how many
+    const by = new Map(); for (const n of l.notifications.slice(-24)) { const k = n.thread || n.from; const g = by.get(k); if (g) { g.n++; if ((n.at || 0) >= (g.top.at || 0)) g.top = n; } else by.set(k, { top: n, n: 1 }); }
+    const notes = [...by.values()].sort((a, b) => (b.top.at || 0) - (a.top.at || 0)).slice(0, 3).map((g, i) => noteCard(l, g.top, { cls: `rise r${i}${g.n > 1 ? ' stack' : ''}`, more: g.n - 1 })).join('');
+    const t = clockText(l.clock.minute);
+    return `<div class="view lock tide" style="${skyVars(l.clock.minute)};--sunx:${(10 + dayX(l.clock.minute) * 80).toFixed(1)}%"><div class="sky"></div><div class="water"></div><div class="surface"></div>
+      <div class="date">${longDate(dateOfLife(l))}</div>
+      <div class="clock">${t}</div><div class="refl" aria-hidden="true">${t}</div>
+      <div class="notes">${notes}</div>
+      ${S.unlocking ? '<svg class="face" viewBox="0 0 60 60"><rect x="4" y="4" width="52" height="52" rx="16"/><path d="M22 24v4M38 24v4M30 26v8l-3 1M23 40q7 5 14 0"/></svg>' : ''}
+      <div class="hint" data-act="unlock" role="button">${Z('轻点，或按 Enter 解锁', 'Tap or press Enter to unlock')}</div></div>`;
+  }
+  // the shelf: every app as a mark on the riverbed. The phone's own in cream, the services in their colours
+  const SHELF_GLYPH = {
+    wallet: '<svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 7.5h14a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a1 1 0 0 1-1-1zM4 7.5 15 4v3.5M16.5 13.8h.01" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    recents: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M6.6 3.5 9 3l1.6 4.2-2 1.4a10.5 10.5 0 0 0 6.8 6.8l1.4-2L21 15l-.5 2.4a2 2 0 0 1-2.1 1.6C10.6 18.4 5.6 13.4 5 5.6a2 2 0 0 1 1.6-2.1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+    photos: '<svg viewBox="0 0 24 24" width="21" height="21"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 3.8 15 11M20 10.6l-7.6 1.2M15.8 19.3 11 13.2M5.3 17 10.6 12M5.6 6.7 12.5 11" stroke="currentColor" stroke-width="1.3"/></svg>',
+    sketch: '<svg viewBox="0 0 24 24" width="21" height="21"><path d="M15.5 4.5 19.5 8.5 9 19H5v-4zM13 7l4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  };
   function homeView(l) {
-    const unread = unreadTotal(l) - SHOP_APPS.reduce((n, k) => n + ((l.threads[k] && l.threads[k].unread) || 0), 0), shopUnread = (k) => (l.threads[k] && l.threads[k].unread) || 0;
-    const app = (id, label, bg, glyph, badge = 0) => `<div class="app" data-act="app" data-id="${id}"><div class="ic" style="background:${bg}">${glyph}</div>${badge ? `<span class="badge">${badge}</span>` : ''}<span>${label}</span></div>`;
-    return `<div class="view home"><div class="grid">
-      ${app('chats', Z('信语', 'Xinyu'), BRAND_COLOR.wechat, appGlyph('wechat', 34), unread)}
-      ${app('wallet', Z('钱包', 'Wallet'), 'linear-gradient(160deg,#2b2b2e,#000)', '¥')}
-      ${app('calendar', Z('日历', 'Calendar'), '#fff;color:#e33', `<span style="color:#e33;font-size:24px">${isYear(l) ? dateOf(l).d : l.clock.day + 13}</span>`)}
-      ${app('recents', Z('电话', 'Phone'), 'linear-gradient(160deg,#5ee47a,#22b24a)', '✆')}
-      ${app('jd', Z('鲸送', 'Jingsong'), BRAND_COLOR.jd, appGlyph('jd'), shopUnread('jd'))}
-      ${app('taobao', Z('万集', 'Wanji'), BRAND_COLOR.taobao, appGlyph('taobao', 34), shopUnread('taobao'))}
-      ${app('didi', Z('快马出行', 'Kuaima'), BRAND_COLOR.didi, appGlyph('didi'), shopUnread('didi'))}
-      ${app('manner', 'Linger', BRAND_COLOR.manner, appGlyph('manner'))}
-      ${app('alipayApp', Z('易付', 'YiPay'), BRAND_COLOR.alipay, appGlyph('alipay', 34))}
-      ${app('photos', Z('相册', 'Photos'), 'linear-gradient(160deg,#ffb347,#ff5e62 45%,#6a5acd)', '<span style="font-size:24px">✿</span>')}
-      ${app('sketch', Z('速写本', 'Sketchbook'), 'linear-gradient(160deg,#f6f1e4,#e2d6b8)', '<span style="font-size:22px;color:#1d3a8a">✎</span>')}
-      </div>
-      <div class="dock">${app('chats', '', BRAND_COLOR.wechat, appGlyph('wechat', 30), 0)}${app('recents', '', 'linear-gradient(160deg,#5ee47a,#22b24a)', '✆')}${app('wallet', '', 'linear-gradient(160deg,#2b2b2e,#000)', '¥')}${app('calendar', '', '#fff', `<span style="color:#e33;font-size:20px">${isYear(l) ? dateOf(l).d : l.clock.day + 13}</span>`)}</div></div>`;
+    const shopUnread = (k) => (l.threads[k] && l.threads[k].unread) || 0;
+    const unread = unreadTotal(l) - SHOP_APPS.reduce((n, k) => n + shopUnread(k), 0);
+    const dd = isYear(l) ? dateOf(l).d : l.clock.day + 13;
+    const tile = (id, label, glyph, c = '', badge = 0) => `<div class="app" data-act="app" data-id="${id}" role="button" aria-label="${esc(label)}"><div class="ic"${c ? ` style="--c:${c}"` : ''}>${glyph}</div>${badge ? `<span class="badge">${badge > 99 ? '99+' : badge}</span>` : ''}<span class="lb">${label}</span></div>`;
+    const brand = (slug, size = 21) => (['jd', 'didi', 'manner'].includes(slug) ? appGlyph(slug) : mark(slug, BRAND_COLOR[slug], size));
+    const shelf = [
+      tile('chats', Z('信语', 'Xinyu'), mark('wechat', BRAND_COLOR.wechat, 22), BRAND_COLOR.wechat, unread),
+      tile('wallet', Z('钱包', 'Wallet'), SHELF_GLYPH.wallet),
+      tile('calendar', Z('日历', 'Calendar'), `<span class="day">${dd}</span>`),
+      tile('recents', Z('电话', 'Phone'), SHELF_GLYPH.recents),
+      tile('photos', Z('相册', 'Photos'), SHELF_GLYPH.photos),
+      tile('sketch', Z('速写本', 'Sketchbook'), SHELF_GLYPH.sketch),
+      tile('jd', Z('鲸送', 'Jingsong'), brand('jd'), BRAND_COLOR.jd, shopUnread('jd')),
+      tile('taobao', Z('万集', 'Wanji'), brand('taobao'), BRAND_COLOR.taobao, shopUnread('taobao')),
+      tile('didi', Z('快马', 'Kuaima'), brand('didi'), BRAND_COLOR.didi, shopUnread('didi')),
+      tile('manner', 'Linger', '<span class="lgr">LINGER</span>', '#efe5cf'),
+      tile('alipayApp', Z('易付', 'YiPay'), brand('alipay'), BRAND_COLOR.alipay),
+    ].join('');
+    // the currents: the people who've written most recently, newest at the surface, unread first among equals
+    const now = stamp(l);
+    const threads = l.order.map((id) => l.threads[id]).filter((t) => t && !SHOP_APPS.includes(t.id) && t.messages.length)
+      .sort((a, b) => (b.unread ? 1 : 0) - (a.unread ? 1 : 0) || b.messages[b.messages.length - 1].at - a.messages[a.messages.length - 1].at).slice(0, 3);
+    const cur = threads.map((t, i) => { const last = t.messages[t.messages.length - 1], age = now - last.at, who = t.kind === 'group' && last.from !== 'me' ? `${short(last.from)}：` : last.from === 'me' ? Z('我：', 'Me: ') : '';
+      return `<div class="cur d${t.unread ? 0 : depth(age)} ${t.unread ? 'un' : ''}" data-act="openThread" data-id="${esc(t.id)}" style="--i:${i}">${threadAv(l, t)}<div class="tx"><b>${esc(threadTitle(t))}</b><span>${esc(who + previewOf(last))}</span></div><em>${ago(l, last.at)}</em></div>`; }).join('');
+    const plans = nextPlan(l), nx = plans[0];
+    const next = nx ? `<div class="next${nx.pending ? ' pend' : ''}" data-act="${nx.pending ? 'openThread' : 'app'}" data-id="${nx.pending ? esc(nx.thread || nx.from) : 'calendar'}"><div class="k">${nx.pending ? Z('待你回复', 'Waiting for your answer') : Z('接下来', 'Next')} · ${until(nx.at - now, getLang() === 'zh')}</div><div class="t">${esc(X(nx.title))}</div><div class="p">${clockText(nx.at)} · ${esc(X(nx.place))}${nx.with ? ` · ${esc(short(nx.with))}` : ''}</div></div>`
+      : `<div class="next none"><div class="k">${Z('今天', 'Today')}</div><div class="t">${Z('没有约，时间是你的。', 'Nothing planned. The day is yours.')}</div></div>`;
+    return `<div class="view home tide" style="${skyVars(l.clock.minute)};--sunx:${(24 + dayX(l.clock.minute) * 270).toFixed(0)}px"><div class="sky"></div><div class="water"></div><div class="surface"></div>
+      <div class="top"><div class="clock">${clockText(l.clock.minute)}</div><div class="date">${longDate(dateOfLife(l))}</div></div>
+      ${next}${horizon(l, plans)}
+      <div class="currents">${cur}</div>
+      <div class="shelf">${shelf}</div></div>`;
   }
   function chatsView(l) {
-    const rows = l.order.map((id) => l.threads[id]).filter((t) => t && !SHOP_APPS.includes(t.id)).map((t) => {
+    const now = stamp(l);
+    const list = l.order.map((id) => l.threads[id]).filter((t) => t && !SHOP_APPS.includes(t.id));
+    const unread = list.reduce((n, t) => n + t.unread, 0);
+    const rows = list.map((t) => {
       const last = t.messages[t.messages.length - 1];
-      const who = last && t.kind === 'group' && last.from !== 'me' ? `${short(last.from)}: ` : '';
-      const av = t.kind === 'group' ? `<div class="av" style="background:#5d6b82;font-size:12px">${Z('五虎', 'J5')}</div>` : avatar(t.members.find((m) => m !== 'me'));
-      return `<div class="row" data-act="openThread" data-id="${esc(t.id)}">${av}${t.unread ? `<span class="badge">${t.unread}</span>` : ''}<div class="mid"><div class="n">${esc(threadTitle(t))}</div><div class="pv">${esc(who + (last ? previewOf(last) : ''))}</div></div><div class="tm">${last ? ago(l, last.at) : ''}</div></div>`;
+      const who = last && t.kind === 'group' && last.from !== 'me' ? `${short(last.from)}：` : '';
+      return `<div class="row d${t.unread || !last ? 0 : depth(now - last.at)} ${t.unread ? 'un' : ''}" data-act="openThread" data-id="${esc(t.id)}">${threadAv(l, t)}${t.unread ? `<span class="badge">${t.unread}</span>` : ''}<div class="mid"><div class="n">${esc(threadTitle(t))}</div><div class="pv">${esc(who + (last ? previewOf(last) : ''))}</div></div><div class="tm">${last ? ago(l, last.at) : ''}</div></div>`;
     }).join('');
-    return `<div class="view"><div class="bar"><span class="back" data-act="back">‹</span>${Z('信语', 'Xinyu')}</div><div class="scroll">${rows}</div></div>`;
+    return `<div class="view chats river">${head(Z('信语', 'Xinyu'), { sub: unread ? Z(`${unread} 条未读`, `${unread} unread`) : Z('都读过了', 'All read') })}<div class="scroll">${rows}</div></div>`;
   }
   function chatView(l, id) {
     const t = l.threads[id]; if (!t) return '';
     markRead(l, id);
-    let lastAt = -1e9, pendingReplies = null;
-    const msgs = t.messages.map((m) => {
+    const seen = (S.seen ||= {}), fresh = seen[id] != null ? seen[id] : t.messages.length; seen[id] = t.messages.length;   // what came in while you watched rises into place
+    let lastAt = -1e9, lastFrom = null, pendingReplies = null;
+    const msgs = t.messages.map((m, idx) => {
       let out = '';
-      if (m.at - lastAt > 20) out += `<div class="sys">${clockText(m.at)}</div>`; lastAt = m.at;
-      const mine = m.from === 'me';
+      if (m.at - lastAt > 20) { out += `<div class="sys tidemark"><span>${clockText(m.at)}</span></div>`; lastFrom = null; } lastAt = m.at;
+      const mine = m.from === 'me', run = lastFrom === m.from; lastFrom = m.from;
       let bub;
       if (m.kind === 'voice') {
-        const secs = voiceSecs(m), bars = Array.from({ length: 9 }, (_, i) => `<i style="height:${4 + ((i * 7 + secs) % 11)}px"></i>`).join(''), on = media.isPlaying(m.id);
+        const secs = voiceSecs(m), on = media.isPlaying(m.id), wb = waveBars(m.id, secs).map((h) => `<i style="height:${h}px"></i>`).join('');
         const label = m.meta && m.meta.voicemail ? Z('语音留言', 'Voicemail') : Z('语音', 'Voice message');
-        bub = `<div class="bub voice ${on ? 'playing' : ''}" data-act="playVoice" data-id="${m.id}" data-nav="1" role="button" tabindex="0" aria-label="${esc(`${label} ${secs}″`)}" style="min-width:${Math.min(200, 96 + secs * 6)}px"><span class="pi">${on ? '<i></i><i></i>' : '▶'}</span><span class="wave">${bars}</span><span class="vt" data-ptime="${m.id}">${secs}″</span>${!mine && !m.played ? '<span class="unplayed"></span>' : ''}<span class="prog"><u data-prog="${m.id}"></u></span></div>${m.transcribed ? `<div class="trans">${esc(X(m.text))}</div>` : `<div class="sys" data-act="transcribe" data-id="${m.id}" style="cursor:pointer;align-self:flex-start">${Z('转文字', 'Transcribe')}</div>`}`;
+        bub = `<div class="bub voice ${on ? 'playing' : ''}" data-act="playVoice" data-id="${m.id}" data-nav="1" role="button" tabindex="0" aria-label="${esc(`${label} ${secs}″`)}"><span class="pi">${on ? '<i></i><i></i>' : '▶'}</span><span class="wv"><span class="wave">${wb}</span><span class="prog"><u data-prog="${m.id}"><span class="wave">${wb}</span></u></span></span><span class="vt" data-ptime="${m.id}">${secs}″</span>${!mine && !m.played ? '<span class="unplayed"></span>' : ''}</div>${m.transcribed ? `<div class="trans">${esc(X(m.text))}</div>` : `<div class="sys tr" data-act="transcribe" data-id="${m.id}" role="button">${Z('转文字', 'Transcribe')}</div>`}`;
       } else if (isVideo(m)) {                                                    // a clip: plays in the bubble (./media.js draws it)
         const on = media.isPlaying(m.id), cap = videoCaption(X(m.text)), dur = videoLength(m);
         bub = `<div class="bub vid ${on ? 'playing' : ''}" data-act="playVideo" data-id="${m.id}" data-nav="1" role="button" tabindex="0" aria-label="${esc(Z('视频', 'Video'))} ${fmtTime(dur)}"><canvas data-vid="${m.id}" width="352" height="468"></canvas><span class="vplay">${on ? '' : '▶'}</span>
           <div class="vbar"><span class="vt" data-ptime="${m.id}" data-kind="video">0:00 / ${fmtTime(dur)}</span><span class="track" data-act="seekVideo" data-id="${m.id}"><u data-prog="${m.id}"></u></span></div></div>${cap ? `<div class="bub vcap">${esc(cap)}</div>` : ''}`;
-      } else if (m.kind === 'invite') {
+      } else if (m.kind === 'invite') {                                          // an invitation: a ticket, its stub torn when you answer
         const inv = l.invites.find((i) => i.id === m.meta.invite) || {};
         const dayDiff = m.meta.at != null ? elapsed(l, l.clock.day, Math.floor(m.meta.at / 1440)) : 0;                 // real days (weeks can lie between playable days)
         const when = m.meta.at != null ? `${dayDiff === 1 ? Z('明天 ', 'Tomorrow ') : dayDiff === 2 ? Z('后天 ', 'In two days, ') : dayDiff > 2 && isYear(l) ? `${shortDate(l, getLang(), Math.floor(m.meta.at / 1440))} ` : ''}${clockText(m.meta.at)}` : '';
-        bub = `<div class="card"><div class="k">${Z('邀请', 'Invitation')}</div><div class="ti">${esc(X(m.meta.title))}</div><div class="pl">${esc(when)} · ${esc(X(m.meta.place))}</div>${m.text ? `<div style="margin-top:6px">${esc(X(m.text))}</div>` : ''}
+        bub = `<div class="card ticket ${inv.status || ''}"><div class="k">${Z('邀请', 'Invitation')}</div><div class="ti">${esc(X(m.meta.title))}</div><div class="pl"><b>${esc(when)}</b> · ${esc(X(m.meta.place))}</div>${m.text ? `<div class="note">${esc(X(m.text))}</div>` : ''}
           ${inv.status === 'pending' ? `<div class="act"><button class="btn go" data-act="invite" data-id="${esc(inv.id)}" data-yes="1">${Z('接受', 'Accept')}</button><button class="btn no" data-act="invite" data-id="${esc(inv.id)}" data-yes="0">${Z('婉拒', 'Decline')}</button></div>` : `<div class="st ${inv.status === 'accepted' ? '' : 'no'}">${{ accepted: Z('已接受', 'Accepted'), declined: Z('已婉拒', 'Declined'), missed: Z('已过期', 'Missed') }[inv.status] || ''}</div>`}</div>`;
-      } else if (m.kind === 'card') {                                          // a WeChat contact card
-        const id = m.meta && m.meta.contact, added = !!(l.threads[id]);
-        bub = `<div class="card contact"><div class="k">${Z('个人名片', 'Contact card')}</div><div class="ti">${esc(nm(id))}</div><div class="pl">${esc(Z('科尔维纳上海 · 销售顾问', 'Corvina Shanghai · Sales consultant'))}</div>
-          ${added ? `<div class="st">${Z('已添加', 'Added')}</div>` : `<div class="act"><button class="btn go" data-act="addContact" data-id="${esc(id)}">${Z('添加到通讯录', 'Add contact')}</button></div>`}</div>`;
+      } else if (m.kind === 'card') {                                          // a contact card
+        const cid = m.meta && m.meta.contact, added = !!(l.threads[cid]);
+        bub = `<div class="card contact"><div class="k">${Z('个人名片', 'Contact card')}</div><div class="cc">${avatar(cid)}<div><div class="ti">${esc(nm(cid))}</div><div class="pl">${esc(Z('科尔维纳上海 · 销售顾问', 'Corvina Shanghai · Sales consultant'))}</div></div></div>
+          ${added ? `<div class="st">${Z('已添加', 'Added')}</div>` : `<div class="act"><button class="btn go" data-act="addContact" data-id="${esc(cid)}">${Z('添加到通讯录', 'Add contact')}</button></div>`}</div>`;
       } else bub = `<div class="bub">${esc(X(m.text))}</div>`;
       if (!mine && m.replies && m.replied == null) pendingReplies = m;
-      out += `<div class="m ${mine ? 'me' : ''}">${avatar(m.from)}<div>${t.kind === 'group' && !mine ? `<div class="who">${esc(short(m.from))}</div>` : ''}${bub}</div></div>`;
+      out += `<div class="m ${mine ? 'me' : ''} ${run ? 'run' : ''} ${idx >= fresh ? 'fresh' : ''}">${mine ? '' : run ? '<div class="av gap"></div>' : avatar(m.from)}<div class="col">${t.kind === 'group' && !mine && !run ? `<div class="who">${esc(short(m.from))}</div>` : ''}${bub}</div></div>`;
       return out;
     }).join('');
     const foot = pendingReplies
-      ? `<div class="replies">${pendingReplies.replies.map((r, i) => `<button class="chip" data-act="reply" data-id="${pendingReplies.id}" data-i="${i}">${esc(X(r.text))}</button>`).join('')}</div>`
+      ? `<div class="replies"><div class="rk">${Z('你可以这样回', 'You could say')}</div>${pendingReplies.replies.map((r, i) => `<button class="chip" data-act="reply" data-id="${pendingReplies.id}" data-i="${i}"><em>${i + 1}</em><span>${esc(X(r.text))}</span></button>`).join('')}</div>`
       : (t.kind === 'person' || t.kind === 'group') && FREE_CHAT.has(id) && llm
-        ? `<div class="compose free"><input class="say" data-thread="${esc(id)}" maxlength="200" placeholder="${esc(Z('发消息…（回车发送）', 'Message… (Enter to send)'))}" value="${esc(S.draft[id] || '')}"><button class="btn go" data-act="send" data-id="${esc(id)}">${Z('发送', 'Send')}</button></div>`
-        : `<div class="compose">${Z('需要回复时会出现选项', 'Replies appear when there\'s something to answer')}</div>`;
-    const typing = S.typing[id] ? `<span class="sub">${Z('对方正在输入…', 'typing…')}</span>` : '';
-    // how they feel about you (life relation): a small gauge by the name of a friend or Dad
+        ? `<div class="compose free"><input class="say" data-thread="${esc(id)}" maxlength="200" placeholder="${esc(Z('说点什么…', 'Say something…'))}" value="${esc(S.draft[id] || '')}"><button class="btn go send" data-act="send" data-id="${esc(id)}" aria-label="${Z('发送', 'Send')}"><svg viewBox="0 0 20 20" width="16" height="16"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>`
+        : `<div class="compose">${Z('需要回复时，选项会浮上来', 'Replies surface when there\'s something to answer')}</div>`;
+    // how they feel about you (life relation): a small vessel by a friend's or Dad's name, filled to the level
     const friend = t.kind === 'person' && ['yuan', 'xuan', 'momo', 'zhixia', 'yinuo', 'dad'].includes(id);
-    const aff = friend ? Math.round((l.relations[id] || { affinity: 50 }).affinity) : null;
-    const gauge = friend ? `<span class="aff" title="${Z('关系', 'How they feel')}: ${aff}" style="display:inline-flex;align-items:center;gap:4px;margin-left:8px;font-size:10px;opacity:0.75">♥<i style="display:inline-block;width:34px;height:4px;border-radius:2px;background:rgba(127,127,127,0.35);overflow:hidden"><u style="display:block;height:100%;width:${Math.max(4, Math.min(100, aff))}%;background:#e7b96a"></u></i></span>` : '';
-    // one of the five: how it stands, by her name; and, when nothing's waiting to be answered, a way to ask to see her
+    const aff = friend ? Math.max(4, Math.min(100, Math.round((l.relations[id] || { affinity: 50 }).affinity))) : null;
+    const gauge = friend ? `<span class="aff" title="${Z('关系', 'How they feel')}: ${aff}" style="--lv:${aff}%"></span>` : '';
+    // one of the five: how it stands; and, when nothing's waiting to be answered, a way to ask to see her
     const hs = t.kind === 'person' && ROMANCE.includes(id) ? romanceStanding(l, id) : null;
     const heartTag = hs && hs.met ? `<span class="htag${hs.over ? ' over' : ''}">${esc(Z(hs.stage.zh, hs.stage.en))}</span>` : '';
-    const askRow = hs && hs.met && !hs.over && !pendingReplies && !(S.askedAt && S.askedAt[id] > stamp(l) - 90) ? `<div class="replies hask"><button class="chip" data-act="heartAsk" data-id="${esc(id)}">${Z('约她见面', 'Ask to see her')}</button></div>` : '';
-    return `<div class="view chat"><div class="bar"><span class="back" data-act="back">‹</span>${esc(threadTitle(t))}${t.kind === 'group' ? `<span class="sub">(${t.members.length})</span>` : ''}${gauge}${heartTag}${typing}</div><div class="msgs">${msgs}</div>${askRow}${foot}</div>`;
+    const askRow = hs && hs.met && !hs.over && !pendingReplies && !(S.askedAt && S.askedAt[id] > stamp(l) - 90) ? `<div class="replies hask"><button class="chip" data-act="heartAsk" data-id="${esc(id)}"><em>♡</em><span>${Z('约她见面', 'Ask to see her')}</span></button></div>` : '';
+    const sub = S.typing[id] ? `<span class="typing">${Z('正在输入', 'typing')}<i></i><i></i><i></i></span>` : t.kind === 'group' ? Z(`${t.members.length} 人`, `${t.members.length} people`) : heartTag;
+    return `<div class="view chat river">${head(esc(threadTitle(t)) + gauge, { sub, extra: `<div class="hav">${threadAv(l, t, 'sm')}</div>` })}<div class="msgs">${msgs}</div>${askRow}${foot}</div>`;
   }
   // the camera roll: what you shot with the gimbal; share one to Moments
   function photosView(l) {
     const m = maker(l), shots = m.photos.slice().reverse();
-    const grid = shots.length ? shots.map((p, i) => { const tg = PHOTO_TARGETS.find((x) => x.id === p.target); return `<div class="ph">${p.thumb ? `<img src="${p.thumb}">` : '<div class="noimg"></div>'}<div class="cap">${esc(tg ? Z(tg.zh, tg.en) : Z('随手一拍', 'Snapshot'))} ${'★'.repeat(p.stars || 0)}</div>${p.shared ? `<div class="sh">${Z('已分享', 'Shared')}</div>` : `<button class="btn go sm" data-act="sharePhoto" data-i="${m.photos.length - 1 - i}">${Z('分享到朋友圈', 'Share to Moments')}</button>`}</div>`; }).join('')
-      : `<div class="sys" style="padding:20px;text-align:center">${Z('还没有照片。做好云台后按 G 拍照。', 'No photos yet. Build the gimbal, then G to shoot.')}</div>`;
+    const grid = shots.length ? shots.map((p, i) => { const tg = PHOTO_TARGETS.find((x) => x.id === p.target); return `<div class="ph">${p.thumb ? `<img src="${p.thumb}">` : '<div class="noimg"></div>'}<div class="cap">${esc(tg ? Z(tg.zh, tg.en) : Z('随手一拍', 'Snapshot'))} <span class="stars">${'★'.repeat(p.stars || 0)}</span></div>${p.shared ? `<div class="sh">${Z('已分享', 'Shared')}</div>` : `<button class="btn go sm" data-act="sharePhoto" data-i="${m.photos.length - 1 - i}">${Z('分享到朋友圈', 'Share to Moments')}</button>`}</div>`; }).join('')
+      : `<div class="empty"><svg viewBox="0 0 24 24" width="34" height="34">${SHELF_GLYPH.photos.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg><p>${Z('还没有照片。做好云台后按 G 拍照。', 'No photos yet. Build the gimbal, then G to shoot.')}</p></div>`;
+    const got = Object.keys(m.shot).length;
     const list = PHOTO_TARGETS.map((t) => `<div class="ch ${m.shot[t.id] ? 'got' : ''}"><span>${esc(Z(t.zh, t.en))}</span><span>${m.shot[t.id] ? '★'.repeat(m.shot[t.id]) : '—'}</span></div>`).join('');
-    return `<div class="view photos"><div class="bar"><span class="back" data-act="back">‹</span>${Z('相册', 'Photos')}</div><div class="scroll"><div class="grid2">${grid}</div>
-      <div class="hd2">${Z('外滩夜拍', 'The Bund after dark')} · ${Object.keys(m.shot).length}/${PHOTO_TARGETS.length}</div>${list}</div></div>`;
+    return `<div class="view photos river">${head(Z('相册', 'Photos'), { sub: Z(`${m.photos.length} 张`, `${m.photos.length} ${m.photos.length === 1 ? 'photo' : 'photos'}`) })}<div class="scroll"><div class="grid2">${grid}</div>
+      <div class="hd2"><span>${Z('外滩夜拍', 'The Bund after dark')}</span><span class="frac"><b>${got}</b>/${PHOTO_TARGETS.length}</span></div><div class="dots">${PHOTO_TARGETS.map((t) => `<i class="${m.shot[t.id] ? 'on' : ''}"></i>`).join('')}</div>${list}</div></div>`;
   }
-  // the sketchbook: what's on, how you're doing, what you've built, who you're close to
+  // the sketchbook: what's on, how you're doing, what you've built, who you're close to (in Ji Bai's own hand)
   function sketchView(l) {
     const m = maker(l), lv = level(m), nx = nextLevelAt(m), lo = LEVELS[lv - 1] || 0, pct = nx ? Math.round(((m.xp - lo) / (nx - lo)) * 100) : 100;
     const now = stamp(l);
@@ -274,59 +356,85 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
     const work = ws.grade ? `<div class="bl got"><span>${Z(`夜行云台 · 第 ${ws.rev} 版`, `Night gimbal · version ${ws.rev}`)}</span><span>${Z(`${ws.hands} 人用过 · 名单 ${ws.list}`, `${ws.hands} tried it · ${ws.list} on the list`)}</span></div><div class="sys">${Z(`${ws.grams} 克 · ${ws.minutes} 分钟 · 还有 ${ws.open.length} 个问题${wu ? ` · ${wu} 条没写下来` : ''}（N 翻开本子）`, `${ws.grams} g · ${ws.minutes} min · ${ws.open.length} ${ws.open.length === 1 ? 'issue' : 'issues'} open${wu ? ` · ${wu} not written up` : ''} (N opens the notebook)`)}</div>` : '';
     const rel = ['yuan', 'xuan', 'momo', 'zhixia', 'yinuo', 'dad'].map((id) => { const w = Math.max(0, Math.min(100, 50 + warmth(l, id))); return `<div class="rl"><span>${esc(nm(id))}</span><i><u style="width:${w}%"></u></i></div>`; }).join('');
     const ach = Object.entries(ACHIEVEMENTS).map(([id, a]) => `<span class="ac ${m.achievements.includes(id) ? 'got' : ''}">${esc(Z(a.zh, a.en))}</span>`).join('');
-    return `<div class="view sketch"><div class="bar"><span class="back" data-act="back">‹</span>${Z('速写本', 'Sketchbook')}</div><div class="scroll">
+    return `<div class="view sketch">${head(Z('速写本', 'Sketchbook'))}<div class="scroll">
       <div class="hd2">${Z('接下来', 'Coming up')}</div>${goals}
       <div class="hd2">${Z('创客', 'Maker')} ${lv} · ${m.xp} XP</div><div class="xp"><u style="width:${pct}%"></u></div><div class="sys">${Z(`粉丝 ${m.followers.toLocaleString()}`, `${m.followers.toLocaleString()} followers`)}</div>
       <div class="hd2">${Z('发明', 'Builds')}</div>${builds}${work}
       <div class="hd2">${Z('朋友', 'Friends')}</div>${rel}
       <div class="hd2">${Z('成就', 'Achievements')} ${m.achievements.length}/${Object.keys(ACHIEVEMENTS).length}</div><div class="acs">${ach}</div></div></div>`;
   }
+  // the wallet: a ledger on paper. What you can spend, the money's tide (each payment a bar below the line, each sum
+  // received above), where it sits, and the entries
   function walletView(l) {
-    const acct = (k, label, bg) => `<div class="acct" style="background:${bg}"><div class="l">${payLogo(k, 16)} ${label}</div><div class="v">${yuan(balance(l, k))}</div></div>`;
     const memo = (e) => (getLang() === 'en' && e.memoEn ? e.memoEn : e.memo);
-    const led = l.wallet.ledger.slice(-12).reverse().map((e) => `<div class="led"><span>${esc(e.to)}<br><small style="color:#999">${METHOD(e.method)} · ${clockText(e.at)} ${esc(memo(e))}</small></span><span class="a ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount < 0 ? '−' : '+'}${yuan(e.amount)}</span></div>`).join('') || `<div class="led"><span style="color:#999">${Z('还没有交易', 'No transactions yet')}</span></div>`;
-    return `<div class="view wallet"><div class="bar"><span class="back" data-act="back">‹</span>${Z('钱包', 'Wallet')}</div><div class="scroll">
-      ${acct('wechat', Z('信语支付 零钱', 'Xinyu Pay balance'), 'linear-gradient(135deg,#13a39c,#0c7d78)')}${acct('alipay', Z('易付 余额', 'YiPay balance'), 'linear-gradient(135deg,#1677ff,#0b4fc4)')}
-      ${acct('bank', Z('申江银行 储蓄卡 尾号 0731', 'Shenjiang Bank debit ••0731'), 'linear-gradient(135deg,#a33,#6d1f1f)')}${acct('card', Z('信用卡 可用额度', 'Credit card, available'), 'linear-gradient(135deg,#333,#000)')}
-      <div class="ledger">${led}</div><div class="sys" style="text-align:center;padding:4px 0 20px">${Z('游戏内虚拟资金', 'In-game money only')}</div></div></div>`;
+    const spendable = ['wechat', 'alipay', 'bank'].reduce((s, k) => s + balance(l, k), 0);
+    const [whole, cents] = spendable.toFixed(2).split('.');
+    const accts = [['wechat', Z('信语支付 零钱', 'Xinyu Pay balance')], ['alipay', Z('易付 余额', 'YiPay balance')], ['bank', Z('申江银行 储蓄卡 ••0731', 'Shenjiang Bank debit ••0731')]];
+    const share = (k) => (spendable > 0 ? Math.max(0.6, (balance(l, k) / spendable) * 100) : 0);
+    const strip = accts.map(([k]) => `<i class="s-${k}" style="width:${share(k)}%"></i>`).join('');
+    const rows = accts.map(([k, label]) => `<div class="acct" data-k="${k}">${payLogo(k, 14)}<span class="l">${label}</span><span class="dl"></span><span class="v">${yuan(balance(l, k))}</span></div>`).join('')
+      + `<div class="acct credit">${payLogo('card', 14)}<span class="l">${Z('信用卡 可用额度', 'Credit card, available')}</span><span class="dl"></span><span class="v">${yuan(balance(l, 'card'))}</span></div>`;
+    const spent = l.wallet.ledger.filter((e) => e.amount < 0 && Math.floor(e.at / 1440) === l.clock.day).reduce((s, e) => s - e.amount, 0);
+    const led = l.wallet.ledger.slice(-12).reverse().map((e) => `<div class="led"><span class="w"><b>${esc(e.to)}</b><small>${METHOD(e.method)} · ${clockText(e.at)}${memo(e) ? ` · ${esc(memo(e))}` : ''}</small></span><span class="a ${e.amount < 0 ? 'neg' : 'pos'}">${e.amount < 0 ? '−' : '+'}${yuan(e.amount)}</span></div>`).join('') || `<div class="led none">${Z('还没有一笔账。', 'Not a single entry yet.')}</div>`;
+    return `<div class="view wallet paper">${head(Z('钱包', 'Wallet'))}<div class="scroll">
+      <div class="total"><div class="k">${Z('可以花的', 'Yours to spend')}</div><div class="v"><span class="cur">¥</span>${Number(whole).toLocaleString('zh-CN')}<span class="c">.${cents}</span></div><div class="strip">${strip}</div></div>
+      <div class="flow"><div class="tk"><span>${Z('收', 'In')}</span><span>${Z('今天花了', 'Spent today')} ${yuan(spent)}</span></div>${tideChart(l.wallet.ledger)}<div class="tk"><span>${Z('支', 'Out')}</span><span></span></div></div>
+      <div class="accts">${rows}</div>
+      <div class="hd2">${Z('账目', 'Entries')}</div><div class="ledger">${led}</div><div class="fine">${Z('游戏内虚拟资金', 'In-game money only')}</div></div></div>`;
   }
+  // the calendar: the days as a river running down the page, now a gold line across today
   function calendarView(l) {
-    const dayName = (at) => { const dd = elapsed(l, l.clock.day, Math.floor(at / 1440)); return dd <= 0 ? Z('今天', 'Today') : dd === 1 ? Z('明天', 'Tomorrow') : dd > 2 && isYear(l) ? shortDate(l, getLang(), Math.floor(at / 1440)) : Z('后天', 'In two days'); };
-    const items = l.calendar.slice().sort((a, b) => a.at - b.at).map((c) => `<div class="row">${avatar(c.with)}<div class="mid"><div class="n">${esc(X(c.title))}</div><div class="pv">${dayName(c.at)} ${clockText(c.at)} · ${esc(X(c.place))}</div></div></div>`).join('');
-    const pend = l.invites.filter((i) => i.status === 'pending').map((i) => `<div class="row" data-act="openThread" data-id="${esc(i.thread || i.from)}"><div class="av" style="background:#ccc">?</div><div class="mid"><div class="n">${esc(X(i.title))}</div><div class="pv">${Z('待回复', 'Waiting for your answer')} · ${esc(short(i.from))}</div></div></div>`).join('');
-    return `<div class="view"><div class="bar"><span class="back" data-act="back">‹</span>${Z('日历', 'Calendar')}</div><div class="scroll">${items || `<div class="row"><div class="mid"><div class="pv">${Z('暂无安排', 'Nothing planned')}</div></div></div>`}${pend}</div></div>`;
+    const now = stamp(l), today = Math.floor(now / 1440);
+    const items = [...l.calendar.map((c) => ({ ...c, kind: 'plan' })), ...l.invites.filter((i) => i.status === 'pending').map((i) => ({ ...i, with: i.from, kind: 'pend' }))].sort((a, b) => a.at - b.at);
+    const dayName = (d) => { const dd = elapsed(l, l.clock.day, d); return dd <= 0 ? Z('今天', 'Today') : dd === 1 ? Z('明天', 'Tomorrow') : dd > 2 && isYear(l) ? shortDate(l, getLang(), d) : Z('后天', 'In two days'); };
+    const groups = new Map(); groups.set(today, []);
+    for (const it of items) { const d = Math.max(today, Math.floor(it.at / 1440)); if (it.kind === 'plan' && it.at < now - 180 && d === today && Math.floor(it.at / 1440) < today) continue; if (!groups.has(d)) groups.set(d, []); groups.get(d).push(it); }
+    const ev = (it) => `<div class="ev ${it.kind}${it.at < now ? ' past' : ''}" ${it.kind === 'pend' ? `data-act="openThread" data-id="${esc(it.thread || it.from)}" role="button"` : ''}><span class="h">${clockText(it.at)}</span><i class="dot"></i><div class="b"><b>${esc(X(it.title))}</b><span>${esc(X(it.place))}${it.with ? ` · ${esc(short(it.with))}` : ''}${it.kind === 'pend' ? ` · <em>${Z('待你回复', 'answer pending')}</em>` : ''}</span></div>${it.with ? avatar(it.with, 'sm') : ''}</div>`;
+    const days = [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([d, list]) => {
+      let body = '';
+      if (d === today) {
+        const before = list.filter((it) => it.at < now), after = list.filter((it) => it.at >= now);
+        body = before.map(ev).join('') + `<div class="nowline"><span class="h">${clockText(l.clock.minute)}</span><i></i><b>${Z('现在', 'Now')}</b></div>` + (after.map(ev).join('') || `<div class="ev quiet"><span class="h"></span><i class="dot"></i><div class="b"><span>${Z('今天接下来没有安排', 'Nothing more today')}</span></div></div>`);
+      } else body = list.map(ev).join('');
+      return `<div class="day"><div class="dh">${dayName(d)}</div>${body}</div>`;
+    }).join('');
+    return `<div class="view cal river">${head(Z('日历', 'Calendar'), { sub: longDate(dateOfLife(l)) })}<div class="scroll"><div class="spine">${days}</div></div></div>`;
   }
   function recentsView(l) {
-    const rows = (l.flags.calls || []).slice().reverse().map((c) => `<div class="row">${avatar(c.from)}<div class="mid"><div class="n" style="${c.missed ? 'color:#e33' : ''}">${esc(nm(c.from))}</div><div class="pv">${c.missed ? Z('未接来电', 'Missed call') : Z('信语语音通话', 'Voice call')}</div></div><div class="tm">${clockText(c.at)}</div></div>`).join('');
-    const vm = l.threads.zhou ? l.threads.zhou.messages.filter((m) => m.kind === 'voice' && m.meta && m.meta.voicemail).map((m) => `<div class="row" data-act="openThread" data-id="zhou" style="cursor:pointer">${avatar(m.from)}<div class="mid"><div class="n">${esc(nm(m.from))}</div><div class="pv">${Z('语音留言', 'Voicemail')} · ${voiceSecs(m)}″${m.played ? '' : ` · ${Z('未听', 'not played')}`}</div></div><div class="tm">${clockText(m.at)}</div></div>`).join('') : '';
-    return `<div class="view"><div class="bar"><span class="back" data-act="back">‹</span>${Z('最近通话', 'Recents')}</div><div class="scroll">${vm}${rows || (vm ? '' : `<div class="row"><div class="mid"><div class="pv">${Z('没有通话记录', 'No calls yet')}</div></div></div>`)}</div></div>`;
+    const rows = (l.flags.calls || []).slice().reverse().map((c) => `<div class="row ${c.missed ? 'missed' : ''}">${avatar(c.from)}<div class="mid"><div class="n">${esc(nm(c.from))}</div><div class="pv">${c.missed ? Z('未接来电', 'Missed call') : Z('信语语音通话', 'Voice call')}</div></div><div class="tm">${clockText(c.at)}</div></div>`).join('');
+    const vm = l.threads.zhou ? l.threads.zhou.messages.filter((m) => m.kind === 'voice' && m.meta && m.meta.voicemail).map((m) => `<div class="row vm ${m.played ? '' : 'un'}" data-act="openThread" data-id="zhou">${avatar(m.from)}<div class="mid"><div class="n">${esc(nm(m.from))}</div><div class="pv"><span class="mini">${waveBars(m.id, voiceSecs(m), 14).map((h) => `<i style="height:${Math.max(2, h * 0.6)}px"></i>`).join('')}</span>${Z('语音留言', 'Voicemail')} · ${voiceSecs(m)}″${m.played ? '' : ` · ${Z('未听', 'not played')}`}</div></div><div class="tm">${clockText(m.at)}</div></div>`).join('') : '';
+    return `<div class="view recents river">${head(Z('电话', 'Phone'), { sub: Z('最近通话', 'Recents') })}<div class="scroll">${vm}${rows || (vm ? '' : `<div class="empty"><p>${Z('还没有通话记录', 'No calls yet')}</p></div>`)}</div></div>`;
   }
   function mannerView(l, t) {
-    if (t.done) return `<div class="view"><div class="bar"><span class="back" data-act="back">‹</span>LINGER COFFEE</div><div class="ok"><div class="big">☕</div><div>${Z('下单成功', 'Order placed')}</div><div class="num">${t.done.num}</div><div style="color:#888;font-size:13px">${esc(Z(t.done.item.name, t.done.item.en))} · ${Z(`约 ${t.done.wait} 分钟`, `about ${t.done.wait} min`)}<br>${Z('做好会通知你，到窗口旁取', 'We\'ll message you when it\'s ready to collect')}</div></div></div>`;
-    const items = MANNER_MENU.map((m) => `<div class="item"><div><div class="nm">${Z(m.name, m.en)}</div><div class="ds">${Z(m.desc, m.descEn)}</div></div><div style="display:flex;gap:12px;align-items:center"><span class="pr">¥${m.price}</span><button class="add" data-act="mannerAdd" data-id="${m.id}">+</button></div></div>`).join('');
-    return `<div class="view"><div class="bar"><span class="back" data-act="back">‹</span>LINGER COFFEE<span class="sub">${Z('汉口路店', 'Hankou Rd')}</span></div><div class="scroll menu">${items}<div class="sys" style="text-align:center;padding:10px">${Z('自带杯减5元', 'Bring your own cup: ¥5 off')}</div></div></div>`;
+    if (t.done) return `<div class="view manner">${head('LINGER COFFEE', { sub: Z('汉口路店', 'Hankou Rd') })}<div class="ok"><div class="cup"><svg viewBox="0 0 64 64" width="64" height="64"><path d="M14 22h32l-3 30a4 4 0 0 1-4 3.6H21a4 4 0 0 1-4-3.6zM12 16h36v6H12zM18 10h24l2 6H16z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16.5 32h27" stroke="currentColor" stroke-width="2"/></svg></div><div class="k">${Z('下单成功 · 取餐号', 'Order placed · your number')}</div><div class="num">${t.done.num}</div><div class="d">${esc(Z(t.done.item.name, t.done.item.en))} · ${Z(`约 ${t.done.wait} 分钟`, `about ${t.done.wait} min`)}<br>${Z('做好会通知你，到窗口旁取', 'We\'ll message you when it\'s ready to collect')}</div></div></div>`;
+    const items = MANNER_MENU.map((m) => `<div class="item"><div><div class="nm">${Z(m.name, m.en)}</div><div class="ds">${Z(m.desc, m.descEn)}</div></div><div class="pa"><span class="pr">¥${m.price}</span><button class="add" data-act="mannerAdd" data-id="${m.id}" aria-label="${Z('加入', 'Add')}">+</button></div></div>`).join('');
+    return `<div class="view manner">${head('LINGER COFFEE', { sub: Z('汉口路店', 'Hankou Rd') })}<div class="scroll menu">${items}<div class="fine">${Z('自带杯减5元', 'Bring your own cup: ¥5 off')}</div></div></div>`;
   }
+  // paying: a slip of paper rises; the sum in the serif, how you'll pay, and a gold ring drawn round your face
   function sheetView(l) {
     const sh = S.sheet;
-    if (sh.paying) return `<div class="sheet"><div class="face" style="border-color:#111"></div><div class="to">${Z('面容识别中…', 'Face ID…')}</div></div>`;
-    return `<div class="sheet"><div class="to">${Z('付款给', 'Pay')} ${esc(sh.to)}</div><div class="amt">¥${sh.amount}</div><div class="to">${esc(Z(sh.memo, sh.memoEn || sh.memo))}</div>
-      <div class="meth" data-act="method"><span>${Z('付款方式', 'Pay with')}</span><span>${payLogo(sh.method)} ${METHOD(sh.method)}（${yuan(balance(l, sh.method))}）›</span></div>
-      ${sh.error ? `<div class="to" style="color:#e33;margin-bottom:8px">${esc(sh.error)}</div>` : ''}
-      <button class="btn go" style="width:100%;padding:12px 0;font-size:15px" data-act="confirmPay">${Z('确认付款', 'Pay')}</button></div>`;
+    if (sh.paying) return `<div class="sheet paying"><svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28"/></svg><div class="to">${Z('面容识别中…', 'Face ID…')}</div></div>`;
+    return `<div class="sheet"><div class="grab"></div><div class="to">${Z('付款给', 'Pay')} <b>${esc(sh.to)}</b></div><div class="amt"><span>¥</span>${sh.amount}</div><div class="memo">${esc(Z(sh.memo, sh.memoEn || sh.memo))}</div>
+      <div class="meth" data-act="method" role="button"><span>${Z('付款方式', 'Pay with')}</span><span class="mv">${payLogo(sh.method)} ${METHOD(sh.method)} <small>${yuan(balance(l, sh.method))}</small> <em>${Z('换', 'change')}</em></span></div>
+      ${sh.error ? `<div class="err">${esc(sh.error)}</div>` : ''}
+      <button class="btn go pay" data-act="confirmPay">${Z('确认付款', 'Pay')}</button></div>`;
   }
+  // a call: their face, the voice going out from it in rings while they speak, what they say as a subtitle
   function callView(l) {
-    const c = S.call, p = person(c.from);
-    if (c.state === 'ringing') return `<div class="view call">${avatar(c.from)}<div class="nm">${esc(nm(c.from))}</div><div class="kind">${Z('信语语音通话', 'Voice call')}</div>
-      <div class="btns"><button class="rb red" data-act="decline">✕</button><button class="rb green" data-act="accept">✆</button></div></div>`;
+    const c = S.call, bg = PHOTO_AV[c.from] ? `background-image:url('${PHOTO_AV[c.from]}')` : `background:radial-gradient(60% 40% at 50% 22%, ${person(c.from).color}, transparent)`;
+    const backdrop = `<div class="cbg" style="${bg}"></div>`;
+    if (c.state === 'ringing') return `<div class="view call ringing">${backdrop}<div class="who"><div class="rings"><i></i><i></i><i></i></div>${avatar(c.from)}</div><div class="nm">${esc(nm(c.from))}</div><div class="kind">${Z('信语语音通话', 'Voice call')}</div>
+      <div class="btns"><span class="bw"><button class="rb red" data-act="decline" aria-label="${Z('拒绝', 'Decline')}"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M3 14.5c5-5 13-5 18 0l-2.2 2.3-3.4-1.6.2-2.6a12 12 0 0 0-7.2 0l.2 2.6-3.4 1.6z" fill="currentColor"/></svg></button><small>${Z('拒绝', 'Decline')}</small></span><span class="bw"><button class="rb green" data-act="accept" aria-label="${Z('接听', 'Answer')}"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M6.6 3.5 9 3l1.6 4.2-2 1.4a10.5 10.5 0 0 0 6.8 6.8l1.4-2L21 15l-.5 2.4a2 2 0 0 1-2.1 1.6C10.6 18.4 5.6 13.4 5 5.6a2 2 0 0 1 1.6-2.1z" fill="currentColor"/></svg></button><small>${Z('接听', 'Answer')}</small></span></div></div>`;
     const line = c.script.lines[c.i];
     // your turn: what they just said stays on screen above your answers
     const prev = c.script.lines.slice(0, c.i).reverse().find((x) => x.who !== 'me');
+    const speaking = line && line.who !== 'me';
     const body = !line ? '' : line.who === 'me'
-      ? `${prev ? `<div class="line">${esc(X(prev.text))}</div>` : ''}<div class="choices">${line.choices.map((ch, i) => `<button class="chip" data-act="say" data-i="${i}" data-nav="1">${esc(X(ch.text))}</button>`).join('')}</div>`
+      ? `${prev ? `<div class="line said">${esc(X(prev.text))}</div>` : ''}<div class="choices">${line.choices.map((ch, i) => `<button class="chip" data-act="say" data-i="${i}" data-nav="1"><em>${i + 1}</em><span>${esc(X(ch.text))}</span></button>`).join('')}</div>`
       : `<div class="line">${esc(X(line.text))}</div>`;
     const mm = Math.floor(c.secs / 60), ss = String(Math.floor(c.secs % 60)).padStart(2, '0');
-    return `<div class="view call">${avatar(c.from)}<div class="nm">${esc(nm(c.from))}</div><div class="kind" data-calltime="1">${mm}:${ss}</div>${c.said ? `<div class="line"><span class="me">${esc(X(c.said))}</span></div>` : ''}${body}
-      <div class="btns"><button class="rb red" data-act="hangup">✕</button></div></div>`;
+    return `<div class="view call active${speaking ? ' speaking' : ''}">${backdrop}<div class="who"><div class="rings"><i></i><i></i><i></i></div>${avatar(c.from)}</div><div class="nm">${esc(nm(c.from))}</div><div class="kind" data-calltime="1">${mm}:${ss}</div>${c.said ? `<div class="line mine">${esc(X(c.said))}</div>` : ''}${body}
+      <div class="btns"><span class="bw"><button class="rb red" data-act="hangup" aria-label="${Z('挂断', 'Hang up')}"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M3 14.5c5-5 13-5 18 0l-2.2 2.3-3.4-1.6.2-2.6a12 12 0 0 0-7.2 0l.2 2.6-3.4 1.6z" fill="currentColor"/></svg></button></span></div></div>`;
   }
 
   // ---- voices: the caller's own recorded voice down a phone line, subtitles always (./media.js) ----
@@ -341,7 +449,7 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
     const p = person(script.from);
     banner.innerHTML = noteCard(getLife(), { from: script.from, thread: script.from, text: Z('信语语音通话', 'Xinyu voice call'), at: stamp(getLife()) }, { hint: Z('P 接听', 'P to answer') }); void p;
     banner.classList.add('on'); clearTimeout(bannerTimer); buzz();
-    if (S.open) render();
+    if (S.open) { S.nav = 'push'; render(); }
     if (audio && audio.cue) audio.cue('ring');
     return true;
   }
@@ -357,7 +465,7 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
   function advanceCall() {
     const c = S.call; if (!c) return;
     const line = c.script.lines[c.i];
-    if (!line) { setTimeout(() => { if (S.call !== c) return; media.callEnd(); logCall(false); S.call = null; render(); if (onEvent) onEvent({ type: 'call-ended' }); }, 900); render(); return; }
+    if (!line) { setTimeout(() => { if (S.call !== c) return; media.callEnd(); logCall(false); S.call = null; S.nav = 'pop'; render(); if (onEvent) onEvent({ type: 'call-ended' }); }, 900); render(); return; }
     render();
     if (line.who !== 'me') speak(line.text, line.who, () => { if (S.call === c && c.script.lines[c.i] === line) { c.i++; c.said = ''; advanceCall(); } });
   }
@@ -397,8 +505,8 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
     else if (act === 'method') { const order = ['wechat', 'alipay', 'card']; S.sheet.method = order[(order.indexOf(S.sheet.method) + 1) % order.length]; S.sheet.error = ''; render(); }
     else if (act === 'confirmPay') confirmPay();
     else if (act === 'accept') { if (!S.call || S.call.state !== 'ringing') return; S.call.state = 'active'; S.call.started = performance.now(); banner.classList.remove('on'); media.callStart(); render(); advanceCall(); }
-    else if (act === 'decline') { if (!S.call) return; logCall(true); const from = S.call.from; S.call = null; media.callEnd(); render(); if (onEvent) onEvent({ type: 'call-declined', from }); }
-    else if (act === 'hangup') { if (!S.call) return; logCall(false); S.call = null; media.callEnd(); render(); }
+    else if (act === 'decline') { if (!S.call) return; logCall(true); const from = S.call.from; S.call = null; S.nav = 'pop'; media.callEnd(); render(); if (onEvent) onEvent({ type: 'call-declined', from }); }
+    else if (act === 'hangup') { if (!S.call) return; logCall(false); S.call = null; S.nav = 'pop'; media.callEnd(); render(); }
     else if (act === 'say') { const c = S.call, line = c.script.lines[c.i], ch = line.choices[+el.dataset.i]; c.said = ch.text; if (onEvent) onEvent({ type: 'call-choice', from: c.from, choice: ch }); c.i++; advanceCall(); }
   });
   // ---- writing to a friend in your own words: they answer in character (engine/llm.js) ----
@@ -449,7 +557,7 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
   function unlock(then) {
     if (S.unlocked) { if (then) then(); return; }
     S.unlocking = true; render();
-    setTimeout(() => { S.unlocking = false; S.unlocked = true; S.stack = [{ s: 'home' }]; if (then) then(); else render(); }, 700);
+    setTimeout(() => { S.unlocking = false; S.unlocked = true; S.stack = [{ s: 'home' }]; S.nav = 'unlock'; if (then) then(); else render(); }, 760);
   }
   function confirmPay() {
     const sh = S.sheet, l = L();

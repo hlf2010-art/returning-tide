@@ -21,7 +21,7 @@ export function createShopApp({ L, Z, esc, yuan, go, render, top, openSheet }) {
   }
   const nameOf = (c) => Z(c.name, c.en);
   const tile = (c, big = false) => `<div class="pimg ${big ? 'big' : ''}" style="--c:${SHOPS[c.shop].color}">${GLYPH[c.kind] || '▢'}</div>`;
-  const head = (shop, title, extra = '') => `<div class="bar shopbar" style="--c:${SHOPS[shop].color}"><span class="back" data-act="back">‹</span>${title}${extra}</div>`;
+  const head = (shop, title, extra = '') => `<div class="bar shopbar" style="--c:${SHOPS[shop].color}"><span class="back" data-act="back" role="button"><svg viewBox="0 0 12 20" width="10" height="17"><path d="M10 2 2 10l8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>${title}${extra}</div>`;
 
   function shopView(l, t) {
     const shop = t.shop, S = SHOPS[shop];

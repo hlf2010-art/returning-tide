@@ -218,22 +218,6 @@ html[lang="zh-CN"] #settings .ph, html[lang="zh-CN"] #journal .ph, html[lang="zh
 /* the round settings cog on the title: a ruled circle, gold on hover */
 #entry .mbtn.round { border-radius: 50% !important; }
 
-/* ---- the phone: an in-world 2026 phone keeps its own liquid glass (carried over unchanged from the old ui/glass.css) ---- */
-#phone .body { background: linear-gradient(160deg, #3a3d44 0%, #15171b 40%, #2a2c31 100%) !important;
-  box-shadow: 0 30px 80px rgba(10, 14, 22, 0.45), inset 0 0 0 1.5px rgba(255, 255, 255, 0.35), inset 0 0 0 3px #0b0c0e, inset 0 1px 0 4px rgba(255, 255, 255, 0.08) !important; }
-#phone .bar { background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(245, 246, 250, 0.62)) !important; -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.05) !important; box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.6); position: relative; z-index: 2; }
-#phone .bar .back { width: 32px; height: 32px; left: 8px !important; padding: 0 !important; display: grid; place-items: center; border-radius: 50%; font-size: 22px !important;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(235, 238, 244, 0.7)); box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(10, 14, 22, 0.12), inset 0 0 0 1px rgba(0, 0, 0, 0.05); }
-#phone .replies, #phone .compose { background: linear-gradient(180deg, rgba(250, 250, 252, 0.7), rgba(240, 241, 246, 0.82)) !important; -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%); border-top: 0.5px solid rgba(255, 255, 255, 0.55) !important; }
-#phone .chip { border-radius: 999px !important; border: 1px solid rgba(0, 0, 0, 0.06) !important; background: linear-gradient(180deg, #fff, rgba(244, 246, 250, 0.9)) !important; box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(10, 14, 22, 0.08); }
-#phone .chip:hover, #phone .chip.sel { border-color: rgba(120, 180, 235, 0.6) !important; box-shadow: inset 0 1px 0 #fff, 0 0 0 3px rgba(169, 214, 255, 0.35); }
-#phone .call .choices .chip { background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08)) !important; border-color: rgba(255, 255, 255, 0.34) !important; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5); }
-#phone .call .rb { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 10px 26px rgba(10, 14, 22, 0.35); }
-#phone .note, #phone .dock { background: linear-gradient(160deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.10)) !important; border: 0.5px solid rgba(255, 255, 255, 0.44);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 8px 24px rgba(10, 14, 22, 0.2); -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%); }
-
-
 /* ---- icons on static buttons (index.html data-ico): drawn as a mask in the text colour ---- */
 [data-ico]::before { content: ""; display: inline-block; width: 17px; height: 17px; margin-right: 10px; vertical-align: -3px; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 .ico-only { font-size: 0 !important; letter-spacing: 0 !important; }
