@@ -1,0 +1,154 @@
+/* The title and loading screen, 潮线 (the tide line), in the phone's visual language (ui/phone/tide.js).
+   The painted Bund at blue hour. While the city loads, the tide comes in: a gold line rises from the foot of the
+   screen to the far bank's waterline, the water under it darkening, a tide gauge at the right edge reading the level
+   as it climbs, the city dim. When it's in, light runs along the line, the city's lights come up, and the choices
+   come on as lights on the water, each with its reflection trembling under it. The title stands in the sky.
+   --wl (the waterline, px) and --lv (how far the tide has come, 0..1) are set by ui/titleScreen.js. */
+html body #entry#entry { --wl: 77vh; --lv: 0; --gold: #d8b46a; --gold-hi: #ecd49a; --pi: #f1e8d4; --seal: #b3352a; --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  display: block; padding: 0; overflow: hidden; background: #070b14; font-feature-settings: 'lnum' 1; }
+html body #entry#entry::before, html body #entry#entry::after { display: none; }
+html body #entry#entry * { font-feature-settings: 'lnum' 1; }
+/* the painting: dim while the city loads, its lights coming up when it's in */
+html body #entry#entry .backdrop { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: #0c1220; }
+html body #entry#entry .bd-pan { position: absolute; inset: 0; transform-origin: 58% 62%; animation: bd-drift 60s ease-in-out infinite alternate; }
+html body #entry#entry .bd-img, html body #entry#entry #entry-fx { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+html body #entry#entry .bd-img { opacity: 0; animation: bd-in 2.2s 0.1s ease forwards; }
+html body #entry#entry .backdrop { filter: brightness(0.5) saturate(0.7); transition: filter 2.4s ease; }
+html body #entry#entry.loaded .backdrop { filter: none; }
+@keyframes bd-in { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: none; } }
+@keyframes bd-drift { from { transform: scale(1.02); } to { transform: scale(1.06) translate3d(-0.8%, -0.4%, 0); } }
+html body #entry#entry .backdrop::after { content: ''; position: absolute; inset: 0; pointer-events: none; background:
+  linear-gradient(180deg, rgba(6, 9, 18, 0.62) 0%, rgba(6, 9, 18, 0.2) 34%, rgba(6, 9, 18, 0) 58%, rgba(6, 9, 18, 0) 76%, rgba(6, 9, 18, 0.7) 100%),
+  radial-gradient(ellipse 120% 90% at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.45) 100%); }
+
+/* the tide: a gold line at the water's edge, the water under it darker for the depth that's come in */
+html body #entry#entry .flood { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+html body #entry#entry .flood::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - var(--wl)) * var(--lv));
+  background: repeating-linear-gradient(180deg, rgba(236, 212, 154, 0.05) 0 1px, transparent 1px 7px), linear-gradient(180deg, rgba(14, 34, 42, 0.5), rgba(5, 12, 16, 0.7)); transition: opacity 2s ease; }
+html body #entry#entry.loaded .flood::before { opacity: 0; }
+html body #entry#entry .tideline { position: absolute; left: 0; right: 0; top: calc(100% - (100% - var(--wl)) * var(--lv)); height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 236, 200, 0.55) 12%, #fff4de 50%, rgba(255, 236, 200, 0.55) 88%, transparent); box-shadow: 0 0 10px rgba(236, 200, 130, 0.55), 0 0 30px rgba(236, 200, 130, 0.2); }
+/* where the tide is now: a bright point at the middle of the line, breathing */
+html body #entry#entry .tideline .flare { position: absolute; left: 50%; top: 0; width: 220px; height: 14px; margin: -7px 0 0 -110px; border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 250, 236, 0.95) 0%, rgba(255, 214, 150, 0.55) 18%, rgba(233, 162, 90, 0) 70%); mix-blend-mode: screen; animation: tflare 3.6s ease-in-out infinite; }
+@keyframes tflare { 50% { transform: scaleX(1.35); opacity: 0.75; } }
+/* when it's in: light runs once along the whole line, left to right */
+html body #entry#entry .tideline::after { content: ''; position: absolute; left: 0; top: -1px; height: 3px; width: 26%; opacity: 0; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #fffaf0, transparent); filter: blur(0.5px); }
+html body #entry#entry.loaded .tideline::after { animation: tsweep 1.6s var(--ease) both; }
+@keyframes tsweep { 0% { transform: translateX(-30%); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateX(390%); opacity: 0; } }
+
+/* the gauge at the right edge: a staff marked in metres, the reading riding the line */
+html body #entry#entry .gauge { text-shadow: 0 0 8px rgba(4, 7, 14, 0.9); position: absolute; right: clamp(18px, 3.4vw, 52px); top: 0; bottom: 0; width: 120px; z-index: 2; pointer-events: none; color: rgba(241, 232, 212, 0.62); font: 500 9.5px Inter, var(--ui); }
+html body #entry#entry .gauge::before { content: ''; position: absolute; top: 0; bottom: 0; right: calc(-1 * clamp(18px, 3.4vw, 52px)); width: 260px; background: linear-gradient(270deg, rgba(4, 7, 14, 0.55), rgba(4, 7, 14, 0)); }
+html body #entry#entry .gauge .scale i { position: absolute; right: 0; height: 1px; width: 8px; background: currentColor; opacity: 0.55; }
+html body #entry#entry .gauge .scale i.m { width: 16px; opacity: 0.85; }
+html body #entry#entry .gauge .scale i span { position: absolute; right: 22px; top: -6px; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+html body #entry#entry .gauge .scale::after { content: ''; position: absolute; right: 0; top: 18vh; bottom: 6vh; width: 1px; background: linear-gradient(180deg, transparent, currentColor 12%, currentColor 88%, transparent); opacity: 0.45; }
+html body #entry#entry .gauge .read { text-shadow: 0 0 14px rgba(4, 7, 14, 0.95), 0 0 4px rgba(4, 7, 14, 0.9); position: absolute; right: 26px; top: calc(100% - (100% - var(--wl)) * var(--lv)); transform: translateY(calc(-100% - 8px)); text-align: right; color: var(--gold-hi); white-space: nowrap; }
+html body #entry#entry .gauge .read .rk { display: block; font: 500 9px Inter, var(--ui); letter-spacing: 0.28em; color: rgba(241, 232, 212, 0.62); margin-bottom: 3px; text-transform: uppercase; }
+html[lang="zh-CN"] body #entry#entry .gauge .read .rk { font-family: var(--rt-serif); font-size: 10px; letter-spacing: 0.3em; }
+html body #entry#entry .gauge .read .rv { font: 400 30px/1 var(--rt-thin, var(--rt-serif)); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+html body #entry#entry .gauge .read .ru { font: 400 11px var(--rt-serif); margin-left: 3px; color: rgba(241, 232, 212, 0.62); }
+
+/* the sky: chapter, title, the line under it, what the year is */
+html body #entry#entry .topbar { position: absolute; top: 18px; right: clamp(16px, 4vw, 56px); z-index: 5; }
+html body #entry#entry .stage { position: absolute; inset: 0; z-index: 3; display: block; padding: 0; min-height: 0; text-align: center; pointer-events: none; }
+html body #entry#entry .stage > * { pointer-events: auto; }
+html body #entry#entry .hero { position: absolute; left: 50%; top: calc(var(--wl) * 0.44); transform: translate(-50%, -50%); width: min(960px, 92vw); display: flex; flex-direction: column; align-items: center; }
+html body #entry#entry .chapter { margin: 0 0 18px; font: 500 11px var(--rt-serif) !important; letter-spacing: 0.5em !important; margin-right: -0.5em; color: var(--gold) !important; text-transform: none; opacity: 0; animation: rise 1.2s 0.2s var(--ease) forwards; }
+html body #entry#entry .chapter::before, html body #entry#entry .chapter::after { content: ''; display: inline-block; width: 36px; height: 1px; background: currentColor; opacity: 0.5; vertical-align: middle; margin: 0 16px 0 0; }
+html body #entry#entry .chapter::after { margin: 0 0 0 16px; }
+html:not([lang="zh-CN"]) body #entry#entry .chapter { letter-spacing: 0.24em !important; margin-right: -0.24em; font-variant: small-caps; font-size: 13px !important; }
+html body #entry#entry .hero .logo { margin: 0; font: 500 clamp(44px, 6.6vw, 100px)/1 var(--rt-serif); font-variant: small-caps; letter-spacing: 0.14em; margin-right: -0.14em; text-transform: none; color: #f4ecdc;
+  background: linear-gradient(100deg, #f4ecdc 0%, #f4ecdc 42%, #fffaf0 50%, #f4ecdc 58%, #f4ecdc 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 24px rgba(4, 7, 14, 0.6)); opacity: 0; transform: translateY(14px); animation: rise 1.6s 0.35s var(--ease) forwards, sheen 8s 3s ease-in-out infinite; }
+html[lang="zh-CN"] body #entry#entry .hero .logo { font: 900 clamp(76px, 10.5vw, 156px)/1 var(--rt-serif); font-variant: normal; letter-spacing: 0.36em; margin-right: -0.36em; }
+@keyframes sheen { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+@keyframes rise { to { opacity: 1; transform: none; } }
+/* a seal pressed beside the title: 申, the city's old short name */
+html body #entry#entry .hero .logo::after { content: '申'; position: absolute; right: calc(-0.36em - 6px); bottom: 0.12em; width: 30px; height: 30px; display: grid; place-items: center; -webkit-text-fill-color: #f4ecdc;
+  font: 700 17px/1 var(--rt-serif); letter-spacing: 0; background: var(--seal); border-radius: 3px; box-shadow: inset 0 0 0 2px var(--seal), inset 0 0 0 3.5px rgba(244, 236, 220, 0.85); transform: rotate(-4deg); filter: none; opacity: 0.92; }
+html:not([lang="zh-CN"]) body #entry#entry .hero .logo::after { right: -44px; bottom: 0.18em; }
+html body #entry#entry .hero .logo { position: relative; }
+html body #entry#entry .hero-sub { margin-top: 14px; white-space: nowrap; font: 500 12px/1 var(--rt-serif); letter-spacing: 0.6em; margin-right: -0.6em; color: rgba(236, 212, 154, 0.85); opacity: 0; animation: rise 1.2s 0.8s ease forwards; }
+html body #entry#entry .hero-sub .alt-en { font-variant: small-caps; letter-spacing: 0.4em; font-size: 14px; }
+html[lang="zh-CN"] body #entry#entry .hero-sub .alt-zh, html:not([lang="zh-CN"]) body #entry#entry .hero-sub .alt-en { display: none; }
+html body #entry#entry .tagline { margin: 30px 0 0; font: 400 17px/1.5 var(--rt-serif); letter-spacing: 0.2em; color: rgba(244, 236, 220, 0.92); text-shadow: 0 1px 14px rgba(4, 7, 14, 0.85); opacity: 0; transform: translateY(8px); }
+html body #entry#entry .premise { margin: 14px auto 0; max-width: 34rem; font: 400 13.5px/1.85 var(--rt-serif); letter-spacing: 0.04em; color: rgba(244, 236, 220, 0.66); text-shadow: 0 1px 12px rgba(4, 7, 14, 0.9); text-wrap: pretty; opacity: 0; transform: translateY(8px); }
+html body #entry#entry.loaded .tagline { animation: rise 1.2s 0.6s var(--ease) forwards; }
+html body #entry#entry.loaded .premise { animation: rise 1.4s 0.85s var(--ease) forwards; }
+html body #entry#entry .load { display: flex; gap: 14px; align-items: baseline; justify-content: center; margin-top: 30px; font: 400 11px var(--rt-serif); letter-spacing: 0.4em; color: rgba(244, 241, 234, 0.6); transition: opacity 0.8s ease; }
+html body #entry#entry .load .pct { font: 400 12px var(--rt-thin, var(--rt-serif)); letter-spacing: 0.1em; color: var(--gold); min-width: 3em; text-align: left; font-variant-numeric: tabular-nums; }
+html:not([lang="zh-CN"]) body #entry#entry .load { letter-spacing: 0.16em; font-size: 12px; font-style: italic; }
+html body #entry#entry:not(.loading) .load { opacity: 0; pointer-events: none; }
+
+/* the choices: lights on the water under the line, each with its reflection */
+html body #entry#entry .card { position: absolute; left: 0; right: 0; top: calc(var(--wl) + clamp(18px, 3.2vh, 34px)); bottom: auto; max-width: none; margin: 0; padding: 0; display: block; z-index: 3; }
+html body #entry#entry .card::before { content: ''; position: absolute; left: 50%; top: -20px; width: min(760px, 96vw); height: 150px; transform: translateX(-50%); z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(4, 9, 13, 0.62) 0%, rgba(4, 9, 13, 0.3) 50%, rgba(4, 9, 13, 0) 100%); inset: auto; }
+html body #entry#entry.loading .card { visibility: hidden; }
+html body #entry#entry .card > * { opacity: 1; transform: none; animation: none; }
+html body #entry#entry .actions { display: flex !important; flex-direction: row; justify-content: center; align-items: baseline; gap: clamp(30px, 4.6vw, 68px) !important; margin: 0 auto; max-width: 92vw; filter: none !important; grid-template-columns: none; }
+html body #entry#entry .actions .mbtn, html body #entry#entry .actions #begin.mbtn, html body #entry#entry .actions .mbtn.primary { position: relative; overflow: visible !important; isolation: auto; width: auto; min-width: 0;
+  background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; clip-path: none !important; text-shadow: 0 1px 12px rgba(4, 7, 14, 0.9) !important;
+  padding: 6px 2px 8px !important; font: 400 13px var(--rt-serif) !important; letter-spacing: 0.32em !important; text-transform: none !important; color: rgba(241, 232, 212, 0.74) !important; cursor: pointer;
+  transition: color 0.35s ease, transform 0.35s var(--ease); animation: none; filter: none !important; }
+html body #entry#entry .actions .mbtn::before { display: none; }
+html body #entry#entry .actions #begin.mbtn { font: 700 clamp(20px, 1.9vw, 26px) var(--rt-serif) !important; letter-spacing: 0.42em !important; color: #fff6e4 !important; padding: 4px 0 10px !important; margin-right: -0.42em; justify-self: center; }
+html:not([lang="zh-CN"]) body #entry#entry .actions #begin.mbtn { letter-spacing: 0.22em !important; margin-right: -0.22em; font-variant: small-caps; }
+html:not([lang="zh-CN"]) body #entry#entry .actions .mbtn { letter-spacing: 0.18em !important; font-variant: small-caps; font-size: 14px !important; }
+/* the reflection: a column of broken light under each, trembling */
+html body #entry#entry .actions .mbtn::after, html body #entry#entry .actions #begin.mbtn::after, html body #entry#entry .actions .mbtn.primary::after { content: ''; position: absolute; left: 50%; top: 100%; inset: auto; left: 50%; top: 100%;
+  width: 54%; height: 34px; transform: translateX(-50%) scaleY(0); transform-origin: top; border: 0 !important; box-shadow: none !important; z-index: 0; pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(255, 226, 170, 0.55) 0 1.5px, transparent 1.5px 4px), repeating-linear-gradient(180deg, transparent 0 7px, rgba(255, 236, 196, 0.35) 7px 8px, transparent 8px 13px);
+  -webkit-mask: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 40%, transparent), radial-gradient(50% 120% at 50% 0%, #000 30%, transparent 100%); -webkit-mask-composite: source-in;
+  mask: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 40%, transparent), radial-gradient(50% 120% at 50% 0%, #000 30%, transparent 100%); mask-composite: intersect;
+  opacity: 0.4; transition: height 0.5s var(--ease), opacity 0.5s, width 0.5s var(--ease); animation: shimmer 2.6s ease-in-out infinite alternate; }
+html body #entry#entry.loaded .actions .mbtn::after { animation: refl-in 1s var(--d, 1.2s) var(--ease) both, shimmer 2.6s calc(var(--d, 1.2s) + 1s) ease-in-out infinite alternate; }
+html body #entry#entry .actions #begin.mbtn::after { width: 80%; height: 110px; opacity: 0.8; }
+@keyframes refl-in { from { transform: translateX(-50%) scaleY(0); } to { transform: translateX(-50%) scaleY(1); } }
+@keyframes shimmer { 0% { transform: translateX(-50%) scaleY(1) scaleX(1); background-position: 0 0; } 50% { transform: translateX(-50%) scaleY(1.04) scaleX(0.82) skewX(3deg); } 100% { transform: translateX(-50%) scaleY(0.96) scaleX(1.1) skewX(-2deg); background-position: 0 5px; } }
+/* the light itself: a lamp-point on the line above each choice */
+html body #entry#entry .actions .mbtn > .lamp { display: none; }
+html body #entry#entry .actions .mbtn:hover:not(:disabled), html body #entry#entry .actions .mbtn:focus-visible { color: #fff6e4 !important; transform: translateY(-2px); background: none !important; outline: none; }
+html body #entry#entry .actions .mbtn:hover:not(:disabled)::after, html body #entry#entry .actions .mbtn:focus-visible::after { height: 64px; opacity: 0.85; width: 76%; }
+html body #entry#entry .actions #begin.mbtn:hover:not(:disabled)::after, html body #entry#entry .actions #begin.mbtn:focus-visible::after { height: 130px; width: 88%; opacity: 1; }
+html body #entry#entry .actions #begin.mbtn:focus-visible { box-shadow: none !important; }
+html body #entry#entry .actions .mbtn:disabled { color: rgba(241, 232, 212, 0.4) !important; background: none !important; }
+/* the choices come on one by one */
+html body #entry#entry.loaded .actions .mbtn { animation: lampon 1s var(--d, 1.2s) var(--ease) both; }
+html body #entry#entry .actions #begin { --d: 1.25s; } html body #entry#entry .actions .mbtn[data-open-settings] { --d: 1.6s; } html body #entry#entry .actions #new-game { --d: 1.7s; } html body #entry#entry .actions .mbtn[data-open-controls] { --d: 1.8s; }
+@keyframes lampon { from { opacity: 0; filter: blur(4px) !important; } to { opacity: 1; } }
+
+/* where you are, quietly at the foot */
+html body #entry#entry .cityline { position: absolute; left: clamp(18px, 3.4vw, 52px); right: auto; bottom: 18px !important; height: auto !important; width: auto; max-width: calc(100vw - 200px); z-index: 3; padding: 0;
+  display: flex; align-items: center; gap: 0; background: none; border: 0; border-radius: 0; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
+  font: 400 10.5px var(--rt-serif) !important; letter-spacing: 0.16em !important; text-transform: none !important; color: rgba(241, 232, 212, 0.5); opacity: 0; animation: rise 1.4s 1.6s ease forwards; }
+html body #entry#entry .cityline > span + span::before { content: ''; display: inline-block; width: 3px; height: 3px; border-radius: 50%; margin: 0 12px 2px; background: rgba(241, 232, 212, 0.35); vertical-align: middle; }
+html body #entry#entry .cityline .geo { font: 500 9.5px Inter, var(--ui); letter-spacing: 0.12em; color: rgba(241, 232, 212, 0.45); }
+html body #entry#entry .cityline #entry-time { margin-left: 18px !important; color: var(--gold-hi); font: 400 13px var(--rt-thin, var(--rt-serif)); letter-spacing: 0.1em; }
+html body #entry#entry .cityline #entry-time::before { display: none; }
+html body #entry#entry .cityline #entry-time::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 9px; border-radius: 50%; background: var(--gold) !important; box-shadow: 0 0 8px var(--gold) !important; vertical-align: 2px; animation: breathe 2.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: 0.35; } }
+html body #entry#entry.leaving { opacity: 0; pointer-events: none; transition: opacity 0.9s ease; }
+
+/* small or short windows */
+@media (max-width: 760px) {
+  html body #entry#entry .gauge { display: none; }
+  html body #entry#entry .premise { font-size: 12.5px; line-height: 1.7; }
+  html body #entry#entry .tagline { font-size: 15px; letter-spacing: 0.12em; margin-top: 20px; }
+  html body #entry#entry .chapter::before, html body #entry#entry .chapter::after { width: 18px; }
+}
+@media (max-height: 680px) {
+  html body #entry#entry .premise { display: none; }
+  html body #entry#entry .tagline { margin-top: 16px; }
+  html[lang="zh-CN"] body #entry#entry .hero .logo { font-size: clamp(56px, 13vh, 110px); }
+  html body #entry#entry .chapter { margin-bottom: 10px; }
+}
+@media (max-height: 460px), (max-width: 640px) { html body #entry#entry .cityline { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html body #entry#entry .bd-pan, html body #entry#entry .hero .logo, html body #entry#entry .tideline .flare, html body #entry#entry .actions .mbtn::after { animation: none !important; }
+  html body #entry#entry .hero .logo, html body #entry#entry .bd-img, html body #entry#entry .hero-sub, html body #entry#entry .chapter, html body #entry#entry .cityline, html body #entry#entry.loaded .tagline, html body #entry#entry.loaded .premise { opacity: 1; transform: none; animation: none; }
+  html body #entry#entry .actions .mbtn::after { transform: translateX(-50%); }
+}

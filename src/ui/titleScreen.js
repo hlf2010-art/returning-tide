@@ -1,20 +1,22 @@
 // The title and loading screen: the Bund at blue hour as a painted backdrop (public/title/bund-night.webp),
 // brought to life with a light touch: glints on the Huangpu, the promenade lamps breathing, the Pearl's
-// spheres pulsing, a slow drift of the whole frame. The gold line under the title doubles as the loading
-// bar; once the city is ready it flares and the card rises in. Stops drawing once the game begins.
+// spheres pulsing. Loading is the tide coming in: a gold tide line rises from the foot of the screen to
+// the river's real surface in the painting, a tide gauge on the right reads it off, and once the city is
+// ready the line settles, the gauge switches to a live Wusong reading and the menu lights up on the water.
+// Stops drawing once the game begins.
 import * as THREE from 'three';
 
 const IMG = { src: '/title/bund-night.webp', w: 1672, h: 941 };
 // light sources in the image's own pixels
 const LAMPS = [[588, 566, 46], [493, 651, 26], [426, 687, 18], [361, 478, 14]];
+const WATER = 722;   // the river's far edge, in image pixels
 const NEON = [[1319, 468, 22, '255,80,170'], [1318, 621, 26, '255,90,180'], [1588, 372, 10, '255,235,225']];
 
 export function createTitleScreen() {
   const root = document.getElementById('entry');
   const canvas = document.getElementById('entry-fx');
-  const line = root.querySelector('.swoosh .sw-line');
-  const glow = root.querySelector('.swoosh .sw-glow');
-  const flare = root.querySelector('.swoosh .sw-flare');
+  const scale = root.querySelector('.gauge .scale');
+  const rv = root.querySelector('.gauge .rv'), rk = root.querySelector('.gauge .rk');
   const pctEl = document.getElementById('load-pct');
   const ctx = canvas.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,15 +32,38 @@ export function createTitleScreen() {
     const creep = 0.9 * (1 - Math.exp(-(performance.now() - t0) / 14000));
     return Math.min(0.96, Math.max(creep, assets * 0.92));
   };
-  const lineLen = 1;
+  // the gauge: one metre is PX pixels; the river surface in the painting reads the live tide, the screen's
+  // foot reads low water, and the line's reading in between is what the gauge shows while loading
+  const PX = 60;
+  const zh = () => (document.documentElement.lang || 'zh').startsWith('zh');
+  // a pseudo-real Wusong tide: semidiurnal, 12.42 h period, phase from the wall clock
+  const tide = () => {
+    const h = Date.now() / 3.6e6, ph = 2 * Math.PI * (h - 3.1) / 12.42;
+    return { m: 2.2 + 1.4 * Math.cos(ph), rising: Math.sin(ph) < 0 };
+  };
+  let live = tide();
+  let wl = 0;            // waterline in screen px (top of the river surface)
   const setLine = (p) => {
-    const off = lineLen * (1 - p);
-    line.style.strokeDashoffset = off; glow.style.strokeDashoffset = off;
-    if (line.getTotalLength) {
-      const L = line.getTotalLength(), pt = line.getPointAtLength(L * (ready && p > 0.999 ? 0.56 : p));
-      flare.setAttribute('cx', pt.x); flare.setAttribute('cy', pt.y);
-    }
+    root.style.setProperty('--lv', p.toFixed(4));
     if (pctEl) pctEl.textContent = `${Math.round(p * 100)}%`;
+    if (rv) rv.textContent = (live.m - (H - wl) * (1 - p) / PX).toFixed(2);
+  };
+  const label = () => {
+    if (!rk) return;
+    rk.textContent = done
+      ? (zh() ? `吴淞潮位 · ${live.rising ? '涨' : '落'}` : `Wusong tide · ${live.rising ? 'rising' : 'falling'}`)
+      : (zh() ? '潮水上涨中' : 'Tide coming in');
+  };
+  const buildScale = () => {
+    if (!scale) return;
+    // ticks every half metre, from 2.5 m above the surface down to the foot of the screen
+    const top = Math.ceil((live.m + 1.5) * 2) / 2, low = live.m - (H - wl) / PX;
+    let html = '';
+    for (let v = top; v > low; v -= 0.5) {
+      const y = wl - (v - live.m) * PX, whole = Math.abs(v - Math.round(v)) < 1e-6;
+      html += `<i class="${whole ? 'm' : ''}" style="top:${y.toFixed(1)}px">${whole ? `<span>${v.toFixed(0)}</span>` : ''}</i>`;
+    }
+    scale.innerHTML = html;
   };
 
   // ---- glints on the river, seeded from where the image's reflections actually are ----
@@ -71,10 +96,15 @@ export function createTitleScreen() {
   };
 
   let W = 0, H = 0, dpr = 1, sc = 1, ox = 0, oy = 0;
+  label();
   const resize = () => {
     W = canvas.clientWidth; H = canvas.clientHeight; dpr = Math.min(1.5, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     sc = Math.max(W / IMG.w, H / IMG.h); ox = (W - IMG.w * sc) / 2; oy = (H - IMG.h * sc) / 2;
+    // the river's far edge in the painting, kept on screen and clear of the title on very tall windows
+    wl = Math.round(Math.min(H * 0.86, Math.max(H * 0.52, oy + WATER * sc)));
+    root.style.setProperty('--wl', wl + 'px');
+    buildScale(); setLine(shown);
   };
   addEventListener('resize', resize); resize();
 
@@ -85,7 +115,9 @@ export function createTitleScreen() {
     ctx.fillStyle = gr; ctx.fillRect(X - R, Y - R, 2 * R, 2 * R);
   };
 
-  let last = performance.now(), raf = 0;
+  let last = performance.now(), raf = 0, lastTide = 0;
+  function finish() { shown = 1; done = true; lastTide = performance.now(); setLine(1); label(); root.classList.add('loaded'); }
+  new MutationObserver(label).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   const frame = (now) => {
     raf = requestAnimationFrame(frame);
     if (root.classList.contains('hidden')) { stop(); return; }
@@ -93,9 +125,9 @@ export function createTitleScreen() {
     // the loading line eases towards where loading is
     if (!done) {
       const tg = target(); shown += (tg - shown) * Math.min(1, dt * (ready ? 5 : 2.5));
-      if (ready && shown > 0.995) { shown = 1; done = true; root.classList.add('loaded'); }
+      if (ready && shown > 0.995) finish();
       setLine(shown);
-    }
+    } else if (now - lastTide > 30000) { lastTide = now; live = tide(); buildScale(); setLine(1); label(); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'lighter';
     for (const [x, y, r] of LAMPS) radial(x, y, r * (1 + 0.06 * Math.sin(t * 1.3 + x)), '255,214,150', 0.22 + 0.06 * Math.sin(t * 0.9 + y));
@@ -118,7 +150,7 @@ export function createTitleScreen() {
 
   return {
     // the city has loaded: fill the line, flare, bring the card in
-    ready() { ready = true; root.classList.remove('loading'); if (still) { shown = 1; done = true; setLine(1); root.classList.add('loaded'); } },
+    ready() { ready = true; root.classList.remove('loading'); if (still) finish(); },
     fail() { ready = true; root.classList.remove('loading'); root.classList.add('failed'); },
   };
 }
