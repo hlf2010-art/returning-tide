@@ -159,7 +159,7 @@ import { TIME_RATE } from './engine/life.js';
 import { createLife, advance as lifeAdvance, lapse as lifeLapse, drain as lifeDrain, save as lifeSave, clockText as lifeClock, load as lifeLoad, post as lifePost, stamp as lifeStamp, thread as lifeThread, nudge as lifeNudge, skipTo as lifeSkipTo } from './engine/life.js';
 import { setupThreads, addVoicemail, runAgenda, deliverFollowUps, react as lifeReact, CALLS } from './world/agenda.js';
 import { createPhone } from './ui/phone/phone.js';
-import { t as tx, tr, getLang, setLang, onLang } from './ui/i18n.js';
+import { t as tx, tr, getLang, setLang, onLang, S as STR } from './ui/i18n.js';
 import { createMinimapState, updateMinimap, zoneAt } from './engine/minimapLogic.js';
 import { createWind, WIND_LEVELS } from './world/wind.js';
 import { planterIslands, streetTrees, bundTrees } from './world/layout.js';
@@ -168,6 +168,7 @@ import './ui/fonts.js';                                     // the display type 
 import './ui/deco.css';                                     // Bund Deco: loaded last, restyles the UI in the title screen's manner (ui/deco.css)
 import './ui/title.css';                                    // the title screen, 潮线 (after deco.css, which it overrides on #entry)
 import './ui/dialogue.css';                                 // the spoken word in the same tide-line language (ui/dialogue.js moves it)
+import './ui/map.css';                                      // the map (M) in the same language
 import { initDialogue } from './ui/dialogue.js';
 import { setSpringViewer } from './world/springs.js';
 import { createAmbience } from './engine/ambience.js';
@@ -1312,7 +1313,12 @@ const pad = createGamepad({ player, getMode: () => mode, hud, t: tx,
   onPause: () => { if (mode === 'pause') play(); else if (['play', 'ride', 'seat', 'drive'].includes(mode)) pause(); } });
 // the map (M): the mouse is yours while it's open
 const worldMap = createWorldMap({
-  getState: () => ({ x: player.body.x, z: player.body.z, yaw: player.yaw, blips: world ? mapBlips() : [], objective: world ? storyTarget() : null, waypoint, clock: `${yearDate(life, getLang())} · ${lifeClock(life.clock.minute)}` }),
+  getState: () => {
+    const plans = mapPlans(), blips = world ? mapBlips().map((b) => mapKind(b, plans)) : [];
+    const zone = world ? (world.metro && world.metro.areaKey) || zoneAt(player.body.x, player.body.z, L) : '';
+    return { x: player.body.x, z: player.body.z, yaw: player.yaw, blips, objective: world ? storyTarget() : null, waypoint, clock: `${yearDate(life, getLang())} · ${lifeClock(life.clock.minute)}`,
+      minute: life.clock.minute, stamp: lifeStamp(life), trail: mapTrail, plans, where: STR.areas[zone] ? tr(STR.areas[zone]) : '' };
+  },
   onClose: () => { if (mode === 'map') { mode = 'play'; player.enabled = true; player.clearInput(); lock(); } },
   onWaypoint: (w) => { waypoint = w; },
 });
@@ -1449,6 +1455,30 @@ function storyTarget() {
 }
 // the places that matter, on the map: coffee, your hotel, the Jazz Bar when it's open, DiDi, your car,
 // and (with the gimbal) the photo subjects you haven't got yet
+// the map's memory of today: where you walked (a point every few metres), forgotten at the turn of the day
+const mapTrail = []; let mapTrailDay = -1, mapTrailT = 0;
+function recordTrail() {
+  const tNow = performance.now(); if (tNow - mapTrailT < 1000) return; mapTrailT = tNow;
+  const b = player.body, d = life.clock.day;
+  if (d !== mapTrailDay) { mapTrail.length = 0; mapTrailDay = d; }
+  const last = mapTrail[mapTrail.length - 1];
+  if (!last || Math.hypot(b.x - last.x, b.z - last.z) > 4) { mapTrail.push({ x: b.x, z: b.z, m: life.clock.minute }); if (mapTrail.length > 2000) mapTrail.splice(0, mapTrail.length - 2000); }
+}
+// what's still ahead today, for the map's column: plans you said yes to and invitations not yet answered
+function mapPlans() {
+  const now = lifeStamp(life), day = life.clock.day, kept = new Set(life.invites.filter((i) => i.kept).map((i) => i.id));
+  return [...life.calendar.filter((c) => c.status === 'planned' && !kept.has(c.id)), ...life.invites.filter((i) => i.status === 'pending').map((i) => ({ ...i, pending: true }))]
+    .filter((c) => c.at >= now - 30 && Math.floor(c.at / 1440) === day).sort((a, b) => a.at - b.at)
+    .map((c) => ({ at: c.at, time: lifeClock(c.at % 1440), title: c.title, place: c.place, pending: !!c.pending }));
+}
+// what kind of place a blip is (the map colours metro exits and your hotel), and whether today's plan is there
+function mapKind(b, plans) {
+  const out = { ...b, kind: b.bg === '#c8161e' ? 'metro' : b.glyph === '和' ? 'home' : '' };
+  const nm = b.name ? b.name.zh.replace(/（.*?）/g, '') : '';
+  const p = nm && plans.find((q) => { const pl = q.place && (typeof q.place === 'object' ? q.place.zh : q.place); return pl && (pl.includes(nm) || nm.includes(pl)); });
+  if (p) out.plan = `${p.time} · ${typeof p.title === 'object' ? tr(p.title) : p.title}`;
+  return out;
+}
 function mapBlips() {
   const tod = life.clock.minute, out = [
     { x: mannerSpec.queue[0].x, z: mannerSpec.zWall, glyph: 'M', bg: '#111', fg: '#fff', name: { zh: 'Linger 咖啡', en: 'Linger Coffee' } },
@@ -1470,6 +1500,7 @@ function mapBlips() {
 }
 function updateMap(dt) {
   const b = player.body;
+  if (mode === 'play' || mode === 'drive') recordTrail();
   if (waypoint && Math.hypot(waypoint.x - b.x, waypoint.z - b.z) < 6) { waypoint = null; hud.toast(tx('waypointHere'), 2.4); }
   const obj = mapTarget(), zone = (world.metro && world.metro.areaKey) || zoneAt(b.x, b.z, L);
   updateMinimap(mapState, dt, { mode, moving: player.speed > 0.6, objective: !!obj, zone, held: mapHeld });
@@ -1942,7 +1973,7 @@ R.renderer.setAnimationLoop(frame);
 
 // Small handle for automated checks and console poking; not used by the game itself.
 debug.workbook = workbook; debug.openWork = (w, t) => openWork(w, t); debug.goesLeft = () => goesLeft(life);
-debug.setLang = setLang; debug.getLang = getLang; debug.voice = voice; debug.llm = llm; debug.talk = talk; debug.journal = journal; debug.profile = profilePage; debug.season = season; debug.openSeason = openSeason; debug.seasonState = () => ({ pending: pendingSeason, mode, inCall: phone.inCall }); debug.QUESTS = QUESTS; debug.updateStory = () => updateStory();
+debug.mapTrail = mapTrail; debug.setLang = setLang; debug.getLang = getLang; debug.voice = voice; debug.llm = llm; debug.talk = talk; debug.journal = journal; debug.profile = profilePage; debug.season = season; debug.openSeason = openSeason; debug.seasonState = () => ({ pending: pendingSeason, mode, inCall: phone.inCall }); debug.QUESTS = QUESTS; debug.updateStory = () => updateStory();
 window.__bund = debug;
 Object.defineProperties(debug, Object.getOwnPropertyDescriptors({
   player, camera, scene, R, audio, wind,
