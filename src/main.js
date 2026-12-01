@@ -167,6 +167,8 @@ import { icon } from './ui/icons.js';
 import './ui/fonts.js';                                     // the display type and colour tokens the theme uses (also loaded by profile.js / season.js)
 import './ui/deco.css';                                     // Bund Deco: loaded last, restyles the UI in the title screen's manner (ui/deco.css)
 import './ui/title.css';                                    // the title screen, 潮线 (after deco.css, which it overrides on #entry)
+import './ui/dialogue.css';                                 // the spoken word in the same tide-line language (ui/dialogue.js moves it)
+import { initDialogue } from './ui/dialogue.js';
 import { setSpringViewer } from './world/springs.js';
 import { createAmbience } from './engine/ambience.js';
 import { peopleNear } from './engine/soundscape.js';
@@ -208,6 +210,7 @@ const player = createPlayer(camera, canvas);
 const audio = createAudio();
 const worldMusic = createWorldMusic(audio);   // music in the world: Manner's playlist, Nanjing Road's shop doors, a DiDi's radio (world/music.js)
 const hud = createHud();
+initDialogue();
 const titleScreen = createTitleScreen();   // the painted Bund behind the title; its gold line is the loading bar
 // people's voices: recorded clips per character (engine/voice.js); barks speak through the HUD
 const voice = createVoice({ audio, getLang, camera });

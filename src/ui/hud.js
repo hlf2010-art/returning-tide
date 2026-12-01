@@ -125,10 +125,15 @@ export function createHud() {
       const opts = $('sub-options'), choosing = !!(interacting && choices);
       $('sub-exit').classList.toggle('hidden', !interacting || choosing);
       opts.classList.toggle('hidden', !choosing);
+      if (!choosing) delete opts.dataset.sig;
       if (choosing) {
+        // moving between answers only moves the light: the rows stay (their entrance doesn't replay)
+        const sig = choices.options.map((o) => tr(o)).join('\u0001');
+        if (opts.dataset.sig === sig) { [...opts.querySelectorAll('.opt')].forEach((r, i) => r.classList.toggle('sel', i === choices.index)); return; }
+        opts.dataset.sig = sig;
         opts.replaceChildren(...choices.options.map((o, i) => {
           const row = document.createElement('div'); row.className = `opt${i === choices.index ? ' sel' : ''}`;
-          row.innerHTML = `<span class="mk">›</span> ${tr(o)}`; return row;
+          row.innerHTML = `<span class="mk">${i + 1}</span> ${tr(o)}`; return row;
         }));
         const hint = document.createElement('div'); hint.className = 'opt-hint';
         hint.innerHTML = `<kbd>W</kbd>/<kbd>S</kbd> ${t('choose')} &nbsp; <kbd>E</kbd> ${t('confirm')}`;
