@@ -128,14 +128,35 @@ The simulated crowd (`engine/crowd.js`) is a few thousand people for the whole m
 - Draw calls and triangles are in line with *Today*: the same number of full people is drawn, now mostly in view.
 - Before master's other work was merged in (no throng, no middle tier), the same change took the four shots from 2 / 15 / 7 / 8 full people in view to 7.4 / 20 / 11.6 / 13.
 
-**Turning round at the Nanjing Road spot** (play mode, two runs, measured before the merge):
+**Turning round at the Nanjing Road spot** (re-measured 1 December 2026 on master with the background crowd and the middle tier, camera held at the hero spot and turned, two runs of five samples):
 
-| | Full people in view | People in view within 44 m | Cards in view within 20 m | Cards in view within 10 m |
-|---|---|---|---|---|
-| Facing east (down the street) | 9–11 | 12–18 | 0 | 0 |
-| Facing west (Henan Road and the exits) | 4–9 | 20–31 | 3–7 | 0 |
+| | Full people in view | Middle tier in view | People in view within 44 m | Cards in view within 20 m | Cards in view within 10 m |
+|---|---|---|---|---|---|
+| Facing east (down the street) | 3–8 | 33–36 | 43–51 | 0 | 0 |
+| Facing west (Henan Road and the exits) | 4–8 | 34–40 | 60–67 | 0–3 | 0–3 |
 
-Facing west, more people are in view than there are full-people slots. People behind you within about 5 m still outrank people in view beyond about 15 m: that is the 3× weighting (`NEAR_RANK.behind`), and it can be raised. The swap from card to full person on turning has not been looked at on a real screen.
+- Facing west there are still more people in view than full-people slots; nearly all the rest are now the middle tier, not cards.
+- Most of the twelve full people at this spot are within 2–7 m and often just outside the picture: anyone within 3 m stays full, and people pass close to the camera here. That is the 3× weighting (`NEAR_RANK.behind`) and the 3 m rule, and either can be changed.
+- The few cards within 10 m facing west were people the middle tier had no room for that moment.
+- Full people in view at the held Nanjing Road shot swing a lot from run to run: three runs on master gave 7.4, 3.2 and 5.2; three with the change below gave 2.8, 3.2 and 4.2. The ranking is the same code in both; who happens to pass within a few metres decides it.
+
+## Changing tier without a pop (1 December 2026)
+
+**What the swap looked like.** Captured frame by frame (a fixed 1/30 s step per frame in software rendering) at the Nanjing Road shot while the camera turned 70°:
+
+- **Full person → middle tier: a visible pop.** When someone left the full people, their full body vanished at once and their flat card was drawn in its place, with the middle tier only starting to dissolve in over it. For about a third of a second a full 3-D person became a flat card with a screen-door pattern, then a 3-D person again.
+- **Middle tier → full person: no pop.** Same avatar, same stride (the walk is set to the middle tier's phase), same heading, same clothes; only the detail sharpens.
+- **Card → full person** could happen in one frame when the person was ranked near but had not been in the middle tier (beyond 30 m, or behind you before you turned).
+
+**The change** (`src/world/crowdView.js`):
+
+- A full person who stops being one hands over to the middle tier whole: fully faded in, at the full person's own heading and walk phase. If the middle tier doesn't want them either, it dissolves out from there into the card.
+- Someone ranked near who is in view (inside the ranking cone), at least 4 m away and still a card first dissolves in through the middle tier, then becomes the full person. Closer than 4 m, out of view, or with no room in the middle tier, they swap at once as before.
+- The card now dissolves out with the screen-door pattern the other way round from the middle tier's (`iFade` on the card), so each pixel is either the card or the person, never both and never neither.
+- No new draw calls, no new shader programs beyond the card's own. Draw calls at the four shots on 1 December: Nanjing Road 1,311–1,365 before and 1,311–1,318 after; Customs House 1,015 against 1,032, Hankou Road 1,014 against 1,023, the Bund at 8 am 1,000 against 958 (21 people in the middle tier that run against 9: the crowd differs run to run).
+- Before/after frames: `screenshots/crowd-swap-2026-12-01/` in the project files.
+
+**Not verified:** the dissolve has been judged frame by frame in software rendering at 1280×720, not watched at full speed on the Mac. At 60 fps it lasts about 21 frames.
 
 ## First baseline (24 November 2026)
 
