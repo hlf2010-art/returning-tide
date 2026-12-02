@@ -1,0 +1,205 @@
+/* The spoken word, 潮线 (the tide line): the language of the phone and the title (ui/phone/tide.js, ui/title.css).
+   No boxes. A gold line lies across the lower screen: what is being said floats on it and lights up as it's
+   spoken; what you could answer lies under it like reflections, the one you're on lit; what was just said
+   sinks below and dims (ui/dialogue.js moves it). Paper-white is theirs, jade is yours. A passing remark is a
+   point of light and a few words. Loaded after deco.css; the doubled ids outrank its !important panels. */
+
+html body {
+  --dl-w: min(760px, 86vw);
+  --dl-ink: #fbf4e6; --dl-dim: rgba(251, 244, 230, 0.3);
+  --dl-gold: #ecd49a; --dl-gold-lo: rgba(236, 212, 154, 0.55);
+  --dl-jade: #a9dcc8; --dl-jade-dim: rgba(169, 220, 200, 0.3);
+  --dl-shade: drop-shadow(0 1px 10px rgba(3, 6, 10, 0.85)) drop-shadow(0 0 2px rgba(3, 6, 10, 0.7));
+}
+
+/* ---------- the two dialogue boxes: hud.subtitle (#subtitle) and sat-down talk (#ride-sub) ---------- */
+html body #subtitle#subtitle, html body #ride-sub#ride-sub {
+  left: 50%; right: auto; bottom: clamp(56px, 13vh, 132px); top: auto; width: var(--dl-w); max-width: none; padding: 0 !important; margin: 0;
+  background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: 0 !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; text-shadow: none !important; text-align: left;
+  transform: translate(-50%, 10px); opacity: 0; transition: opacity 0.5s var(--ease, ease), transform 0.6s var(--ease, ease); pointer-events: none;
+}
+html body #subtitle#subtitle.on, html body #ride-sub#ride-sub.on { opacity: 1; transform: translate(-50%, 0); }
+/* the dusk under it, so the words read over any street; no edge anywhere */
+html body #subtitle#subtitle::after, html body #ride-sub#ride-sub::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none; left: 50%; width: 100vw; margin-left: -50vw; top: -120px; height: 100vh;
+  background: linear-gradient(180deg, rgba(4, 8, 13, 0) 0, rgba(4, 8, 13, 0.5) 120px, rgba(4, 8, 13, 0.78) 300px);
+}
+
+/* who, and where */
+html body #subtitle#subtitle #sub-meta { display: flex; justify-content: flex-start; align-items: baseline; gap: 16px; margin: 0 0 8px; }
+html body #subtitle#subtitle #sub-speaker, html body #ride-sub#ride-sub .sp {
+  display: inline-block; background: none !important; border: 0 !important; border-radius: 0 !important; padding: 0 !important; margin: 0 0 8px;
+  font: 600 13px var(--rt-serif) !important; letter-spacing: 0.4em !important; text-transform: none !important; color: var(--dl-gold) !important; filter: var(--dl-shade);
+}
+html body #subtitle#subtitle #sub-speaker { margin: 0; }
+html body #subtitle#subtitle #sub-speaker:empty { display: none; }
+html body #subtitle#subtitle #sub-source { font: 400 11px var(--rt-serif) !important; letter-spacing: 0.2em; color: rgba(241, 232, 212, 0.5) !important; filter: var(--dl-shade); }
+html body #ride-sub#ride-sub.me .sp, html body #subtitle#subtitle.me #sub-speaker { color: var(--dl-jade) !important; }
+
+/* the line itself: floats on the tide line, lit as it's said */
+html body #subtitle#subtitle #sub-text, html body #ride-sub#ride-sub .tx {
+  position: relative; margin: 0; padding: 0 0 18px; font: 500 clamp(18px, 1.7vw, 24px)/1.6 var(--rt-serif) !important; color: var(--dl-ink) !important;
+  text-shadow: none !important; filter: var(--dl-shade); text-wrap: pretty;
+}
+html body #subtitle#subtitle #sub-text .w, html body #ride-sub#ride-sub .tx .w {
+  color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(90deg, var(--dl-ink) 0 50%, var(--dl-dim) 50% 100%); background-size: 200% 100%; background-position: 100% 0;
+  animation: dl-say var(--say, 2s) linear forwards;
+}
+html body #ride-sub#ride-sub.me .tx .w, html body #subtitle#subtitle.me #sub-text .w { background-image: linear-gradient(90deg, var(--dl-jade) 0 50%, var(--dl-jade-dim) 50% 100%); }
+@keyframes dl-say { to { background-position: 0 0; } }
+/* the tide line, the full width of the screen, under the words */
+html body #subtitle#subtitle #sub-text::after, html body #ride-sub#ride-sub .tx::after {
+  content: ''; position: absolute; bottom: 0; left: 50%; width: 100vw; margin-left: -50vw; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent 2%, rgba(236, 212, 154, 0.28) 16%, rgba(255, 240, 210, 0.85) calc(50% - var(--dl-w) / 2 + 40px), rgba(236, 212, 154, 0.3) 72%, transparent 96%);
+  box-shadow: 0 0 10px rgba(236, 200, 130, 0.4);
+}
+/* the point of now, where the line meets the words */
+html body #subtitle#subtitle #sub-text::before, html body #ride-sub#ride-sub .tx::before {
+  content: ''; position: absolute; left: -26px; bottom: -4px; width: 9px; height: 9px; border-radius: 50%; background: #fff4de;
+  box-shadow: 0 0 14px 4px rgba(255, 214, 140, 0.65); animation: dl-breathe 2.6s ease-in-out infinite;
+}
+html body #ride-sub#ride-sub.me .tx::before, html body #subtitle#subtitle.me #sub-text::before { background: #e6fff5; box-shadow: 0 0 14px 4px rgba(140, 230, 196, 0.55); }
+@keyframes dl-breathe { 50% { opacity: 0.55; transform: scale(0.8); } }
+html body #subtitle#subtitle #sub-text.hidden { display: none; }
+
+/* ---------- the answers: under the line, like lights on the water ---------- */
+html body #subtitle#subtitle #sub-choices { display: block; margin: 0; }
+html body #subtitle#subtitle #sub-options, html body #ride-sub#ride-sub .ch {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 14px 0 0; padding: 0; font-size: inherit; letter-spacing: 0;
+}
+html body #subtitle#subtitle #sub-options.hidden, html body #ride-sub#ride-sub .ch.hidden { display: none; }
+html body #subtitle#subtitle .opt, html body #ride-sub#ride-sub .ch span {
+  position: relative; display: block; padding: 2px 0 4px 34px !important; margin: 0; background: none !important; border: 0 !important; border-radius: 0 !important;
+  box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; text-shadow: none !important; filter: var(--dl-shade);
+  font: 400 clamp(15px, 1.25vw, 17px)/1.45 var(--rt-serif) !important; letter-spacing: 0.04em; color: rgba(241, 232, 212, 0.6) !important;
+  opacity: 0; animation: dl-opt 0.7s var(--ease, ease) forwards;
+}
+html body #subtitle#subtitle .opt:nth-child(2), html body #ride-sub#ride-sub .ch span:nth-child(2) { animation-delay: 0.08s; }
+html body #subtitle#subtitle .opt:nth-child(3), html body #ride-sub#ride-sub .ch span:nth-child(3) { animation-delay: 0.16s; }
+html body #subtitle#subtitle .opt:nth-child(4), html body #ride-sub#ride-sub .ch span:nth-child(4) { animation-delay: 0.24s; }
+html body #subtitle#subtitle .opt:nth-child(5) { animation-delay: 0.32s; }
+@keyframes dl-opt { from { opacity: 0; transform: translateY(-6px); filter: blur(3px); } to { opacity: 1; transform: none; } }
+/* the numeral */
+html body #subtitle#subtitle .opt .mk, html body #ride-sub#ride-sub .ch kbd {
+  visibility: visible !important; position: absolute; left: 0; top: 4px; min-width: 0; height: auto; padding: 0 !important; margin: 0 !important;
+  background: none !important; border: 0 !important; box-shadow: none !important; border-radius: 0 !important;
+  font: 400 15px/1 var(--rt-thin, var(--rt-serif)) !important; color: var(--dl-gold-lo) !important;
+}
+/* the one you're on (W/S): lit, with a thread of light from the line and its reflection trembling under it */
+html body #subtitle#subtitle .opt.sel { color: #fff4de !important; }
+html body #subtitle#subtitle .opt.sel .mk { color: var(--dl-gold) !important; }
+html body #subtitle#subtitle .opt.sel::before {
+  content: ''; position: absolute; left: -22px; top: -14px; width: 1px; height: 28px; background: linear-gradient(#fff4de, transparent);
+}
+html body #subtitle#subtitle .opt.sel::after {
+  content: ''; position: absolute; left: 34px; right: -8px; bottom: -3px; height: 9px; pointer-events: none;
+  background: repeating-linear-gradient(180deg, rgba(255, 226, 170, 0.5) 0 1px, transparent 1px 3px);
+  -webkit-mask: linear-gradient(180deg, #000, transparent); mask: linear-gradient(180deg, #000, transparent); animation: dl-shimmer 2.2s ease-in-out infinite alternate;
+}
+@keyframes dl-shimmer { to { transform: scaleX(0.92) skewX(-4deg); opacity: 0.6; } }
+html body #subtitle#subtitle .opt small { opacity: 0.6; font-size: 0.82em; }
+/* the keys, quietly, at the right of the answers */
+html body #subtitle#subtitle .opt-hint {
+  position: absolute; right: 0; top: auto; margin: 0; padding: 0; font: 400 11px var(--rt-serif); letter-spacing: 0.2em; color: rgba(241, 232, 212, 0.42); filter: var(--dl-shade);
+}
+html body #subtitle#subtitle #sub-options { position: relative; }
+html body #subtitle#subtitle .opt-hint { top: 4px; }
+html body #subtitle#subtitle .opt-hint kbd, html body #subtitle#subtitle #sub-exit kbd {
+  background: none !important; border: 1px solid rgba(236, 212, 154, 0.35) !important; box-shadow: none !important; color: var(--dl-gold) !important;
+  font: 500 10px Inter, var(--ui) !important; border-radius: 3px !important; padding: 1px 4px !important; min-width: 0; height: auto;
+}
+html body #subtitle#subtitle #sub-exit { margin: 12px 0 0; font: 400 12px var(--rt-serif); letter-spacing: 0.18em; color: rgba(241, 232, 212, 0.55); filter: var(--dl-shade); }
+html body #subtitle#subtitle #sub-exit.hidden { display: none; }
+
+/* ---------- what was just said, sinking ---------- */
+html body .tide-sunk { margin: 12px 0 0; pointer-events: none; }
+html body #subtitle#subtitle:has(#sub-options:not(.hidden)) .tide-sunk, html body #ride-sub#ride-sub:has(.ch:not(.hidden)) .tide-sunk { margin-top: 18px; }
+html body .tide-sunk .sunk {
+  font: 400 13.5px/1.55 var(--rt-serif); color: rgba(241, 232, 212, calc(0.42 - var(--age, 0) * 0.18)); filter: blur(calc(0.3px + var(--age, 0) * 0.5px));
+  margin: 0 0 4px; padding-left: 34px; position: relative; max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  animation: dl-sink 1.4s var(--ease, ease) both;
+  -webkit-mask: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0.4)); mask: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0.4));
+}
+html body .tide-sunk .sunk.me { color: rgba(169, 220, 200, calc(0.45 - var(--age, 0) * 0.18)); }
+html body .tide-sunk .sunk b { position: absolute; left: 0; top: 2px; font: 600 10px var(--rt-serif); letter-spacing: 0.2em; opacity: 0.8; }
+@keyframes dl-sink { from { transform: translateY(-34px); opacity: 0; filter: blur(0); } 40% { opacity: 1; } }
+
+/* ---------- a passing remark: a point of light and a few words ---------- */
+html body #bark#bark {
+  left: 50%; bottom: calc(clamp(56px, 13vh, 132px) + 150px); max-width: min(30rem, 80vw); padding: 0 0 0 18px !important; text-align: left;
+  background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: 0 !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; text-shadow: none !important; filter: var(--dl-shade);
+  transform: translate(-50%, 6px); transition: opacity 0.45s ease, transform 0.6s var(--ease, ease);
+}
+html body #bark#bark.on { transform: translate(-50%, 0); }
+html body #bark#bark::before { content: ''; position: absolute; left: 0; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--dl-gold); box-shadow: 0 0 9px var(--dl-gold); }
+html body #bark#bark::after { content: ''; position: absolute; left: 3px; top: 14px; bottom: 2px; width: 1px; background: linear-gradient(rgba(236, 212, 154, 0.7), transparent); }
+html body #bark#bark #bark-who { display: block; margin: 0 0 3px; font: 500 10.5px var(--rt-serif) !important; letter-spacing: 0.35em !important; color: var(--dl-gold) !important; }
+html body #bark#bark #bark-text { display: block; font: 500 18px/1.5 var(--rt-serif) !important; color: var(--dl-ink) !important; }
+html body #bark#bark #bark-gloss { display: block; margin-top: 2px; font: 400 12px var(--rt-serif) !important; color: rgba(241, 232, 212, 0.55) !important; }
+html body #bark#bark #bark-gloss:empty { display: none; }
+
+/* ---------- talking in your own words (#talk): their latest at the surface, yours under the line, the rest sinking ---------- */
+html body #talk#talk {
+  left: 50%; bottom: clamp(40px, 9vh, 100px); width: var(--dl-w); padding: 0 !important; display: grid; grid-template-columns: 1fr; text-align: left;
+  background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: 0 !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; text-shadow: none !important; color: var(--dl-ink);
+  transition: opacity 0.5s var(--ease, ease), transform 0.6s var(--ease, ease);
+}
+html body #talk#talk::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none; left: 50%; width: 100vw; margin-left: -50vw; top: -140px; height: 100vh;
+  background: linear-gradient(180deg, rgba(4, 8, 13, 0) 0, rgba(4, 8, 13, 0.55) 140px, rgba(4, 8, 13, 0.8) 320px);
+}
+html body #talk#talk .who { order: 0; margin: 0 0 8px; font: 600 13px var(--rt-serif) !important; letter-spacing: 0.4em !important; text-transform: none; color: var(--dl-gold); filter: var(--dl-shade); }
+html body #talk#talk .log { display: contents; }
+html body #talk#talk .l { order: 4; font: 400 13.5px/1.55 var(--rt-serif) !important; color: rgba(241, 232, 212, 0.4); margin: 0 0 3px; padding-left: 34px; position: relative; filter: blur(0.3px) var(--dl-shade); }
+html body #talk#talk .l b { position: absolute; left: 0; top: 2px; margin: 0; font: 600 10px var(--rt-serif) !important; letter-spacing: 0.2em; color: inherit !important; opacity: 0.8; }
+html body #talk#talk .l.me { color: rgba(169, 220, 200, 0.42); }
+html body #talk#talk .l span { color: inherit !important; }
+html body #talk#talk .l:nth-last-child(2) { order: 4; } html body #talk#talk .l:nth-last-child(3) { order: 5; opacity: 0.7; } html body #talk#talk .l:nth-last-child(4) { order: 6; opacity: 0.45; }
+html body #talk#talk .l:nth-last-child(n+5) { display: none; }
+/* the newest line: at the surface, large, the tide line under it */
+html body #talk#talk .l:last-child { order: 1; position: relative; padding: 0 0 18px; margin: 0; font: 500 clamp(18px, 1.7vw, 24px)/1.6 var(--rt-serif) !important; color: var(--dl-ink); filter: var(--dl-shade); animation: dl-surface 0.7s var(--ease, ease) both; }
+html body #talk#talk .l.me:last-child { color: var(--dl-jade); }
+html body #talk#talk .l:last-child b { display: none; }
+html body #talk#talk .l:last-child::after {
+  content: ''; position: absolute; bottom: 0; left: 50%; width: 100vw; margin-left: -50vw; height: 1px;
+  background: linear-gradient(90deg, transparent 2%, rgba(236, 212, 154, 0.28) 16%, rgba(255, 240, 210, 0.85) calc(50% - var(--dl-w) / 2 + 40px), rgba(236, 212, 154, 0.3) 72%, transparent 96%); box-shadow: 0 0 10px rgba(236, 200, 130, 0.4);
+}
+html body #talk#talk .l:last-child::before { content: ''; position: absolute; left: -26px; bottom: -4px; width: 9px; height: 9px; border-radius: 50%; background: #fff4de; box-shadow: 0 0 14px 4px rgba(255, 214, 140, 0.65); animation: dl-breathe 2.6s ease-in-out infinite; }
+html body #talk#talk .l.me:last-child::before { background: #e6fff5; box-shadow: 0 0 14px 4px rgba(140, 230, 196, 0.55); }
+@keyframes dl-surface { from { opacity: 0; transform: translateY(10px); } }
+html body #talk#talk.busy .log .them:last-child span::after { content: ' ·'; color: var(--dl-gold); animation: dl-breathe 1s infinite; }
+/* where you write: just under the line, in your own jade */
+html body #talk#talk .row { order: 2; display: flex; align-items: center; gap: 14px; margin: 12px 0 14px; padding-left: 34px; position: relative; }
+html body #talk#talk input {
+  flex: 1; min-width: 0; padding: 4px 0 !important; background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: 0;
+  font: 500 17px var(--rt-serif) !important; color: var(--dl-jade) !important; caret-color: var(--dl-jade);
+  border-bottom: 1px solid rgba(169, 220, 200, 0.18) !important;
+}
+html body #talk#talk input:focus { border-bottom-color: rgba(169, 220, 200, 0.5) !important; }
+html body #talk#talk input::placeholder { color: rgba(169, 220, 200, 0.35); }
+html body #talk#talk button {
+  padding: 2px 4px !important; background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; cursor: pointer;
+  font: 400 13px var(--rt-serif) !important; letter-spacing: 0.1em; color: rgba(236, 212, 154, 0.7) !important; filter: var(--dl-shade);
+}
+html body #talk#talk button:hover { color: var(--dl-gold) !important; }
+html body #talk#talk .mic { position: absolute; left: 0; width: 22px; text-align: center; font-size: 14px !important; }
+html body #talk#talk.listening .mic { color: #ff9b8c !important; background: none !important; animation: dl-breathe 1s infinite; }
+html body #talk#talk .hint { order: 9; margin: 6px 0 0; padding-left: 34px; font: 400 11px var(--rt-serif); letter-spacing: 0.12em; color: rgba(241, 232, 212, 0.4); filter: var(--dl-shade); }
+
+/* your thoughts are yours: jade */
+html body #thought#thought .zh { color: var(--dl-jade); }
+
+@media (max-width: 640px) {
+  html body { --dl-w: calc(100vw - 64px); }
+  html body #subtitle#subtitle .opt-hint { position: static; margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body #subtitle#subtitle #sub-text .w, html body #ride-sub#ride-sub .tx .w { animation: none; background-position: 0 0; }
+  html body .tide-sunk .sunk, html body #subtitle#subtitle .opt, html body #ride-sub#ride-sub .ch span, html body #talk#talk .l:last-child { animation: none; opacity: 1; }
+  html body #subtitle#subtitle #sub-text::before, html body #ride-sub#ride-sub .tx::before, html body #talk#talk .l:last-child::before, html body #subtitle#subtitle .opt.sel::after { animation: none; }
+}
+html body #hud.sub-on #thought { bottom: calc(clamp(56px, 13vh, 132px) + 230px); }

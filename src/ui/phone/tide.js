@@ -78,3 +78,9 @@ export function tideChart(ledger, { w = 270, h = 64, n = 18 } = {}) {
   }).join('');
   return `<svg class="tidechart" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><line x1="0" x2="${w}" y1="${h / 2}" y2="${h / 2}" class="mid"/>${bars}</svg>`;
 }
+
+// a pseudo-real Wusong tide reading: semidiurnal (12.42 h), metres. hours: any running clock in hours
+export function wusong(hours) {
+  const ph = 2 * Math.PI * (hours - 3.1) / 12.42;
+  return { m: 2.2 + 1.4 * Math.cos(ph), rising: Math.sin(ph) < 0 };
+}

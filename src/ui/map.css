@@ -1,0 +1,59 @@
+/* The map (ui/worldMap.js), 潮线: the canvas carries the river at this hour, the walking rings and today's thread;
+   around it, the time in thin numerals at the top left and the column of what's still ahead at the right.
+   No panels: text on the dark, a hairline of gold where the column begins. Doubled ids outrank deco.css. */
+html body #worldmap#worldmap { background: #070b0f; color: #f1e8d4; }
+html body #worldmap#worldmap canvas { animation: wm-in 0.6s ease both; }
+@keyframes wm-in { from { opacity: 0; } }
+
+html body #worldmap#worldmap .wm-head { left: clamp(24px, 3.4vw, 52px); top: clamp(20px, 4vh, 40px); display: grid; grid-template-columns: auto; gap: 4px; pointer-events: none; animation: wm-rise 0.8s 0.1s cubic-bezier(.2, .7, .2, 1) both; }
+html body #worldmap#worldmap .wm-time { font: 400 clamp(40px, 4.4vw, 60px)/1 var(--rt-thin, serif); letter-spacing: 0.04em; color: #fbf4e6; font-feature-settings: 'lnum' 1; text-shadow: 0 1px 14px rgba(3, 6, 10, 0.9); }
+html body #worldmap#worldmap .wm-date { font: 400 12px var(--rt-serif); letter-spacing: 0.2em; color: rgba(241, 232, 212, 0.55); text-shadow: 0 1px 8px rgba(3, 6, 10, 0.9); }
+html body #worldmap#worldmap .wm-where { margin-top: 10px; font: 600 15px var(--rt-serif); letter-spacing: 0.3em; color: #ecd49a; text-shadow: 0 1px 8px rgba(3, 6, 10, 0.9); }
+html body #worldmap#worldmap .wm-where:empty { display: none; }
+@keyframes wm-rise { from { opacity: 0; transform: translateY(8px); } }
+
+/* the column: what's still ahead today, then every place by its minutes on foot */
+html body #worldmap#worldmap .wm-legend {
+  right: 0; top: 0; bottom: 0; width: clamp(240px, 21vw, 320px); max-height: none; padding: clamp(28px, 6vh, 64px) clamp(20px, 2.4vw, 36px) 80px clamp(22px, 2.4vw, 34px); gap: 0; overflow: auto;
+  background: linear-gradient(90deg, rgba(5, 8, 12, 0) 0, rgba(5, 8, 12, 0.72) 26px, rgba(5, 8, 12, 0.86)) !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; outline: 0 !important; scrollbar-width: none;
+  animation: wm-col 0.8s 0.2s cubic-bezier(.2, .7, .2, 1) both;
+}
+html body #worldmap#worldmap .wm-legend::-webkit-scrollbar { display: none; }
+html body #worldmap#worldmap .wm-legend::before { content: ''; position: absolute; left: 0; top: 12vh; bottom: 12vh; width: 1px; background: linear-gradient(transparent, rgba(236, 212, 154, 0.3), transparent); }
+@keyframes wm-col { from { opacity: 0; transform: translateX(16px); } }
+html body #worldmap#worldmap .wm-h { margin: 0 0 12px; font: 600 12px var(--rt-serif); letter-spacing: 0.3em; color: #ecd49a; }
+html body #worldmap#worldmap .wm-h ~ .wm-h { margin-top: 30px; color: rgba(241, 232, 212, 0.5); }
+html body #worldmap#worldmap .wm-plan { position: relative; display: grid; grid-template-columns: 1fr; padding: 0 0 14px 16px; }
+html body #worldmap#worldmap .wm-plan::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 0; width: 1px; background: rgba(236, 212, 154, 0.25); }
+html body #worldmap#worldmap .wm-plan::after { content: ''; position: absolute; left: -3px; top: 7px; width: 7px; height: 7px; background: #b3352a; }
+html body #worldmap#worldmap .wm-plan:last-of-type::before { display: none; }
+html body #worldmap#worldmap .wm-plan b { font: 400 22px/1.1 var(--rt-thin, serif); color: #ecd49a; font-feature-settings: 'lnum' 1; }
+html body #worldmap#worldmap .wm-plan span { margin-top: 3px; font: 500 14px/1.4 var(--rt-serif); color: #fbf4e6; }
+html body #worldmap#worldmap .wm-plan small { font: 400 11.5px var(--rt-serif); color: rgba(241, 232, 212, 0.55); }
+html body #worldmap#worldmap .wm-plan.pend::after { background: none; border: 1px solid #b3352a; }
+html body #worldmap#worldmap .wm-none { font: 400 13px var(--rt-serif); color: rgba(241, 232, 212, 0.45); }
+html body #worldmap#worldmap .wm-places { display: flex; flex-direction: column; gap: 0; }
+html body #worldmap#worldmap .wm-legend button {
+  display: grid; grid-template-columns: 14px 1fr auto; align-items: baseline; gap: 8px; width: 100%; padding: 5px 0 !important; margin: 0;
+  background: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; text-align: left; cursor: pointer;
+  font: 400 13px/1.35 var(--rt-serif) !important; color: rgba(241, 232, 212, 0.72) !important; transition: color 0.2s ease, transform 0.25s ease;
+}
+html body #worldmap#worldmap .wm-legend button i { width: 5px; height: 5px; border-radius: 50%; background: #ecd49a; transform: translateY(-2px); }
+html body #worldmap#worldmap .wm-legend button.metro i { background: #d8473c; }
+html body #worldmap#worldmap .wm-legend button.home i { background: #a9dcc8; }
+html body #worldmap#worldmap .wm-legend button.plan i { width: 7px; height: 7px; border-radius: 0; background: #b3352a; }
+html body #worldmap#worldmap .wm-legend button em { font: 400 11px var(--rt-serif); font-style: normal; color: rgba(236, 212, 154, 0.55); white-space: nowrap; font-feature-settings: 'lnum' 1; }
+html body #worldmap#worldmap .wm-legend button:hover { color: #fff4de !important; transform: translateX(-3px); background: none !important; }
+html body #worldmap#worldmap .wm-legend button:hover em { color: #ecd49a; }
+html body #worldmap#worldmap .wm-legend .clr { display: block; margin-top: 18px; color: #a9dcc8 !important; letter-spacing: 0.2em; }
+
+html body #worldmap#worldmap .wm-foot { left: 0; right: clamp(240px, 21vw, 320px); bottom: 18px; font: 400 11px var(--rt-serif); letter-spacing: 0.16em; color: rgba(241, 232, 212, 0.4); text-shadow: 0 1px 8px rgba(3, 6, 10, 0.9); }
+html body #worldmap#worldmap * { font-feature-settings: 'lnum' 1; }
+
+@media (max-width: 760px) {
+  html body #worldmap#worldmap .wm-legend { top: auto; height: 38vh; width: auto; left: 0; padding: 20px 20px 50px; background: linear-gradient(180deg, rgba(5, 8, 12, 0), rgba(5, 8, 12, 0.9) 30px) !important; }
+  html body #worldmap#worldmap .wm-legend::before { display: none; }
+  html body #worldmap#worldmap .wm-foot { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { html body #worldmap#worldmap canvas, html body #worldmap#worldmap .wm-head, html body #worldmap#worldmap .wm-legend { animation: none; } }
