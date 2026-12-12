@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { createSprings } from './springs.js';
-import { dropMaps, shrink } from './texCap.js';
+import { shrink } from './texCap.js';
 import { PEOPLE_LAYER, PEOPLE_REFLECT_FAR } from './peopleReflect.js';
 
 const ARM = (side) => new RegExp(`^Bip01_${side}_(Clavicle|UpperArm|Forearm|Hand|Finger)`);
@@ -1240,15 +1240,24 @@ export async function loadPeople(base = './people/', { lean = false, extras = tr
   // the crowd's extra bodies (extra: true, 2026-11-27) stay at home on Crowds Low: ~30 MB less to load
   if (!extras) for (const r of Object.keys(manifest.cast)) if (manifest.cast[r].extra) delete manifest.cast[r];
   const loader = new GLTFLoader();
+  // A separate parser keeps the named cast intact. Skip normal textures before
+  // GLTFLoader decodes them, rather than disposing the images after loading.
+  const leanLoader = new GLTFLoader().register((parser) => ({
+    name: 'TideLeanCrowd',
+    beforeRoot() {
+      for (const material of parser.json.materials || []) delete material.normalTexture;
+    },
+  }));
   const avatars = {}, clips = {};
   await Promise.all([
     ...Object.entries(manifest.cast).map(async ([role, c]) => {
       // the body and its replacement head download side by side (the head used to wait for the body)
-      const [body, head] = await Promise.all([loader.loadAsync(base + c.file), c.head ? loader.loadAsync(base + c.head) : null]);
+      const lightweight = lean && !c.named && !['lin', 'su', 'player', 'dad'].includes(role);
+      const bodyLoader = lightweight ? leanLoader : loader;
+      const [body, head] = await Promise.all([bodyLoader.loadAsync(base + c.file), c.head ? loader.loadAsync(base + c.head) : null]);
       avatars[role] = body.scene;
       mergeByMaterial(avatars[role]);
-      if (lean && !c.named && !['lin', 'su', 'player', 'dad'].includes(role)) {
-        dropMaps(avatars[role], ['normalMap']);
+      if (lightweight) {
         avatars[role].traverse((o) => { if (o.material && (/_opacity$/i.test(o.material.name || '') || (c.extra && /_body$|_head$/i.test(o.material.name || ''))) && o.material.map) shrink(o.material.map, 512); });   // (the crowd's extra bodies: their clothes and faces at 512 too)
       }
       fixHair(avatars[role], c.hairTint || null);

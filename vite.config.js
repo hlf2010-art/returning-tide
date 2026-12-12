@@ -19,8 +19,16 @@ export default defineConfig({
   plugins: [woff2Only, noLocalModels],
   build: {
     chunkSizeWarningLimit: 1200, target: ['es2020', 'safari14'],   // older Safari (macOS Big Sur) too
-    // three.js in a file of its own: it changes far less often than the game, so a returning player's
-    // browser keeps it cached across updates, and the two download side by side
-    rollupOptions: { output: { manualChunks: (id) => (/node_modules[\\/]three[\\/](build|src)[\\/]/.test(id) ? 'three' : undefined) } },
+    // Keep the title independent of the city, even where game modules
+    // also import its language strings. Keep lazy districts out of city.
+    rolldownOptions: { output: {
+      codeSplitting: { groups: [
+        { name: 'three', test: /node_modules[\\/]three[\\/](build|src)[\\/]/, priority: 50 },
+        { name: 'three-addons', test: /node_modules[\\/]three[\\/]examples[\\/]/, priority: 40 },
+        { name: 'shell', test: /vite\/preload-helper|src[\\/]ui[\\/](i18n|icons)\.js$/, priority: 30 },
+        { name: 'engine', test: /src[\\/]engine[\\/]/, priority: 20 },
+        { name: 'city', test: /src[\\/]world[\\/](bund|interiors|hotelUpper|room612|skyline|street|nanjingRoad|promenade|metroBuild|destinations|cruise|cityBus|shopfronts|ebikeView|carModels|trees|vehicles|metro|tram)\.js$/ },
+      ] },
+    } },
   },
 });

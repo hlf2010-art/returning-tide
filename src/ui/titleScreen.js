@@ -4,7 +4,6 @@
 // the river's real surface in the painting, a tide gauge on the right reads it off, and once the city is
 // ready the line settles, the gauge switches to a live Wusong reading and the menu lights up on the water.
 // Stops drawing once the game begins.
-import * as THREE from 'three';
 
 const IMG = { src: '/title/bund-night.webp', w: 1672, h: 941 };
 // light sources in the image's own pixels
@@ -24,9 +23,15 @@ export function createTitleScreen() {
   // ---- loading progress: real asset counts where three.js reports them, a patient creep otherwise ----
   const t0 = performance.now();
   let assets = 0, ready = false, shown = 0, done = false;
-  const mgr = THREE.DefaultLoadingManager;
-  const prev = mgr.onProgress;
-  mgr.onProgress = (url, loaded, total) => { assets = Math.max(assets, total ? loaded / total : 0); if (prev) prev(url, loaded, total); };
+  let detach = () => {};
+  function track(manager) {
+    const prev = manager.onProgress;
+    manager.onProgress = (url, loaded, total) => {
+      assets = Math.max(assets, total ? loaded / total : 0);
+      prev?.(url, loaded, total);
+    };
+    detach = () => { manager.onProgress = prev; };
+  }
   const target = () => {
     if (ready) return 1;
     const creep = 0.9 * (1 - Math.exp(-(performance.now() - t0) / 14000));
@@ -145,12 +150,13 @@ export function createTitleScreen() {
     }
     ctx.globalCompositeOperation = 'source-over';
   };
-  const stop = () => { cancelAnimationFrame(raf); raf = 0; removeEventListener('resize', resize); mgr.onProgress = prev; };
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; removeEventListener('resize', resize); detach(); };
   raf = requestAnimationFrame(frame);
 
   return {
+    track,
     // the city has loaded: fill the line, flare, bring the card in
     ready() { ready = true; root.classList.remove('loading'); if (still) finish(); },
-    fail() { ready = true; root.classList.remove('loading'); root.classList.add('failed'); },
+    fail() { root.classList.remove('loading'); root.classList.add('failed'); finish(); stop(); },
   };
 }

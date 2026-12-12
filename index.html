@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>回潮 Returning Tide</title>
   <link rel="icon" href="data:," />
+  <link rel="preload" as="image" href="/title/bund-night.webp" fetchpriority="high" />
+  <link rel="preload" as="fetch" href="/people/people.json" crossorigin />
+  <link rel="preload" as="fetch" href="/models/bund-kit.glb" crossorigin />
   <link rel="stylesheet" href="/src/ui/style.css" />
 </head>
 <body>
@@ -161,6 +164,6 @@
       window.addEventListener('error', function (e) { if (e && e.error instanceof SyntaxError || /SyntaxError|Unexpected/.test(e && e.message || '')) tell('JavaScript too old'); });
     })();
   </script>
-  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/start.js"></script>
 </body>
 </html>

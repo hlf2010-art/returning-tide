@@ -33,7 +33,6 @@ import { createNpcs } from './world/npcs.js';
 import { createDialogueAudio } from './engine/dialogueAudio.js';
 import { createConversation, computeDistanceGain } from './engine/conversation.js';
 import { createHud } from './ui/hud.js';
-import { createTitleScreen } from './ui/titleScreen.js';
 import { createWorldMusic } from './world/music.js';
 import { TRACKS as MUSIC_TRACKS, LICENCE as MUSIC_LICENCE } from './engine/speakers.js';
 import { creditsHtml } from './ui/credits.js';
@@ -131,7 +130,7 @@ import { createFieldTest, SPOTS as WORK_SPOTS } from './world/fieldTest.js';
 import { createWorkDesk } from './world/workDesk.js';
 import { createWorkbook, workSummaryHtml } from './ui/workbook.js';
 import { createSeasonPlan } from './ui/season.js';
-import { createProfile } from './ui/profile.js';
+import { lazyProfile } from './ui/lazyProfile.js';
 import { timeVariant, timeAfterword } from './world/allotEvents.js';
 import { initYear, finalDay, isYear, settle as yearSettle, dateText, actOf, gapAfter, gapText, isWorkday, dateOf } from './engine/year.js';
 import { runRomance, romanceCallChoice, guardTalk, ROMANCE_CALLS } from './world/romance.js';   // the five he might come to love (engine/hearts.js)
@@ -166,7 +165,6 @@ import { planterIslands, streetTrees, bundTrees } from './world/layout.js';
 import { icon } from './ui/icons.js';
 import './ui/fonts.js';                                     // the display type and colour tokens the theme uses (also loaded by profile.js / season.js)
 import './ui/deco.css';                                     // Bund Deco: loaded last, restyles the UI in the title screen's manner (ui/deco.css)
-import './ui/title.css';                                    // the title screen, 潮线 (after deco.css, which it overrides on #entry)
 import './ui/dialogue.css';                                 // the spoken word in the same tide-line language (ui/dialogue.js moves it)
 import './ui/map.css';                                      // the map (M) in the same language
 import { initDialogue } from './ui/dialogue.js';
@@ -212,7 +210,6 @@ const audio = createAudio();
 const worldMusic = createWorldMusic(audio);   // music in the world: Manner's playlist, Nanjing Road's shop doors, a DiDi's radio (world/music.js)
 const hud = createHud();
 initDialogue();
-const titleScreen = createTitleScreen();   // the painted Bund behind the title; its gold line is the loading bar
 // people's voices: recorded clips per character (engine/voice.js); barks speak through the HUD
 const voice = createVoice({ audio, getLang, camera });
 // the counters with a payment speaker, by who the money goes to (the shengjian shop's order counter; Manner's, at its wall)
@@ -264,7 +261,12 @@ const _pairPos = new THREE.Vector3(npcLayout.pairFocus.x, npcLayout.pairFocus.y,
 // resolved when the title screen says the world is ready: what waits for it loads after the first frame
 let titleIsUp = null;
 const titleUp = new Promise((resolve) => { titleIsUp = resolve; });
-async function boot() {
+// Give the title animation and input a turn between synchronous scene builders.
+// Use a task rather than waiting for rAF, which can stall in background tabs.
+const yieldBoot = () => globalThis.scheduler?.yield?.() ?? new Promise((resolve) => setTimeout(resolve, 0));
+
+export async function start(titleScreen) {
+  titleScreen.track(THREE.DefaultLoadingManager);
   // the big downloads start first, side by side with the fonts and the sky being built (they used to
   // wait their turn: fonts, then the Bund's kit, then the people)
   const kitLoading = loadBundKit();
@@ -275,7 +277,12 @@ async function boot() {
     [`700 40px ${FONT.sans}`, ALL_TEXT], [`40px ${FONT.hand}`, ALL_TEXT],
   ]);
   const M = createMaterials();
-  usePhotoSurfaces(M, R.renderer).then((r) => { if (r) console.info('photo surfaces', r); });   // CC0 photographed stone and asphalt, swapped in when loaded
+  // Procedural surfaces are ready immediately. Let the seven optional photos
+  // follow the first frames, except in benchmarks which need the final materials.
+  const photos = () => usePhotoSurfaces(M, R.renderer).catch((err) => console.warn('photo surfaces', err));
+  if (BENCH_URL) photos();
+  else titleUp.then(photos);
+  await yieldBoot();
   const sky = createSky(), skyline = createSkyline(), river = createRiver(), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
   river.setMirrorSize(gfx.mirror);
   await kitLoading;                                                      // the Bund's columns and cornices, modelled in Blender (world/bund.js)
@@ -320,6 +327,7 @@ async function boot() {
     vehicles.group, signals.group, pedestrians.group, rain.mesh, snow.mesh, buses.group);
   // trees: London planes on Hankou Road (November: turning, some twigs already bare), camphor
   // laurels in the promenade planters
+  await yieldBoot();
   const trees = createTrees([
     ...streetTrees.map((t, i) => ({ x: t.x, y: L.curbH, z: t.z, h: 8.4 + (i % 2) * 0.7, species: 'plane', seed: 31 + i, bare: 0.12, away: [0, -Math.sign(t.z)] })),
     ...planterIslands.map((p, i) => ({ x: (p.x0 + p.x1) / 2, y: L.deckY + 0.5, z: (p.z0 + p.z1) / 2 + (i % 2 ? 1.5 : -1.5), h: 4.2 + (i % 3) * 0.3, species: 'camphor', seed: 1 + i })),
@@ -342,6 +350,7 @@ async function boot() {
     traffic.setObstacles([-1.5, 0, 1.5].map((dx) => ({ x: HURACAN_SPOT.x + dx, z: HURACAN_SPOT.z, r: 1.15 })));   // and walk round it
   });
   // the Peace Hotel's ground floor and the AIA lobby (world/interiors.js); their lamps join the light pool
+  await yieldBoot();
   const interiors = createInteriors({ scene, renderer: R.renderer, people, hud, audio, getLife: () => life, save: () => saveLife(), player, onCard: showInfoCard, onLift: () => upper.goUp() });
   const aiaLife = createAiaLife({ scene, people, hud, getLife: () => life });   // agents and their clients in the AIA lobby (world/aiaLife.js)
   // up the lifts: the sixth floor and room 612 (world/hotelUpper.js)
@@ -360,6 +369,7 @@ async function boot() {
     clock: () => (PIN_HOUR ? 17 * 60 + 42 : life.clock.minute + life.clock.sec / 60) });   // (measurement tools: alongside, as at 5:42 pm)
   // where you can go in: a pool of light at each open door, a label over it when it's in view
   const entrances = createEntrances({ scene, camera, list: entranceList({ shopOpen: () => { const m = life.clock.minute; return m >= 390 && m < 1290; }, cruiseOpen: () => { const m = life.clock.minute; return m >= 9 * 60 + 30 && m < 21 * 60 + 30; }, metroOpen: () => hourState.metro }) });
+  await yieldBoot();
   const lighting = createLighting(scene, street.lanterns, [...entrances.lights, ...dumpling.lights, { ...manner.light, intensity: 7, distance: 10, color: new THREE.Color(1.0, 0.92, 0.8) }, ...buses.lights, ...nanjing.lights, ...interiors.lights, ...upper.lights, ...jazz.lights, ...dests.lights, ...makers.lights]);
   // Lujiazui, across the river (world/lujiazui.js): built when you first go there, hidden while you're on the Bund
   const ljz = createLujiazui({ scene, camera, M, people, hud, audio, player, travel, skyline, dests, lighting, renderer: R.renderer, getLife: () => life, save: () => saveLife(), metroOpen: () => hourState.metro, metroPassage: () => world.metro.fromExit1(), trafficFactor: params.has('q') && !params.has('traffic') ? 0.6 : gfxDetail({ ...gfx, lod: bootLod }).traffic });
@@ -432,6 +442,7 @@ async function boot() {
       footMax: () => ({ low: 1, medium: 2, high: 3 }[crowdLevel] ?? 2), poses: () => crowdLevel !== 'low',
       talk: (e) => riderTalk(e) });
   }
+  await yieldBoot();
   world = { peopleMirror: createPeopleReflection(), ebikes, ebikeView, pulse, dressing, lamps, people, baristas, entrances, cruise, dumpling, dawn: createDawn({ scene, people, addCollider: addDynamicCollider }), buses, nanjing, henan, sky, skyline, river, bund, street, clue, lighting, npcs, pouch, vehicles, signals, pedestrians, vehicleBoxes, rain, snow, playerBody, trees, belongings, didi, rideFlow, huracan, carSale, interiors, upper, jazz, dest: dests, driving, roads, makerspace: makers, walkers: createWalkers({ scene, people }), hailers: createHailers({ scene, people, traffic, vehicles, audio }), shoppers: createShoppers({ scene, people, traffic, vehicles, audio, doors: nanjing.doors }), trams: createTrams({ scene, people, audio, addCollider: addDynamicCollider }), streetLife: createStreetLife({ scene, people }), aiaLife };
   // the evening crowd (engine/crowd.js, world/crowdView.js): how many from the level of detail;
   // tools (?q=) run a light one unless ?crowd=<density> says otherwise
@@ -547,6 +558,7 @@ async function boot() {
   mode = 'entry';
   hud.ready(lifeClock(life.clock.minute));
   titleScreen.ready();
+  performance.mark('tide-ready');
   requestAnimationFrame(() => requestAnimationFrame(() => titleIsUp())); setTimeout(() => titleIsUp(), 4000);   // (after the first frames are drawn; or soon, in a hidden tab)
   liveliness = createLiveliness({ camera, renderer: R.renderer, getSources: liveSources });
   if (params.has('live')) liveOverlay.set(true);
@@ -1364,7 +1376,16 @@ function trySeason() {
   season.open(days, gap, () => { if (mode === 'season') { mode = 'play'; player.enabled = true; player.clearInput(); lock(); } saveLife(); });
 }
 // the character page (I): who he is, skills, quests, money, reputation, belongings, people (ui/profile.js)
-const profilePage = createProfile({ getLife: () => life, defs: QUESTS, getPeople: () => (world && world.people) || null, onClose: () => { if (mode === 'profile') { mode = 'play'; player.enabled = true; player.clearInput(); lock(); } } });
+const profilePage = lazyProfile({
+  getLife: () => life, defs: QUESTS, getPeople: () => world?.people || null,
+  onClose() {
+    if (mode !== 'profile') return;
+    mode = 'play'; player.enabled = true; player.clearInput(); lock();
+  },
+}, (err) => {
+  console.error(err);
+  hud.toast(getLang() === 'zh' ? '人物页加载失败，请按 I 重试。' : 'Profile failed to load. Press I to retry.', 4);
+});
 function openProfile(tab = null) {
   if (mode !== 'play') return;
   mode = 'profile'; player.enabled = false; player.clearInput(); hud.prompt(false); target = null;
@@ -2011,5 +2032,3 @@ Object.defineProperties(debug, Object.getOwnPropertyDescriptors({
   get cup() { return cupFor; }, set cup(v) { cupFor = v; }, get bumps() { return bumps; },
   start() { noLock = true; if (mode === 'entry') begin(); },
 }));
-
-boot().catch((err) => { console.error(err); titleScreen.fail(); hud.fail(err); });
