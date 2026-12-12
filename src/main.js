@@ -10,6 +10,7 @@ import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';
 import * as THREE from 'three';
+import { warmVisibleShaders } from './engine/warmup.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, shouldDraw, pauseFrameDue, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
 import { createPlayer } from './engine/player.js';
@@ -97,7 +98,8 @@ import { createHuracan, HURACAN_SPOT } from './world/huracan.js';
 import { createCarSale } from './world/carSale.js';
 import { createInteriors, PEACE, AIA } from './world/interiors.js';
 import { createAiaLife } from './world/aiaLife.js';
-import { createHotelUpper } from './world/hotelUpper.js';
+import { regionalInterior } from './world/regions.js';
+import { createHotelUpper, SIX } from './world/hotelUpper.js';
 import { createJazzBar } from './world/jazzBar.js';
 import { createHailers } from './world/hailers.js';
 import { createShoppers } from './world/shoppers.js';
@@ -107,7 +109,7 @@ import { createDestinations } from './world/destinations.js';
 import { createDriving } from './world/driving.js';
 import { createRoadReactions } from './world/roadReactions.js';
 import { carFallout, runCarFallout } from './world/roadFallout.js';
-import { createMakerspace, MAKERS } from './world/makerspace.js';
+import { createMakerspace } from './world/makerspace.js';
 import { createPhotoMode } from './world/photoMode.js';
 import { createFriendScenes } from './world/friendScenes.js';
 import { createVeil } from './ui/veil.js';
@@ -195,7 +197,7 @@ setSpringViewer(camera);                                               // cloth 
 // graphics settings (engine/gfx.js): picked for this GPU the first time, then whatever you set.
 // ?q=<n> (tools) pins one quality step; ?gfx=<preset> / ?lod=<level> override for a session.
 const gpuName = (() => {
-  try { const gl = document.createElement('canvas').getContext('webgl2'); const e = gl && gl.getExtension('WEBGL_debug_renderer_info'); return gl ? String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : ''; } catch { return ''; }
+  try { const gl = canvas.getContext('webgl2'); const e = gl && gl.getExtension('WEBGL_debug_renderer_info'); return gl ? String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : ''; } catch { return ''; }
 })();
 let gfx = loadGfx(gpuName);
 if (params.has('gfx')) gfx = gfxResolve({ preset: params.get('gfx') });
@@ -269,6 +271,7 @@ export async function start(titleScreen) {
   titleScreen.track(THREE.DefaultLoadingManager);
   // the big downloads start first, side by side with the fonts and the sky being built (they used to
   // wait their turn: fonts, then the Bund's kit, then the people)
+  performance.mark('tide-start');
   const kitLoading = loadBundKit();
   const peopleLoading = loadPeople('./people/', { lean: ['low', 'medium'].includes(bootLod) && params.get('lean') !== '0', extras: bootCrowd !== 'low' && params.get('extras') !== '0' })
     .catch((err) => { console.warn('people assets unavailable, using simple figures', err); return null; });
@@ -276,6 +279,7 @@ export async function start(titleScreen) {
     [`900 40px ${FONT.serif}`, ALL_TEXT], [`500 40px ${FONT.serif}`, ALL_TEXT],
     [`700 40px ${FONT.sans}`, ALL_TEXT], [`40px ${FONT.hand}`, ALL_TEXT],
   ]);
+  performance.mark('tide-fonts');
   const M = createMaterials();
   // Procedural surfaces are ready immediately. Let the seven optional photos
   // follow the first frames, except in benchmarks which need the final materials.
@@ -286,14 +290,11 @@ export async function start(titleScreen) {
   const sky = createSky(), skyline = createSkyline(), river = createRiver(), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
   river.setMirrorSize(gfx.mirror);
   await kitLoading;                                                      // the Bund's columns and cornices, modelled in Blender (world/bund.js)
+  performance.mark('tide-sky');
   const bund = createBund(M), promenade = createPromenade(M), street = createStreet(M), clue = createClue();
-  // real people (Microsoft Rocketbox, MIT) when their files load; the hand-built figures otherwise (Crowds Low: the original
-  // fifteen street bodies only, not the extra thirteen)
-  const people = await peopleLoading;
-  const npcs = people ? createRealNpcs(people) : createNpcs(M);
-  // the player's own body, seen when looking down (?body=0 to leave it out)
-  const playerBody = people && people.avatars.player && params.get('body') !== '0' ? createPlayerBody(people, { walk: WALK_SPEED, run: RUN_SPEED }) : null;
-  if (playerBody) scene.add(playerBody.root);
+  performance.mark('tide-bund');
+  // Build streets and transit while the cast downloads.
+  await yieldBoot();
   const pouch = createPouch();
   const rain = createRain(), snow = createSnow();
   // the signal-controlled crossing: one controller, through traffic, background pedestrians
@@ -302,7 +303,9 @@ export async function start(titleScreen) {
   traffic = createTraffic({ geom: crossing, vehicles: vehSpecs, peds: crossing.peds, shop: createShop({ queue: mannerSpec.queue, pickup: mannerSpec.pickup }) });
   const vehicles = createVehicles(vehSpecs), signals = createSignals();
   // Nanjing Road East to Henan Road, the metro's Exits 7 and 2 (world/nanjingRoad.js), Henan Road's traffic
+  performance.mark('tide-traffic');
   const nanjing = createNanjingRoad(M, { roomSize: gfxDetail({ ...gfx, lod: bootLod }).rooms || 384 }); scene.add(nanjing.group);
+  performance.mark('tide-nanjing');
   const henan = createHenanTraffic({ scene, factor: params.has('q') && !params.has('traffic') ? 0.35 : gfxDetail({ ...gfx, lod: bootLod }).traffic, addCollider: addDynamicCollider });
   // the city buses and their stops (world/buses.js); they let the crowd's commuters on and off
   // the bus's kerbside announcement as the doors open / as it pulls away, if you're near enough to hear
@@ -318,13 +321,6 @@ export async function start(titleScreen) {
     const px = (st.dir > 0 ? L.westCurbX - 1.5 : L.eastCurbX + 1.5) - back * 0.9, q = addDynamicCollider('shelter');
     q.minX = px - 0.1; q.maxX = px + 0.1; q.minZ = st.z - 3.9; q.maxZ = st.z - 3.5;
   }
-  const pedestrians = people ? createRealPedestrians(traffic.peds, people) : createPedestrians(traffic.peds);
-  const vehicleBoxes = traffic.vehicles.map(() => addDynamicCollider('vehicle'));
-  // the crossing's pedestrians are solid to the player (they steer round you; you can still walk into them)
-  pedBoxes = traffic.peds.map((p) => { const b = addDynamicCollider('npc'); b.id = p.id; return b; });
-  traffic.vehicles.forEach((v, i) => { v.ice = ['taxi', 'sedan'].includes(vehSpecs[i].model); });   // petrol engines get an engine note
-  scene.add(sky.mesh, skyline.group, bridges.group, river.group, bund.group, promenade.group, street.group, clue.mesh, npcs.group, ...pouch.meshes,
-    vehicles.group, signals.group, pedestrians.group, rain.mesh, snow.mesh, buses.group);
   // trees: London planes on Hankou Road (November: turning, some twigs already bare), camphor
   // laurels in the promenade planters
   await yieldBoot();
@@ -334,6 +330,22 @@ export async function start(titleScreen) {
     ...nanjing.trees,                                                     // Century Square's planes, People's Park
     ...bundTreeClusters(),                                                // the Bund's kerb: planes and ginkgos, a mesh pair per 96 m and species
   ], { wetBoost: weatherUniforms.wetBoost });
+  performance.mark('tide-streets');
+  // real people (Microsoft Rocketbox, MIT) when their files load; the hand-built figures otherwise (Crowds Low: the original
+  // fifteen street bodies only, not the extra thirteen)
+  const people = await peopleLoading;
+  performance.mark('tide-people');
+  const npcs = people ? createRealNpcs(people) : createNpcs(M);
+  // the player's own body, seen when looking down (?body=0 to leave it out)
+  const playerBody = people && people.avatars.player && params.get('body') !== '0' ? createPlayerBody(people, { walk: WALK_SPEED, run: RUN_SPEED }) : null;
+  if (playerBody) scene.add(playerBody.root);
+  const pedestrians = people ? createRealPedestrians(traffic.peds, people) : createPedestrians(traffic.peds);
+  const vehicleBoxes = traffic.vehicles.map(() => addDynamicCollider('vehicle'));
+  // the crossing's pedestrians are solid to the player (they steer round you; you can still walk into them)
+  pedBoxes = traffic.peds.map((p) => { const b = addDynamicCollider('npc'); b.id = p.id; return b; });
+  traffic.vehicles.forEach((v, i) => { v.ice = ['taxi', 'sedan'].includes(vehSpecs[i].model); });   // petrol engines get an engine note
+  scene.add(sky.mesh, skyline.group, bridges.group, river.group, bund.group, promenade.group, street.group, clue.mesh, npcs.group, ...pouch.meshes,
+    vehicles.group, signals.group, pedestrians.group, rain.mesh, snow.mesh, buses.group);
   scene.add(trees.group);
   scene.add(createFloodWall(M).group, createSignalTower().group);       // and the Gutzlaff Signal Tower down at Yan'an Road (world/signalTower.js)                                  // the shops in the flood wall's lower level (world/floodWall.js)
   // Manner Coffee's takeaway front on Hankou Road (world/shops.js), lit from inside
@@ -351,15 +363,19 @@ export async function start(titleScreen) {
   });
   // the Peace Hotel's ground floor and the AIA lobby (world/interiors.js); their lamps join the light pool
   await yieldBoot();
+  performance.mark('tide-outdoors');
   const interiors = createInteriors({ scene, renderer: R.renderer, people, hud, audio, getLife: () => life, save: () => saveLife(), player, onCard: showInfoCard, onLift: () => upper.goUp() });
   const aiaLife = createAiaLife({ scene, people, hud, getLife: () => life });   // agents and their clients in the AIA lobby (world/aiaLife.js)
   // up the lifts: the sixth floor and room 612 (world/hotelUpper.js)
-  const upper = createHotelUpper({ scene, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, getWorld: () => world });
+  performance.mark('tide-lobbies');
+  const upper = regionalInterior(() => createHotelUpper({ scene, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, getWorld: () => world }),
+    (lights) => lighting.addLights(lights), { near: (b) => b.y > SIX.y - 6 && b.y < SIX.y + 6 });
   // the Jazz Bar off the hall: the trio, Momo's night (world/jazzBar.js)
   // places a DiDi takes you that you can walk into (the North Bund flat, IFC 32F)
   const dests = createDestinations({ scene, people, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, voice });
   // the Yangpu makerspace: build things (world/makerspace.js, engine/maker.js)
-  const makers = createMakerspace({ scene, people, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, onMode: buildMode, onWork: () => openWork('bench') });
+  const makers = regionalInterior(() => createMakerspace({ scene, people, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, onMode: buildMode, onWork: () => openWork('bench') }),
+    (lights) => lighting.addLights(lights), { destination: 'yangpu' });
   const jazz = createJazzBar({ scene, people, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, onMode: seatMode });
   // places (phase 4.4): a shengjian shop on Nanjing Road (world/dumpling.js) and the river cruise from a
   // pier on the promenade (world/cruise.js)
@@ -370,7 +386,7 @@ export async function start(titleScreen) {
   // where you can go in: a pool of light at each open door, a label over it when it's in view
   const entrances = createEntrances({ scene, camera, list: entranceList({ shopOpen: () => { const m = life.clock.minute; return m >= 390 && m < 1290; }, cruiseOpen: () => { const m = life.clock.minute; return m >= 9 * 60 + 30 && m < 21 * 60 + 30; }, metroOpen: () => hourState.metro }) });
   await yieldBoot();
-  const lighting = createLighting(scene, street.lanterns, [...entrances.lights, ...dumpling.lights, { ...manner.light, intensity: 7, distance: 10, color: new THREE.Color(1.0, 0.92, 0.8) }, ...buses.lights, ...nanjing.lights, ...interiors.lights, ...upper.lights, ...jazz.lights, ...dests.lights, ...makers.lights]);
+  const lighting = createLighting(scene, street.lanterns, [...entrances.lights, ...dumpling.lights, { ...manner.light, intensity: 7, distance: 10, color: new THREE.Color(1.0, 0.92, 0.8) }, ...buses.lights, ...nanjing.lights, ...interiors.lights, ...jazz.lights, ...dests.lights]);
   // Lujiazui, across the river (world/lujiazui.js): built when you first go there, hidden while you're on the Bund
   const ljz = createLujiazui({ scene, camera, M, people, hud, audio, player, travel, skyline, dests, lighting, renderer: R.renderer, getLife: () => life, save: () => saveLife(), metroOpen: () => hourState.metro, metroPassage: () => world.metro.fromExit1(), trafficFactor: params.has('q') && !params.has('traffic') ? 0.6 : gfxDetail({ ...gfx, lod: bootLod }).traffic });
   // shadows: everything solid at street level casts and receives (not the sky, skyline, river, rain or glows)
@@ -388,7 +404,12 @@ export async function start(titleScreen) {
   scene.updateMatrixWorld(true);
   world0 = { sky, skyline, river, lighting };
   applyHour(0, { force: true });
+  // The deck probe is outside both lobby visibility zones. Let the usual
+  // proximity checks enable these interiors on the first nearby frame.
+  interiors.group.visible = jazz.group.visible = false;
+  performance.mark('tide-capture-start');
   captureEnvironment(R.renderer, scene);
+  performance.mark('tide-capture-end');
   // what you buy: the courier at the kerb, parcels, the umbrella, headphones (world/belongings.js)
   const belongings = createBelongings({ scene, people, camera, hud, audio, getLife: () => life, save: () => saveLife() });
   // DiDi: a car from the traffic comes to the kerb; you ride in it (world/didi.js, world/rideFlow.js)
@@ -554,7 +575,8 @@ export async function start(titleScreen) {
   mission1.mission.on('change', (s) => { if (s.step === 'collect' || s.step === 'carry') life.flags.m1 = { step: s.step, sealed: s.sealed, string: s.string, witnessed: s.witnessed }; else delete life.flags.m1; saveLife(); });   // the pouch's outcome is kept in the save (world/career.js): the year comes back to it
   document.getElementById('inspect-paper').appendChild(clue.canvas);
   player.update(0);
-  R.renderer.compile(scene, camera);
+  performance.mark('tide-compile');
+  warmVisibleShaders(R.renderer, scene, camera);
   mode = 'entry';
   hud.ready(lifeClock(life.clock.minute));
   titleScreen.ready();
@@ -1816,7 +1838,8 @@ function frame(now) {
     world.interiors.group.visible = nearBlocks;
     if (b.z < -120) { world.interiors.update(mode === 'pause' ? 0 : dt, b); world.aiaLife.update(mode === 'pause' ? 0 : dt, b, life.clock.minute); world.upper.update(mode === 'pause' ? 0 : dt, b); world.jazz.update(mode === 'pause' ? 0 : dt, b, camera); }
     else {
-      world.upper.group.visible = false; world.jazz.group.visible = false;
+      if (world.upper.group) world.upper.group.visible = false;
+      world.jazz.group.visible = false;
       if (world.jazz.music.playing) world.jazz.update(0, b, camera);   // walked away: the band fades out
     } }
   { const b = player.body, inR = (r) => b.x > r.x0 && b.x < r.x1 && b.z > r.z0 && b.z < r.z1;
