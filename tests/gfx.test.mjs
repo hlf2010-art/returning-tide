@@ -1,5 +1,5 @@
 // Graphics settings (src/engine/gfx.js): presets, GPU detection, custom tweaks, the frame cap. npm test.
-import { PRESETS, LOD, presetForGpu, resolve, tweak, shouldDraw, treeStep, loadGfx, saveGfx, CROWD_LEVELS, loadCrowd, saveCrowd, crowdCounts, LIGHTING, lightingOf, setLighting } from '../src/engine/gfx.js';
+import { PRESETS, LOD, presetForGpu, resolve, tweak, shouldDraw, pauseFrameDue, treeStep, loadGfx, saveGfx, CROWD_LEVELS, loadCrowd, saveCrowd, crowdCounts, LIGHTING, lightingOf, setLighting } from '../src/engine/gfx.js';
 let failed = 0;
 const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) failed++; };
 ok(presetForGpu('ANGLE (NVIDIA, NVIDIA GeForce RTX 4080 SUPER (0x00002702) Direct3D11 vs_5_0 ps_5_0, D3D11)') === 'ultra', 'RTX 4080 SUPER -> ultra');
@@ -51,4 +51,12 @@ const lhi = setLighting(resolve({ preset: 'mac' }), 'high');
 ok(lhi.shadows === 2 && lhi.ssr && lhi.ao && lhi.refl && lightingOf(lhi) === 'high', 'Lighting high: two lamps\' shadows, SSR, AO, reflections');
 ok(lightingOf(tweak(resolve({ preset: 'mac' }), 'shadows', 2)) === null && setLighting(resolve({ preset: 'mac' }), 'huge').preset === 'mac' && Object.keys(LIGHTING).join() === 'low,medium,high', 'a hand-set mix is no level; nonsense is ignored');
 ok(resolve({ preset: 'custom', ao: 1, ssr: 0 }).ao === true && resolve({ preset: 'custom', ao: 1, ssr: 0 }).ssr === false, 'switches come back as true/false');
+for (const hz of [30, 60, 90, 120, 144]) {
+  let last = -Infinity, count = 0;
+  for (let i = 0; i < hz; i++) {
+    const now = 1000 * i / hz;
+    if (pauseFrameDue(now, last)) { last = now; count++; }
+  }
+  ok(count === 8, `paused background at ${hz} Hz: ${count} draws in one second`);
+}
 console.log(failed ? `\n${failed} FAILED` : '\nall passed'); process.exit(failed ? 1 : 0);
