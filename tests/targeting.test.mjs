@@ -41,5 +41,19 @@ const C = (id, x, y, z, extra = {}) => ({ id, x, y, z, reach: 3.6, cone: 0.75, .
   const westOfPair = { x: 21.8, y: L.deckY + 1.68, z: -15.0 };
   ok(pickTarget(westOfPair, look(westOfPair, T), [T], colliders)?.id === 'lin', 'from the usual spot west of the pair: targetable');
 }
+{
+  const eye = { x: 0, y: 1, z: 0 }, dir = { x: 0, y: 0, z: -1 };
+  const speakers = [C('far', 0, 1, -5), C('first', 0, 1, -3), C('tie', 0, 1, -3)];
+  const shared = { reach: 4, cone: 0.82 };
+  const wall = { minX: 0, maxX: 1, minZ: -2, maxZ: -1, tag: 'wall' };
+  const remote = { ...wall, minX: 10, maxX: 11 };
+  let checks = 0;
+  const hit = pickTarget(eye, dir, speakers, [remote, wall], { shared, blocks: () => { checks++; return false; } });
+  ok(hit?.id === 1 && checks === 1, 'speaker index preserves ties and skips distant boxes and losing sight lines');
+  ok(!pickTarget(eye, dir, speakers, [wall], { shared }), 'a grazing ray still intersects the wall');
+  speakers.push(C('closer', 0, 1, -0.9));
+  ok(pickTarget(eye, dir, speakers, [wall], { shared })?.id === 3, 'hidden speakers cannot mask a visible speaker');
+  ok(segmentHitsBox(0, 0, 0, -0.9, wall, -0.2), 'extended sight lines still reach beyond the endpoint');
+}
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');
 process.exit(failed ? 1 : 0);

@@ -107,8 +107,9 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
 
   // Measured in real time (not the clamped simulation step).
   let acc = 0, frames = 0, ms = 16.7, warmup = 4, slowWindows = 0, lastT = performance.now();
-  function tick() {
+  function tick(paused = false) {
     const now = performance.now(), real = (now - lastT) / 1000; lastT = now;
+    if (paused) return; // intentional background throttling must not lower quality
     if (real > 1) return;                                   // tab was hidden or a one-off hitch: ignore
     if (warmup > 0) { warmup -= real; return; }
     acc += real; frames++;
