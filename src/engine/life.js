@@ -135,9 +135,31 @@ export function emit(L, ev) { L.outbox.push({ at: stamp(L), ...ev }); }
 export function drain(L) { const o = L.outbox; L.outbox = []; return o; }
 
 // ---- saving ----
-export const save = (L) => JSON.stringify(L);
+// Ringing calls have left the queue. Include them only in the snapshot so
+// a reload can resume the ring without duplicating it during normal play.
+export const save = (L, ringing = null) => JSON.stringify(ringing ? {
+  ...L, pendingCalls: [{ script: ringing }, ...(L.pendingCalls || [])],
+} : L);
+
+const record = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const call = (e) => record(e) && typeof e.script === 'string' && e.script.length > 0;
+function validLife(L) {
+  if (L?.v !== 1) return false;
+  const { clock: c, wallet: w } = L;
+  if (![c, w, w?.card, L.threads, L.relations, L.flags, L.fired].every(record)) return false;
+  if (!Number.isSafeInteger(c.day) || c.day < 1 || !Number.isFinite(c.minute) ||
+      c.minute < 0 || c.minute >= 1440 || !Number.isFinite(c.sec) || c.sec < 0 || c.sec >= 60) return false;
+  if (![w.wechat, w.alipay, w.bank, w.card.limit, w.card.used].every(Number.isFinite)) return false;
+  if (![w.ledger, L.invites, L.calendar, L.inventory, L.notifications, L.outbox]
+    .every((a) => Array.isArray(a) && a.every(record))) return false;
+  if (!Array.isArray(L.order) || !L.order.every((id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(L.threads, id))) return false;
+  if (!Object.values(L.threads).every((t) => record(t) && Array.isArray(t.messages) && t.messages.every(record))) return false;
+  if (L.quests !== undefined && !record(L.quests?.list)) return false;
+  return L.outbox.every((e) => e.type !== 'call' || call(e)) &&
+    (L.pendingCalls === undefined || (Array.isArray(L.pendingCalls) && L.pendingCalls.every(call)));
+}
 export function load(json) {
-  try { const L = JSON.parse(json); return L && L.v === 1 ? migrateIds(L) : null; } catch { return null; }
+  try { const L = JSON.parse(json); return validLife(L) ? migrateIds(L) : null; } catch { return null; }
 }
 // ids renamed since a save was made. Character Bible v2.2: 许若安 Ruoan and 林予安 Lin Yu'an are one person,
 // id 'yuan'. Her two chats become one (by time), and every key or id naming 'ruoan' names 'yuan' (where

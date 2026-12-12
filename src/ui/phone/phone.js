@@ -661,6 +661,7 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
   return {
     get isOpen() { return S.open; }, get inCall() { return !!S.call; },
     // a call still ringing (not answered) put back for later: its script id, or null (main.js: the season plan comes first)
+    get ringingScript() { return S.call?.state === 'ringing' ? S.call.scriptId : null; },
     holdRing() { if (!S.call || S.call.state !== 'ringing') return null; const id = S.call.scriptId; S.call = null; banner.classList.remove('on'); render(); return id; },
     toggle() { if (S.open) close(); else if (S.call) { banner.classList.remove('on'); setOpen(true); } else { open(); if (S.lastThread && S.unlocked && banner.classList.contains('on')) { S.stack = [{ s: 'home' }, { s: 'chats' }]; go('chat', { id: S.lastThread }); } } },
     open, close, ring, key, update, render,

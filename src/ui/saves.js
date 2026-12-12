@@ -9,56 +9,112 @@ export const slotKey = (n) => (n === 1 ? 'bund-life-v1' : `bund-life-v1:slot${n}
 export function currentSlot() { try { const n = +localStorage.getItem('bund-slot'); return SLOTS.includes(n) ? n : 1; } catch { return 1; } }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-export function createSaves({ getLife, serialize, deserialize, describe, onLoad }) {
+// A missing slot is a deliberate new game. Only recover a backup when
+// there is a primary save but it cannot be read.
+export function readSlot(n, deserialize) {
+  const key = slotKey(n);
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === null) return { life: null, damaged: false };
+    const life = deserialize(raw) || deserialize(localStorage.getItem(key + ':backup'));
+    return { life, damaged: !life };
+  } catch { return { life: null, damaged: true }; }
+}
+
+export function createSaves({ playingSlot = currentSlot(), damaged = false, getLife, serialize, deserialize, describe, onLoad }) {
   const root = document.createElement('div'); root.id = 'saves'; root.className = 'hidden'; root.setAttribute('role', 'dialog');
   document.body.appendChild(root);
   const file = document.createElement('input'); file.type = 'file'; file.accept = '.json,application/json'; file.style.display = 'none'; document.body.appendChild(file);
-  let importTo = null, note = '';
-  const read = (n) => { try { return localStorage.getItem(slotKey(n)); } catch { return null; } };
+  let importTo = null, note = '', switching = false, failed = damaged;
+  const read = (n, suffix = '') => { try { return localStorage.getItem(slotKey(n) + suffix); } catch { return null; } };
   const meta = (n) => { try { return JSON.parse(localStorage.getItem(`${slotKey(n)}:meta`) || '{}'); } catch { return {}; } };
-  function write(n, text) { localStorage.setItem(slotKey(n), text); localStorage.setItem(`${slotKey(n)}:meta`, JSON.stringify({ savedAt: Date.now() })); }
+  const failure = () => T('保存失败，请检查浏览器存储空间或导出当前进度。', 'Save failed. Check browser storage or export your progress.');
+  function write(n, text, backup = false) {
+    const key = slotKey(n);
+    if (backup) {
+      const old = localStorage.getItem(key);
+      if (old && deserialize(old)) localStorage.setItem(key + ':backup', old);
+    }
+    localStorage.setItem(key, text);
+    // The save already succeeded even if there is no room for its timestamp.
+    try { localStorage.setItem(key + ':meta', JSON.stringify({ savedAt: Date.now() })); } catch { /* optional */ }
+  }
+  function autosave() {
+    if (switching) return true;
+    if (damaged) return false;
+    try { write(playingSlot, serialize(getLife())); failed = false; }
+    catch { failed = true; }
+    return !failed;
+  }
+  function warn(message) { note = message; render(); return false; }
+  function select(n) {
+    try { localStorage.setItem('bund-slot', String(n)); }
+    catch { return warn(T('无法切换存档。', 'Could not switch slots.')); }
+    switching = true;
+    onLoad(n);
+    return true;
+  }
+  function importText(n, text) {
+    if (switching || !SLOTS.includes(n)) return false;
+    const L = deserialize(text);
+    if (!L) return warn(T('存档无效，原进度已保留。', 'Invalid save. Your progress was kept.'));
+    try { describe(L); }
+    catch { return warn(T('无法读取此存档。', 'Unreadable save.')); }
+    try { write(n, text, true); }
+    catch { return warn(failure()); }
+    if (n === playingSlot) {
+      switching = true; // block late saves from this session until navigation completes
+      onLoad(n);
+    } else {
+      note = T(`已存到存档 ${n}。`, `Saved to slot ${n}.`);
+      render();
+    }
+    return true;
+  }
   function render() {
-    const cur = currentSlot();
+    const cur = playingSlot;
     const rows = SLOTS.map((n) => {
-      const raw = read(n), L = raw ? deserialize(raw) : null, m = meta(n), d = L ? describe(L) : null;
+      const raw = read(n), L = raw ? deserialize(raw) : null, m = meta(n) || {};
+      let d = raw ? T('存档损坏', 'Damaged save') : null;
+      try { if (L) d = describe(L); } catch { /* keep the other slots accessible */ }
       const when = m.savedAt ? new Date(m.savedAt).toLocaleString(getLang() === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
       return `<div class="slot${n === cur ? ' cur' : ''}"><div class="sl-h"><b>${T(`存档 ${n}`, `Slot ${n}`)}</b>${n === cur ? `<span class="tag">${T('正在玩', 'playing')}</span>` : ''}</div>
         <div class="sl-d">${d ? esc(d) : `<i>${T('空', 'Empty')}</i>`}${when ? `<small>${esc(T(`保存于 ${when}`, `Saved ${when}`))}</small>` : ''}</div>
         <div class="sl-a">${n !== cur ? `<button class="mbtn" data-a="copy" data-n="${n}">${T('存到这里', 'Save here')}</button>` : ''}${L && n !== cur ? `<button class="mbtn primary" data-a="load" data-n="${n}">${T('读取', 'Load')}</button>` : ''}
-        ${L ? `<button class="mbtn" data-a="export" data-n="${n}">${T('导出', 'Export')}</button>` : ''}<button class="mbtn" data-a="import" data-n="${n}">${T('导入…', 'Import…')}</button></div></div>`;
+        ${read(n, ':backup') ? `<button class="mbtn" data-a="backup" data-n="${n}">${T('导出备份', 'Export backup')}</button>` : ''}
+        ${L || n === cur ? `<button class="mbtn" data-a="export" data-n="${n}">${T('导出', 'Export')}</button>` : ''}<button class="mbtn" data-a="import" data-n="${n}">${T('导入…', 'Import…')}</button></div></div>`;
     }).join('');
     root.innerHTML = `<div class="panel"><div class="ph"><span>${T('存档', 'Saves')}</span><button class="x" data-a="close" aria-label="close">✕</button></div>
-      ${rows}<p class="sv-note">${esc(note || T('游戏会自动存到你正在玩的存档。读取别的存档会重新开始游戏。', 'The game saves itself to the slot you\'re playing. Loading another slot restarts the game in it.'))}</p></div>`;
+      ${rows}<p class="sv-note">${esc(note || (failed && failure()) || T('游戏会自动存到你正在玩的存档。读取别的存档会重新开始游戏。', 'The game saves itself to the slot you\'re playing. Loading another slot restarts the game in it.'))}</p></div>`;
   }
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) { if (e.target === root) api.close(); return; }
     const n = +b.dataset.n;
     if (b.dataset.a === 'close') { api.close(); return; }
-    if (b.dataset.a === 'copy') { write(n, serialize(getLife())); note = T(`已存到存档 ${n}。`, `Saved to slot ${n}.`); render(); return; }
-    if (b.dataset.a === 'load') { try { localStorage.setItem('bund-slot', String(n)); } catch { /* */ } onLoad(n); return; }
-    if (b.dataset.a === 'export') {
-      const raw = read(n), L = raw && deserialize(raw); if (!raw) return;
+    if (b.dataset.a === 'copy') { importText(n, serialize(getLife())); return; }
+    if (b.dataset.a === 'load') { select(n); return; }
+    if (b.dataset.a === 'export' || b.dataset.a === 'backup') {
+      const backup = b.dataset.a === 'backup';
+      const raw = backup ? read(n, ':backup') : n === playingSlot ? serialize(getLife()) : read(n), L = raw && deserialize(raw); if (!raw) return;
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-      a.download = `returning-tide-slot${n}-day${L ? L.clock.day : 0}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      a.download = `returning-tide-slot${n}${backup ? '-backup' : ''}-day${L ? L.clock.day : 0}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       note = T(`存档 ${n} 已导出。`, `Slot ${n} exported.`); render(); return;
     }
     if (b.dataset.a === 'import') { importTo = n; file.value = ''; file.click(); }
   });
   file.addEventListener('change', async () => {
     const f = file.files && file.files[0]; if (!f || !importTo) return;
-    const text = await f.text(), L = deserialize(text);
-    if (!L) { note = T('这个文件不是本游戏的存档。', 'That file isn\'t a save from this game.'); render(); return; }
-    write(importTo, text);
-    note = importTo === currentSlot() ? T(`已导入存档 ${importTo}（正在玩的这个）：读取它要重新开始。`, `Imported into slot ${importTo} (the one you're playing): restart to load it.`) : T(`已导入存档 ${importTo}。`, `Imported into slot ${importTo}.`);
-    render();
+    const n = importTo;
+    let text;
+    try { text = await f.text(); }
+    catch { warn(T('无法读取文件。', 'Could not read file.')); return; }
+    importText(n, text);
   });
   const api = {
     get isOpen() { return !root.classList.contains('hidden'); },
     open() { note = ''; render(); root.classList.remove('hidden'); },
     close() { root.classList.add('hidden'); },
-    // tools / the game: write the playing slot's timestamp alongside the autosave
-    touched() { try { localStorage.setItem(`${slotKey(currentSlot())}:meta`, JSON.stringify({ savedAt: Date.now() })); } catch { /* */ } },
-    importText(n, text) { const L = deserialize(text); if (!L) return false; write(n, text); render(); return true; },
+    autosave, importText,
   };
   return api;
 }
