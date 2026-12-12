@@ -1,4 +1,5 @@
 // The character page's data (world/profileView.js): who he is, skills, quests, money, reputation, things, people.
+import { lazyProfile } from '../src/ui/lazyProfile.js';
 import { createLife, nudge, own } from '../src/engine/life.js';
 import { initYear } from '../src/engine/year.js';
 import { meet, setStage } from '../src/engine/hearts.js';
@@ -22,4 +23,21 @@ const nx = en.people.find((p) => p.id === 'nanxing'), dad = en.people.find((p) =
 ok(nx && nx.group === 'heart' && nx.stage === 'Dating' && dad && dad.group === 'family' && dad.close === 60, `people: Nanxing (${nx && nx.stage}, ${nx && nx.close}), Dad (${dad && dad.close})`);
 ok(!en.people.some((p) => p.id === 'gunian' || p.id === 'didi'), 'only people he has met; no apps');
 ok(en.people.every((p) => GROUPS[p.group]) && zh.people.find((p) => p.id === 'yuan').role === '建筑师、城市空间研究者，外滩老楼修缮', 'every person has a group; roles in Chinese');
+{
+  let attempts = 0, closed = 0, errors = 0, opened = '';
+  const panel = lazyProfile({ onClose: () => closed++ }, () => errors++, async () => {
+    if (++attempts === 1) throw new Error('offline');
+    return { createProfile: () => ({ open(tab) { opened = tab; } }) };
+  });
+  ok(attempts === 0, 'loading the game does not request the profile');
+  await panel.open();
+  ok(!panel.isOpen && errors === 1 && closed === 1, 'a failed download releases controls');
+  const retry = panel.open('craft');
+  ok(panel.open('tide') === retry, 'pending opens share a download');
+  panel.key('Escape');
+  await retry;
+  ok(!opened && closed === 2, 'a late download cannot reopen a dismissed profile');
+  panel.open('now');
+  ok(opened === 'now' && attempts === 2, 'the next open reuses the loaded profile');
+}
 console.log(failed ? `\n${failed} FAILED` : '\nall passed'); process.exit(failed ? 1 : 0);

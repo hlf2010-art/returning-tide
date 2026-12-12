@@ -51,6 +51,7 @@ export const S = {
 
   loading: { zh: '正在载入上海…', en: 'Loading Shanghai…' },
   begin: { zh: '走出去', en: 'Step out' },
+  retryStartup: { zh: '启动失败，点击重新加载', en: 'Could not start. Reload to retry' },
   failed: { zh: '无法启动（需要 WebGL2）', en: 'Could not start (WebGL2 needed)' },
   voices: { zh: '人物语音', en: 'Voices' }, voicesOriginal: { zh: '原声（普通话）', en: 'Original (Mandarin)' }, voicesDubbed: { zh: '配成我的语言', en: 'Dubbed (my language)' },
   ai: { zh: '自由对话 AI', en: 'Free conversation AI' }, aiAuto: { zh: '本地服务', en: 'Local server' }, aiBrowser: { zh: '浏览器内（下载约1GB）', en: 'In the browser (~1 GB download)' },
