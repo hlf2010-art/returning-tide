@@ -24,6 +24,8 @@ export function resolve(p, r = L.radius) {
     let moved = false;
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
+      // Use the current position: an earlier push may have moved us into another box.
+      if (p.x + r < b.minX || p.x - r > b.maxX || p.z + r < b.minZ || p.z - r > b.maxZ) continue;
       if (b.y1 !== undefined && p.y !== undefined && (p.y > b.y1 || p.y + 1.7 < b.y0)) continue;   // on another floor
       if (b.y1 === undefined && p.y !== undefined && p.y < -1.6 && b.tag !== 'metro') continue;    // underground: the street's things are overhead
       const cx = p.x < b.minX ? b.minX : p.x > b.maxX ? b.maxX : p.x;

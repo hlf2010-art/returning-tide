@@ -11,7 +11,7 @@ import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';
 import * as THREE from 'three';
 import { createRenderer } from './engine/renderer.js';
-import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, shouldDraw, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
+import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, shouldDraw, pauseFrameDue, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
 import { createPlayer } from './engine/player.js';
 import { createAudio } from './engine/audio.js';
 import { L, NJ, npcs as npcLayout } from './world/layout.js';
@@ -1729,6 +1729,8 @@ debug.hour = () => hourState;
 debug.mapState = () => mapState; debug.worldMap = () => worldMap; debug.setWaypoint = (w) => { waypoint = w; }; debug.getWaypoint = () => waypoint;
 debug.envInfo = () => ({ envAt, envWait, uuid: scene.environment && scene.environment.uuid, captures: envCaptures });
 
+const talkOptions = { shared: { reach: 4, cone: 0.82 } };
+let lastPauseDraw = -Infinity;
 let lastDraw = 0, lastFrameAt = performance.now(), lastCpu = 0;
 function frame(now) {
   // the frame-rate cap (settings): skip this display refresh if it comes too soon
@@ -1737,8 +1739,13 @@ function frame(now) {
     const iv = 1000 / gfx.fps; lastDraw = now - lastDraw > 2 * iv ? now : lastDraw + iv;   // on the beat, so 60 on a 144 Hz screen averages 60
   }
   const cpu0 = performance.now(), frameGap = now - lastFrameAt; lastFrameAt = now;     // (the liveliness numbers: frame time, main-thread time)
-  const dt = Math.min(debug.dtMax || 0.05, Math.max(0, (now - last) / 1000)); last = now; t += dt;   // dtMax: tools only (slow software GL)
+  const dt = Math.min(debug.dtMax || 0.05, Math.max(0, (now - last) / 1000)); last = now;   // dtMax: tools only (slow software GL)
   pad.update(dt);
+  if (mode === 'pause') {
+    if (!pauseFrameDue(now, lastPauseDraw)) return;
+    lastPauseDraw = now;
+  } else lastPauseDraw = -Infinity;
+  t += dt;
   if (!world) return;
   if (mode === 'bench') { if (shotRun) shotsFrame(now); else benchFrame(now); }
 
@@ -1921,9 +1928,9 @@ function frame(now) {
       const hit = !phone.isOpen && pickTarget(camera.position, _d, [{ id: 'nephew', x: nv.x, y: nv.y, z: nv.z, reach: WITNESS.reach, cone: WITNESS.cone }], colliders);
       if (nephewSeen.step(dt, !!hit)) mission1.witness();
     }
-    const tl = talkables(), tc = tl.map((q, i) => ({ id: String(i), x: q.x, y: q.y, z: q.z, reach: 4.0, cone: 0.82 }));
-    const tp = pickTarget(camera.position, _d, tc, colliders);
-    talkTarget = tp ? tl[Number(tp.id)] : null;
+    const tl = talkables();
+    const tp = pickTarget(camera.position, _d, tl, colliders, talkOptions);
+    talkTarget = tp ? tl[tp.id] : null;
   } else talkTarget = null;
   const place = target && places.find((p) => p.owns(target.id));
   const talkName = talkTarget && PERSONAS[talkTarget.persona] ? (getLang() === 'zh' ? PERSONAS[talkTarget.persona].zh : PERSONAS[talkTarget.persona].en) : null;
@@ -1978,7 +1985,7 @@ function frame(now) {
   R.composer.render(dt);
   world.photo.afterRender();                                                          // a photo is read off the frame just drawn
   world.moments.afterRender();
-  if (mode !== 'bench') R.tick();                                                    // (the benchmark measures your settings as they are)
+  if (mode !== 'bench') R.tick(mode === 'pause');                                                    // (the benchmark measures your settings as they are)
   updateTips(dt);
   if (liveliness) { liveliness.frame(frameGap, performance.now() - cpu0); liveOverlay.update(dt, () => liveliness.snapshot()); }
   lastCpu = performance.now() - cpu0;

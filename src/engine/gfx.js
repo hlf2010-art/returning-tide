@@ -69,6 +69,11 @@ export function shouldDraw(sinceLast, fps) {
   return sinceLast >= 1000 / fps - 1.5;            // a little slack so 60 on a 60 Hz screen never skips
 }
 
+// Poll input normally, but refresh the 3D background at most eight times a second.
+export function pauseFrameDue(now, lastPauseDraw) {
+  return now - lastPauseDraw >= 125;
+}
+
 // the tree detail step (world/trees.js setQuality: 0 full .. 5 trunks only) for a level of detail
 export const treeStep = (g, drop = 0) => Math.min(5, ({ ultra: 0, high: 0, medium: 1, low: 4 }[g.lod] ?? 1) + (drop >= 4 ? 2 : 0));
 
