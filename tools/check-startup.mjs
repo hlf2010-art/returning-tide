@@ -23,3 +23,42 @@ assert.ok(!files(title).some((file) => /\/(three|engine|city)-/.test(file)), 'He
 assert.ok(manifest['src/ui/profile.js']?.isDynamicEntry && !game.has('src/ui/profile.js'), 'Profile should load on demand');
 assert.ok(!files(game).some((file) => /\/(lujiazuiBuild|metroFolk|lib)-/.test(file)), 'District or WebLLM loaded eagerly');
 console.log(`Title JS: ${size(title)} bytes. With game: ${size(new Set([...title, ...game]))} bytes.`);
+
+// Check final offsets and payloads in the files actually shipped, including
+// uncompressed views (images, index buffers) moved by the packer.
+const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
+await MeshoptDecoder.ready;
+function readGlb(path) {
+  const data = readFileSync(path);
+  const end = 20 + data.readUInt32LE(12);
+  assert.equal(data.readUInt32LE(8), data.length);
+  const { bufferViews } = JSON.parse(data.subarray(20, end));
+  const bin = data.subarray(end + 8);
+  return bufferViews.map(view => {
+    const ext = view.extensions?.EXT_meshopt_compression;
+    const { byteOffset = 0, byteLength } = ext || view;
+    const bytes = bin.subarray(byteOffset, byteOffset + byteLength);
+    if (!ext) return bytes;
+    const decoded = Buffer.alloc(view.byteLength);
+    MeshoptDecoder.decodeGltfBuffer(decoded, ext.count, ext.byteStride, bytes, ext.mode, ext.filter);
+    return decoded;
+  });
+}
+const people = JSON.parse(readFileSync('dist/people/people.json'));
+const models = new Map();
+for (const role of [...Object.values(people.cast), ...Object.values(people.clips)]) {
+  models.set(role.file, role.bytes);
+  if (role.head) models.set(role.head, role.headBytes);
+}
+let original = 0, shipped = 0;
+for (const [file, bytes] of models) {
+  const source = 'public/people/' + file, output = 'dist/people/' + file;
+  const before = readGlb(source), after = readGlb(output);
+  assert.equal(statSync(output).size, bytes, file);
+  assert.equal(before.length, after.length, file);
+  before.forEach((view, i) => assert.ok(view.equals(after[i]), file + ' view ' + i));
+  original += statSync(source).size;
+  shipped += bytes;
+}
+assert.ok(shipped > 0 && shipped <= original);
+console.log('Verified ' + models.size + ' character and animation GLBs, ' + shipped + ' bytes.');

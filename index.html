@@ -158,8 +158,11 @@
           '<p style="opacity:.8">This browser can\'t run the game (' + why + '). Please update Safari (through a macOS update), or use Chrome or Edge.</p></div>';
         document.body.appendChild(d);
       }
-      var c = document.createElement('canvas'), gl = null;
-      try { gl = c.getContext('webgl2'); } catch (e) {}
+      // This probe creates the game's real context: three.js reuses it. Keep these attributes equal to what
+      // WebGLRenderer asks for (r187: alpha true, antialias false, depth, no stencil, premultiplied alpha)
+      // plus renderer.js's powerPreference; MSAA comes from the render targets, not the canvas.
+      var c = document.getElementById('view'), gl = null;
+      try { gl = c.getContext('webgl2', { alpha: true, antialias: false, powerPreference: 'high-performance' }); } catch (e) {}
       if (!gl) document.addEventListener('DOMContentLoaded', function () { tell('no WebGL2'); });
       window.addEventListener('error', function (e) { if (e && e.error instanceof SyntaxError || /SyntaxError|Unexpected/.test(e && e.message || '')) tell('JavaScript too old'); });
     })();

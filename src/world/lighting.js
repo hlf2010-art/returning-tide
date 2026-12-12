@@ -48,7 +48,10 @@ export function createLighting(scene, lanterns, extra = []) {
   }
   for (const l of lanterns) { halos.push(l.x, l.y - 0.38, l.z + l.n * 0.4); source(l.x, l.y - 0.45, l.z + l.n * 0.55, 20, 20, WARM, 1.35); }
   source(-69.2, 2.1, -L.street.halfW + 1.3, 9, 13, new THREE.Color(1.0, 0.85, 0.62), 1.4, false);   // shop window spill
-  for (const e of extra) source(e.x, e.y, e.z, e.intensity, e.distance, e.color || WARM, e.angle || 1.3, !!e.out, e.on || null);
+  function addLights(list) {
+    for (const e of list) source(e.x, e.y, e.z, e.intensity, e.distance, e.color || WARM, e.angle || 1.3, !!e.out, e.on || null);
+  }
+  addLights(extra);
   for (const x of [-112, -134, -156]) halos.push(x, 4, x % 4 ? 6 : -6);                // lamps beyond the hoarding
 
   const lights = [];
@@ -90,7 +93,7 @@ export function createLighting(scene, lanterns, extra = []) {
   scene.add(group);
 
   return {
-    group, sources,
+    group, sources, addLights,
     // Hand the real lights to the lamps nearest the camera. Each light's strength also
     // falls to zero as it approaches the cut-off rank, so swaps never pop.
     update(cam, dt = 1 / 60) {

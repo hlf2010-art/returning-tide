@@ -1,0 +1,36 @@
+# Measuring scene startup
+
+Run `npm ci`, `npm test` and `npm run test:startup`. The last command
+builds the production bundle, checks the initial import graph and compares
+every character GLB buffer view with its source after decoding. The build
+packs the cast and animation files listed in `people.json` with Meshopt.
+Keep `public/people` as the source of truth. Deploy the generated manifest,
+models and JavaScript together. The development server uses the originals.
+
+Use `npm run preview` to measure the production build. Keep the viewport,
+graphics settings, language and crowd settings fixed between runs. Use a
+fresh browser profile for cold loads. Record several runs and compare
+medians separately for cold and warm caches.
+
+The Performance panel shows the game's User Timing marks. In the console,
+inspect them with
+
+```js
+console.table(performance.getEntriesByType('mark')
+  .filter(m => m.name.startsWith('tide-'))
+  .map(m => ({ mark: m.name, ms: Math.round(m.startTime) })))
+```
+
+- `tide-title` records title setup. Use the browser paint entries for paint timing.
+- `tide-start` starts the world loader. The cast downloads while streets
+  are built. The gap from `tide-streets` to `tide-people` measures the
+  remaining wait for the cast.
+- `tide-capture-start` and `tide-capture-end` bracket the environment probe.
+- `tide-compile` starts shader preparation for the initial view.
+  `tide-ready` records when the entry controls become available. GPU work
+  can still be pending. Check the first rendered frames separately.
+
+For a travel smoke test, take the Peace Hotel lift to the sixth floor and
+travel to the Yangpu makerspace. Check the room, workbench and lighting on
+first entry and on return. The two interiors are built on demand and retained
+for later visits. Their JavaScript is still in the game bundle.
