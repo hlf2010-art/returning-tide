@@ -63,7 +63,7 @@ import { createDawn } from './world/dawn.js';
 import { createMoments, MOMENT_QUESTS, MOMENT_NAMES } from './world/moments.js';
 import { createWorldMap } from './ui/worldMap.js';
 import { createGamepad } from './engine/gamepad.js';
-import { createSaves, currentSlot, slotKey } from './ui/saves.js';
+import { createSaves, currentSlot, readSlot, slotKey } from './ui/saves.js';
 import { createTips } from './ui/tips.js';
 import { createControlsHelp } from './ui/controlsHelp.js';   // the Controls page (title screen and pause menu)
 import { BENCH_SECONDS, BENCH_WARMUP, BENCH_HOUR, benchAt, benchStats, HERO_SHOTS, SHOT_SETTLE, SHOT_MEASURE, frameSummary, sampleSummary, shotsReport } from './engine/bench.js';
@@ -1055,9 +1055,10 @@ const PROMPTS = {
 const _player = { x: 0, z: 0, vx: 0, vz: 0 };
 let pedBoxes = [], crowdBoxes = [], ebikeBoxes = [], bumps = null;
 // ---- the protagonist's life and phone (engine/life.js, world/agenda.js, ui/phone) ----
-const LIFE_KEY = slotKey(currentSlot());   // the slot you're playing (ui/saves.js); slot 1 is the original save
-let life = null;
-try { life = params.has('fresh') ? null : lifeLoad(localStorage.getItem(LIFE_KEY)); } catch { life = null; }
+const playingSlot = currentSlot();
+const LIFE_KEY = slotKey(playingSlot);   // the slot you're playing (ui/saves.js); slot 1 is the original save
+const initialSlot = params.has('fresh') ? { life: null, damaged: false } : readSlot(playingSlot, lifeLoad);
+let life = initialSlot.life;
 if (!life) { life = createLife(); setupThreads(life); initYear(life); } else addVoicemail(life, { atEnd: true });   // a new game is a year long (engine/year.js); older saves keep their six days (and get Old Zhou's voicemail)
 clueRead = !!life.flags.clueRead;   // the missing-person notice, read in an earlier session
 if (params.has('legacy') && params.has('fresh')) delete life.flags.year;   // tools: a new six-day game, as before the year existed
@@ -1069,16 +1070,29 @@ function titleChoice() { const ng = document.getElementById('new-game'), saved =
   if (ng && saved && !params.has('fresh')) {
     const label = () => { ng.textContent = getLang() === 'zh' ? '新的开始' : 'New game'; };
     label(); onLang(label); ng.style.display = '';
-    const wait = setInterval(() => { const b = document.getElementById('begin'); if (b && !b.disabled) { clearInterval(wait); b.textContent = getLang() === 'zh' ? `继续 · 第 ${life.clock.day} 天 ${lifeClock(life.clock.minute)}` : `Continue · day ${life.clock.day}, ${lifeClock(life.clock.minute)}`; } }, 300);
+    const wait = setInterval(() => { const b = document.getElementById('begin'); if (b && !b.disabled) { clearInterval(wait); if (initialSlot.damaged) return; b.textContent = getLang() === 'zh' ? `继续 · 第 ${life.clock.day} 天 ${lifeClock(life.clock.minute)}` : `Continue · day ${life.clock.day}, ${lifeClock(life.clock.minute)}`; } }, 300);
     ng.addEventListener('click', () => { if (!confirm(getLang() === 'zh' ? '从头开始？现在的存档会被清掉。' : 'Start over? The saved game will be cleared.')) return; try { localStorage.removeItem(LIFE_KEY); } catch { /* */ } location.reload(); });
   } }
 titleChoice();
-const saveLife = () => { if (BENCH_URL) return; try { localStorage.setItem(LIFE_KEY, lifeSave(life)); if (saves) saves.touched(); } catch { /* private mode: no saving */ } };
-// the pause menu's saves panel: three slots, copy / load / export / import
-saves = createSaves({ getLife: () => life, serialize: lifeSave, deserialize: lifeLoad,
+let saveFailed = false;
+function saveLife() {
+  if (BENCH_URL || !saves) return;
+  const ok = saves.autosave();
+  if (!ok && !saveFailed) hud.toast(saves.damaged
+    ? (getLang() === 'zh' ? '原存档无法读取，已保留不动；本局不会自动保存。详见存档菜单。' : 'Your save couldn\'t be read and was left untouched; this game won\'t autosave. See Saves.')
+    : (getLang() === 'zh' ? '自动保存失败，请在存档菜单导出当前进度。' : 'Autosave failed. Export your progress in Saves.'), 6);
+  saveFailed = !ok;
+}
+saves = createSaves({ playingSlot, damaged: initialSlot.damaged, getLife: () => life, serialize: (L) => lifeSave(L, phone.ringingScript), deserialize: lifeLoad,
   describe: (L) => { const c = currentStep(L, QUESTS); const q = c ? QT(c.quest.title) : ''; return `${yearDate(L, getLang())} · ${lifeClock(L.clock.minute)}${q ? ` · ${q}` : ''}`; },
-  onLoad: () => { location.reload(); } });
-let lifeSaveIn = 5, pendingCalls = [], cupFor = 0, wasDusk = null;
+  onLoad: () => {
+    const url = new URL(location.href);
+    for (const key of ['fresh', 'legacy', 'hour']) url.searchParams.delete(key);
+    if (url.href === location.href) location.reload();
+    else location.replace(url.href);
+  } });
+const pendingCalls = life.pendingCalls ||= [];
+let lifeSaveIn = 5, cupFor = 0, wasDusk = null;
 const phone = createPhone({
   getLife: () => life, calls: CALLS, audio, voice, llm,
   ride: {
