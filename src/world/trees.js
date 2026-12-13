@@ -324,6 +324,32 @@ function patchLeaves(shader, depth = false) {
   }
 }
 
+// Tree vertices and bounds are in world coordinates. Use the near edge of
+// the cluster and a dead band so walking along a boundary won't flicker.
+export function updateTreeDetail(mesh, level, eye) {
+  const lod = mesh.userData.lod;
+  const sphere = mesh.isInstancedMesh ? mesh.boundingSphere : mesh.geometry.boundingSphere;
+  const distance = eye ? sphere.distanceToPoint(eye) : 0;
+  const far = distance > (lod.far ? 115 : 135);
+  if (lod.far === far && lod.level === level) return;
+  lod.far = far;
+  lod.level = level;
+  if (!mesh.isInstancedMesh) {
+    mesh.geometry.setDrawRange(0, far || level > 3 ? lod.trunkTris : lod.allTris);
+    return;
+  }
+  const fraction = level <= 1 ? 1 : level <= 3 ? 0.65 : 0.4;
+  mesh.count = Math.max(1, Math.round(lod.all * fraction * (far ? 0.55 : 1)));
+  // Scale just the four vertices of the unit card, never the instance
+  // translations. The depth pass uses the same card as the colour pass.
+  const pos = mesh.geometry.attributes.position;
+  const size = far ? 1.25 : 1;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXY(i, Math.sign(pos.getX(i)) * size / 2, pos.getY(i) ? size : 0);
+  }
+  pos.needsUpdate = true;
+}
+
 // ---- the trees -------------------------------------------------------------------------------
 // specs: [{ x, y, z, h, species: 'plane' | 'camphor', seed, bare?: 0..1 (fraction of twigs leafless) }]
 export function createTrees(specs, { wetBoost = null } = {}) {
@@ -412,18 +438,15 @@ export function createTrees(specs, { wetBoost = null } = {}) {
     group,
     // quality step (renderer ladder): fewer leaf cards (each drawn a little larger) and no twigs
     // when the frame budget is tight
-    setQuality(level) {
+    setQuality(level, eye) {
       const frac = level <= 1 ? 1 : level <= 3 ? 0.65 : 0.4;
       windUniforms.uLeafScale.value = 1 / Math.sqrt(frac) ** 0.6;
-      group.children.forEach((c) => {
-        if (c.isInstancedMesh) c.count = Math.max(1, Math.round(c.userData.lod.all * frac));
-        else c.geometry.setDrawRange(0, level <= 3 ? c.userData.lod.allTris : c.userData.lod.trunkTris);
-      });
+      for (const mesh of group.children) updateTreeDetail(mesh, level, eye);
     },
     update(t, wind, rain = 0, dir = null) {
       windUniforms.uWindTime.value = t; windUniforms.uWind.value = wind; windUniforms.uWindRain.value = rain;
       if (dir) windUniforms.uWindDir.value.set(dir[0], dir[1]);
     },
-    stats() { const s = {}; group.children.forEach((c) => { s[c.name] = c.isInstancedMesh ? c.count : c.geometry.index.count / 3; }); return s; },
+    stats() { const s = {}; group.children.forEach((c) => { s[c.name] = c.isInstancedMesh ? c.count : Math.min(c.geometry.drawRange.count, c.geometry.index.count) / 3; }); return s; },
   };
 }
