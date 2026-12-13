@@ -7,6 +7,7 @@
 //     body keeps walking (or standing);
 //   - world-space anchors at the chest and both hands for props (pouch, umbrella, phone).
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { createSprings } from './springs.js';
@@ -1239,10 +1240,10 @@ export async function loadPeople(base = './people/', { lean = false, extras = tr
   const manifest = await res.json();
   // the crowd's extra bodies (extra: true, 2026-11-27) stay at home on Crowds Low: ~30 MB less to load
   if (!extras) for (const r of Object.keys(manifest.cast)) if (manifest.cast[r].extra) delete manifest.cast[r];
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   // A separate parser keeps the named cast intact. Skip normal textures before
   // GLTFLoader decodes them, rather than disposing the images after loading.
-  const leanLoader = new GLTFLoader().register((parser) => ({
+  const leanLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register((parser) => ({
     name: 'TideLeanCrowd',
     beforeRoot() {
       for (const material of parser.json.materials || []) delete material.normalTexture;
@@ -1323,6 +1324,32 @@ export function cullPeople(eye) {
 }
 export const livePeople = () => LIVE.size;
 
+// Split immutable tracks once per cast clip set. Binding all actions eagerly
+// would allocate thousands of unused interpolants for idle background actors.
+const splitCache = new WeakMap();
+export function splitActions(clips, hand, mixer) {
+  let sets = splitCache.get(clips);
+  if (!sets) { sets = new Map(); splitCache.set(clips, sets); }
+  if (!sets.has(hand)) {
+    const re = ARM(hand);
+    sets.set(hand, clips.map(({ name, duration, tracks }) => {
+      const body = [], arm = [];
+      for (const track of tracks) (re.test(boneOf(track)) ? arm : body).push(track);
+      return [new THREE.AnimationClip(name, duration, body), new THREE.AnimationClip(name + ':arm', duration, arm)];
+    }));
+  }
+  const base = {}, arm = {};
+  function bindOnUse(pool, name, clip) {
+    let action;
+    Object.defineProperty(pool, name, { enumerable: true, get: () => action ||= mixer.clipAction(clip) });
+  }
+  for (const [body, limb] of sets.get(hand)) {
+    bindOnUse(base, body.name, body);
+    bindOnUse(arm, body.name, limb);
+  }
+  return { base, arm };
+}
+
 export function createPerson(people, role) {
   const cast = people.manifest.cast[role], sex = cast.sex, kid = cast.child ? childClips(people, role) : null;
   const speeds = kid ? kid.speeds : people.manifest.clips[sex].speeds, CLIPS = kid ? kid.clips : people.clips[sex];
@@ -1343,14 +1370,8 @@ export function createPerson(people, role) {
   });
   const mixer = new THREE.AnimationMixer(root), armOut = (cast.armOut || 0) * Math.PI / 180;
   const springs = createSprings(root);                                   // skirts, hair, hems that swing (tools/cloth/)
-  const hand = people.umbrellaHand[sex], armRe = ARM(hand);
-  const base = {}, arm = {};
-  for (const clip of CLIPS) {
-    // every clip split in two: the body without the umbrella arm, and that arm alone
-    const body = new THREE.AnimationClip(`${clip.name}`, clip.duration, clip.tracks.filter((t) => !armRe.test(boneOf(t))));
-    const armOnly = new THREE.AnimationClip(`${clip.name}:arm`, clip.duration, clip.tracks.filter((t) => armRe.test(boneOf(t))));
-    base[clip.name] = mixer.clipAction(body); arm[clip.name] = mixer.clipAction(armOnly);
-  }
+  const hand = people.umbrellaHand[sex];
+  const { base, arm } = splitActions(CLIPS, hand, mixer);
   const umbArm = arm.umbrella;
   let current = null, umbrellaW = 0;
   function play(name, fade = 0.35) {

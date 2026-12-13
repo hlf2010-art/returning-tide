@@ -1,4 +1,17 @@
 import { defineConfig } from 'vite';
+import { resolve } from 'node:path';
+
+// Work on Vite's copied assets only. The dev server keeps serving the originals.
+const packCast = {
+  name: 'pack-cast', apply: 'build',
+  async writeBundle(output) {
+    if (!output.dir) return;
+    const dir = resolve(output.dir, 'people');
+    if (dir === resolve('public/people')) throw new Error('Refusing to pack source models');
+    const { packPeople } = await import('./tools/pack-people.mjs');
+    await packPeople(dir);
+  },
+};
 
 // The bundled CJK webfonts ship as woff2 + woff. Every browser that can run this game
 // (WebGL2) reads woff2, so drop the woff fallbacks and halve the size of dist/.
@@ -16,7 +29,7 @@ import { rmSync } from 'node:fs';
 const noLocalModels = { name: 'no-local-models', apply: 'build', closeBundle() { rmSync('dist/models/local', { recursive: true, force: true }); } };
 
 export default defineConfig({
-  plugins: [woff2Only, noLocalModels],
+  plugins: [woff2Only, noLocalModels, packCast],
   build: {
     chunkSizeWarningLimit: 1200, target: ['es2020', 'safari14'],   // older Safari (macOS Big Sur) too
     // Keep the title independent of the city, even where game modules

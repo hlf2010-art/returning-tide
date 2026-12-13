@@ -310,8 +310,8 @@ function lanternTex() {
 // hundred are drawn from the four sign faces, squared and stretched toward the seal manner). Returns { map,
 // normalMap, redraw } (redraw once the faces have loaded).
 function longevityRelief() {
-  const N = 1024, mk = () => { const c = document.createElement('canvas'); c.width = c.height = N; return [c, c.getContext('2d')]; };
-  const [c, x] = mk(), [hc, h] = mk(), [nc, n] = mk();
+  const N = 1024, mk = (willReadFrequently = false) => { const c = document.createElement('canvas'); c.width = c.height = N; return [c, c.getContext('2d', { willReadFrequently })]; };
+  const [c, x] = mk(), [hc, h] = mk(true), [nc, n] = mk();
   const map = new THREE.CanvasTexture(c), normalMap = new THREE.CanvasTexture(nc); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = normalMap.anisotropy = 8;
   const faces = [SIGN_FONTS.kai, SIGN_FONTS.song, SIGN_FONTS.wei, SIGN_FONTS.hei];
   const draw = () => {
@@ -351,16 +351,17 @@ function longevityRelief() {
     // the normal map from the height
     const H = h.getImageData(0, 0, N, N).data, out = n.createImageData(N, N), o = out.data;
     for (let yy = 0; yy < N; yy++) for (let xx = 0; xx < N; xx++) {
-      const at = (a, b) => H[((Math.min(N - 1, Math.max(0, b))) * N + Math.min(N - 1, Math.max(0, a))) * 4];
-      const dx = (at(xx + 1, yy) - at(xx - 1, yy)) / 255, dy = (at(xx, yy + 1) - at(xx, yy - 1)) / 255, i = (yy * N + xx) * 4;
-      const nx = -dx * 2.2, ny = dy * 2.2, l = Math.hypot(nx, ny, 1);
+      const i = (yy * N + xx) * 4;
+      const dx = (H[xx < N - 1 ? i + 4 : i] - H[xx ? i - 4 : i]) / 255;
+      const dy = (H[yy < N - 1 ? i + N * 4 : i] - H[yy ? i - N * 4 : i]) / 255;
+      const nx = -dx * 2.2, ny = dy * 2.2, l = Math.sqrt(nx * nx + ny * ny + 1);
       o[i] = (nx / l * 0.5 + 0.5) * 255; o[i + 1] = (ny / l * 0.5 + 0.5) * 255; o[i + 2] = (1 / l * 0.5 + 0.5) * 255; o[i + 3] = 255;
     }
     n.putImageData(out, 0, 0);
     map.needsUpdate = true; normalMap.needsUpdate = true;
   };
-  draw();
-  loadSignFonts().then(draw);
+  // Font loads settle even on fallback. Generate the two maps just once.
+  loadSignFonts().then(draw, draw);
   return { map, normalMap };
 }
 const signTex = (lines, { bg = '#1a1510', fg = '#d9b46a', w = 512, h = 128 } = {}) => canvasTex(w, h, (x) => {

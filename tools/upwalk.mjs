@@ -23,13 +23,16 @@ await p.keyboard.press('KeyE'); await p.waitForTimeout(1500);
 let s = await S(); ok(s.y < 1, 'no key card: the guard keeps you down here');
 // key, then up
 await p.evaluate(() => { window.__bund.life.flags.hotelKey = true; }); await p.keyboard.press('KeyE');
-await p.waitForTimeout(800); s = await S(); ok(s.mode === 'travel', 'the lift: a fade');
+// the attendant calls it; once the doors are open you step in
+let rode = false;
+for (let i = 0; i < 60 && !rode; i++) { await p.waitForTimeout(500); rode = (await S()).mode === 'travel' || (await S()).y > 20; if (!rode && i > 4) await walk(0.3); }
+ok(rode, 'the lift: called, in through the doors, a fade');
 await settle(); s = await S();
 ok(Math.abs(s.y - 23.5) < 0.05 && s.z < -240, `up on the sixth floor (y=${s.y.toFixed(2)}, z=${s.z.toFixed(1)})`);
 await p.waitForTimeout(1500); await shot('lobby');
 // down the corridor (the hall's pillars are not up here)
-await p.evaluate(() => window.__bund.player.teleport(-44.5, -239.6, Math.PI, 0, 23.5)); await walk(9);
-s = await S(); ok(s.z > -233 && Math.abs(s.y - 23.5) < 0.05, `along the corridor (z=${s.z.toFixed(1)}, y=${s.y.toFixed(2)})`);
+await p.evaluate(() => window.__bund.player.teleport(-44.5, -239.6, Math.PI, 0, 23.5)); for (let i = 0; i < 8; i++) { await walk(3); s = await S(); if (s.z > -233) break; }   // headless frame rates vary
+ ok(s.z > -233 && Math.abs(s.y - 23.5) < 0.05, `along the corridor (z=${s.z.toFixed(1)}, y=${s.y.toFixed(2)})`);
 await walk(14); s = await S(); ok(s.z < -221.2 && s.z >= -222.6, `the hoarding stops you (z=${s.z.toFixed(1)})`);
 await shot('corridor');
 // 612: shut, then the key card
