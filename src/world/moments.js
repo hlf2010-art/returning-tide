@@ -17,7 +17,7 @@
 // something else. Off for measurement tools (?q=) unless ?moments.
 import * as THREE from 'three';
 import { createPerson } from './people.js';
-import { groundHeight, METRO, NJ, L as LAYOUT, addDynamicCollider } from './layout.js';
+import { groundHeight, METRO, NJ, L as LAYOUT, acquireNpcBox, releaseNpcBox } from './layout.js';
 import { blocked } from '../engine/crowd.js';
 import { questState } from '../engine/quests.js';
 import { receive, pay } from '../engine/life.js';
@@ -140,14 +140,14 @@ export function createMoments({ scene, people, player, camera, canvas, hud, audi
     const p = createPerson(people, role);
     p.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(p.root);
-    const a = { p, kid: !!(people.manifest.cast[role] || {}).child, x, z, y: groundHeight(x, z, 9), h, goal: null, speed: 1.25, stopAt: 0.5, anim: 'idle', look: null, v: 0, box: addDynamicCollider('npc'), follow: false };
+    const a = { p, kid: !!(people.manifest.cast[role] || {}).child, x, z, y: groundHeight(x, z, 9), h, goal: null, speed: 1.25, stopAt: 0.5, anim: 'idle', look: null, v: 0, box: acquireNpcBox(), follow: false };
     p.root.position.set(a.x, a.y, a.z); p.root.rotation.y = h;
     return a;
   }
   function drop(a) {
     if (!a) return;
-    scene.remove(a.p.root); a.p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
-    a.box.minX = a.box.maxX = 1e6;
+    a.p.dispose();
+    releaseNpcBox(a);
   }
   function stepActor(a, dt, pp) {
     let moving = false;

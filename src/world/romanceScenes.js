@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import '../ui/romance.css';
 import { createPerson } from './people.js';
 import { createSeatedPose } from './driverPose.js';
-import { groundHeight, addDynamicCollider, L as LAY } from './layout.js';
+import { groundHeight, acquireNpcBox, releaseNpcBox, L as LAY } from './layout.js';
 import { getLang } from '../ui/i18n.js';
 import { stamp, skipTo, clockText } from '../engine/life.js';
 import { slept } from '../engine/allot.js';
@@ -91,17 +91,17 @@ export function createRomanceScenes({ scene, people, player, hud, audio = null, 
     } else {
       a.h = Math.atan2(sp.face[0] - sp.x, sp.face[1] - sp.z);
       scene.add(p.root); p.root.position.set(a.x, a.y, a.z); p.root.rotation.y = a.h; p.play('idle', 0); p.update(0);
-      a.box = addDynamicCollider('npc'); Object.assign(a.box, { minX: a.x - 0.24, maxX: a.x + 0.24, minZ: a.z - 0.24, maxZ: a.z + 0.24, y0: a.y - 0.5, y1: a.y + 1.9, id: `heart:${who}` });
+      a.box = acquireNpcBox(); Object.assign(a.box, { minX: a.x - 0.24, maxX: a.x + 0.24, minZ: a.z - 0.24, maxZ: a.z + 0.24, y0: a.y - 0.5, y1: a.y + 1.9, id: `heart:${who}` });
       const prop = PROPS[`${who}:${spotId}`]; if (prop) { const g = prop(a); scene.add(g); a.props.push(g); }
     }
     return a;
   }
   function drop(who) {
     const a = actors[who]; if (!a) return;
-    if (a.frame) scene.remove(a.frame); else scene.remove(a.p.root);
+    if (a.frame) scene.remove(a.frame);
     for (const g of a.props) { scene.remove(g); g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
-    a.p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
-    if (a.box) a.box.minX = a.box.maxX = a.box.minZ = a.box.maxZ = 1e6;
+    a.p.dispose();
+    releaseNpcBox(a);
     delete actors[who];
   }
   const headOf = (a) => { const v = new THREE.Vector3(); if (a.p.bones.head) a.p.bones.head.getWorldPosition(v); else v.set(a.x, a.y + 1.6, a.z); return v; };

@@ -205,7 +205,7 @@ export function createTrams({ scene, people, audio, addCollider, rnd = Math.rand
     t.mk = mk;
   }
   function alight(t) {
-    for (const r of [t.driver, ...t.riders]) if (r) { group.remove(r.p.root); r.p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); }
+    for (const r of [t.driver, ...t.riders]) if (r) r.p.dispose();
     t.driver = null; t.riders = []; t.boarding = [];
   }
   // sit someone on a bench (world space, after their idle clip): pelvis on the seat, thighs forward,

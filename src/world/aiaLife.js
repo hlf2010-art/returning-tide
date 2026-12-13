@@ -198,7 +198,7 @@ export function createAiaLife({ scene, people, hud, getLife = null }) {
   }
   const take = (name) => { const q = actor(name); if (q) { q.ctrl = true; S.run.ctrl.add(name); } return q; };
   function spawn(name, role, x, z, yaw, dress) { const q = standing(name, role, x, z, yaw, dress, E); if (q) { q.ctrl = true; S.run.spawned.push(name); } return q; }
-  function despawn(name) { const q = E[name]; if (!q) return; group.remove(q.p.root); q.p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); group.remove(q.blob); if (q.held) group.remove(q.held); delete E[name]; }
+  function despawn(name) { const q = E[name]; if (!q) return; q.p.dispose(); group.remove(q.blob); if (q.held) group.remove(q.held); delete E[name]; }
   // up from a chair to the right of it, and back down
   function standUp(name) {
     const q = take(name); if (!q || q.mode !== 'seated') return;
