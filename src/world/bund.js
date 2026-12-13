@@ -9,6 +9,7 @@ import { towerAtlas } from './skyline.js';
 import { DOOR_COL, RUSTIC_WIN, DOOR_TOP } from './textures.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { asLight } from './dayNight.js';
+import { skylineGlass } from './facade.js';
 
 // ---- the classical kit, modelled in Blender (tools/blender/bund_kit.py, public/models/bund-kit.glb): an Attic
 // base, a fluted shaft, a Roman Doric capital, a moulded cornice, a vase baluster. Loaded before the Bund is built
@@ -389,7 +390,9 @@ function backdrop(group) {
   };
   add(-250, 150, 46, 190); add(-210, -120, 40, 130); add(-300, -20, 44, 160); add(-230, 300, 42, 140);
   add(-280, -260, 46, 170); add(-200, 30, 36, 96); add(-340, 220, 50, 150);
-  const mat = new THREE.MeshBasicMaterial({ map: towerAtlas(14, 0.5) }); mat.color.setScalar(0.8);
+  // by day curtain-wall glass like the far skyline's (it showed its night atlas all day: lit windows scattered over a
+  // navy box at noon, "a procedural lit-window texture", 2026-12-13 blind test); 3 m x 4 m cells, 64 to the atlas
+  const mat = skylineGlass(new THREE.MeshBasicMaterial({ map: towerAtlas(14, 0.5) }), [0.24, 0.3, 0.36], 0.2, { grid: [64, 64] }); mat.color.setScalar(0.8);
   group.add(b.mesh(mat, 'backdrop'));
   // crown on the tallest (a nod to the Bund Center's lotus): an open crown of ribs, floodlit gold at night and dull
   // metal by day, the sky showing between them (as one flat, evenly lit cream band it hung over the Customs House
