@@ -393,7 +393,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     if (b.lookMats.length) { for (const m of b.lookMats) setLookUniforms(m.userData.look, lk); } else if (b.bodyMat) coatOf(a.id, b.bodyMat.color);
     wearAccessories(b.kit, lk);
     if (midFade[id] > 0 && a.v > 0.2 && b.person.actions.base.walk) {         // (in step with how they were walking a moment ago)
-      b.person.play('walk', 0); b.person.actions.base.walk.time = midPhase[id] * b.person.actions.base.walk.getClip().duration;
+      b.person.play('walk', 0); b.person.actions.base.walk.time = b.person.actions.arm.walk.time = midPhase[id] * b.person.actions.base.walk.getClip().duration;
     }
     midFade[id] = 0; fading.delete(id); pendNear.delete(id);
   }
@@ -474,7 +474,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         if (a.gone || a.out || a.inside) { demote(id, b); nearSet.delete(id); continue; }
         root.position.set(a.x, a.y, a.z);
         let dh = a.heading - root.rotation.y; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
-        root.rotation.y += dh * Math.min(1, dt * 6);
+        root.rotation.y += dh * (1 - Math.exp(-6 * dt));
         const moving = a.v > 0.2;
         const act = a.state === 'act' ? a.act : null;
         const gesture = act === 'look' && a.gesture ? GESTURE[a.gesture] : null;
@@ -543,7 +543,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           const bk = mid.clipsOf(a.role);
           let yaw = midYaw[id]; if (Number.isNaN(yaw)) yaw = a.heading;
           let dh = a.heading - yaw; while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
-          midYaw[id] = yaw = yaw + dh * Math.min(1, dt * 6);
+          midYaw[id] = yaw = yaw + dh * (1 - Math.exp(-6 * dt));
           const moving = a.v > 0.2, act = a.state === 'act' ? a.act : null;
           let clip, t;
           if (moving) {

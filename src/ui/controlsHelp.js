@@ -2,6 +2,7 @@
 // the pause menu (Esc). Keyboard and mouse only for now; DEVICES is a list so a controller tab can be
 // added later as another entry with its own sections, without touching the page.
 import { getLang, onLang } from './i18n.js';
+import { bindMenu } from './menu.js';
 
 const T = (zh, en) => (getLang() === 'zh' ? zh : en);
 // a row: [keys (each one a key cap; '+' joins keys pressed together, '/' separates alternatives), zh, en]
@@ -72,14 +73,15 @@ export function createControlsHelp({ onClose } = {}) {
   }
   el.addEventListener('click', (e) => {
     const t = e.target.closest('[data-device]');
-    if (t) { device = t.dataset.device; render(); return; }
+    if (t) { device = t.dataset.device; render(); el.querySelector('[data-device].on')?.focus(); return; }
     if (e.target.closest('[data-close-controls]') || e.target === el) api.close();
   });
   onLang(() => { if (!el.classList.contains('hidden')) render(); });
+  const menu = bindMenu(el, onClose);
   const api = {
     get isOpen() { return !el.classList.contains('hidden'); },
-    open() { render(); el.classList.remove('hidden'); },
-    close() { if (el.classList.contains('hidden')) return; el.classList.add('hidden'); if (onClose) onClose(); },
+    open(trigger) { render(); menu.open(trigger); },
+    close: menu.close,
   };
   return api;
 }

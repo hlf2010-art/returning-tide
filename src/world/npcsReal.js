@@ -39,7 +39,7 @@ export function createRealNpcs(people) {
   function getSpeakerPosition(id) { const c = byId[id]; return c ? c.headOffset : npcLayout.pairFocus; }
 
   function update(t, dt, { activeSpeaker = null, interacting = false, playerPos = null, umbrella = 0, voice = null, eye = null } = {}) {
-    const k = Math.min(1, dt * 5.5);
+    const k = 1 - Math.exp(-5.5 * dt);
     for (const c of chars) {
       const speaking = activeSpeaker === c.id;
       if (speaking && !c.wasSpeaking) c.talkPick = 1 - c.talkPick;            // a different gesture set each line

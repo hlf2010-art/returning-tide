@@ -197,7 +197,7 @@ html[lang="zh-CN"] #settings .ph, html[lang="zh-CN"] #journal .ph, html[lang="zh
 #journal .sk .sn { display: flex; justify-content: space-between; font-size: 15px; } #journal .sk .sw { opacity: 0.7; font-size: 12px; margin: 2px 0 6px; }
 #journal .sk .bar { display: block; height: 3px; border-radius: 0; background: rgba(200, 163, 90, 0.15); overflow: hidden; } #journal .sk .bar i { display: block; height: 100%; background: var(--gold-fill); }
 #journal .sk .sp { font-size: 12px; margin-top: 6px; opacity: 0.85; }
-/* settings: room for the labels; choices never wrap into a second row */
+/* Keep choices together when the panel is wide enough. */
 #settings .panel { width: min(640px, 94vw) !important; }
 #settings .row > span:first-child { flex: 1 1 auto; padding-right: 14px; }
 #settings .seg { flex-wrap: nowrap; white-space: nowrap; }
@@ -215,6 +215,7 @@ html[lang="zh-CN"] #settings .ph, html[lang="zh-CN"] #journal .ph, html[lang="zh
 [data-ico]::before { content: ""; display: inline-block; width: 17px; height: 17px; margin-right: 10px; vertical-align: -3px; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 .ico-only { font-size: 0 !important; letter-spacing: 0 !important; }
 .ico-only::before { margin-right: 0 !important; width: 18px; height: 18px; vertical-align: middle; }
+[data-ico="keyboard"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20class%3D%22ico%20ico-keyboard%22%20viewBox%3D%220%200%2024%2024%22%20width%3D%2218%22%20height%3D%2218%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20aria-hidden%3D%22true%22%3E%3Crect%20x%3D%222.5%22%20y%3D%226%22%20width%3D%2219%22%20height%3D%2212%22%20rx%3D%221.5%22%2F%3E%3Cpath%20d%3D%22M6%2010h.01M9.5%2010h.01M13%2010h.01M16.5%2010h.01M6%2013.5h.01M18%2013.5h.01M8.5%2015h7%22%2F%3E%3C%2Fsvg%3E"); }
 [data-ico="monitor"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20width%3D%2218%22%20height%3D%2218%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%224.5%22%20width%3D%2218%22%20height%3D%2212%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M9%2020h6M12%2016.5V20%22%2F%3E%3C%2Fsvg%3E"); }
 [data-ico="play"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20width%3D%2218%22%20height%3D%2218%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%205.5v13l10.5-6.5z%22%2F%3E%3C%2Fsvg%3E"); }
 [data-ico="folder"] { --ico: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20width%3D%2218%22%20height%3D%2218%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3.5%207a2%202%200%20012-2h4l2%202.2h7a2%202%200%20012%202V17a2%202%200%2001-2%202h-13a2%202%200%2001-2-2z%22%2F%3E%3C%2Fsvg%3E"); }
@@ -374,9 +375,9 @@ html[lang="zh-CN"] #controls h3 { letter-spacing: 0.3em; }
 
 /* Keep the selected scale and actual buffer dimensions readable in portrait. */
 @media (max-width: 540px) {
-  #settings [data-body="graphics"] .row { flex-wrap: wrap; gap: 8px; }
-  #settings [data-body="graphics"] .seg { max-width: 100%; justify-content: flex-start; }
-  #settings [data-body="graphics"] .seg button { min-height: 36px; }
+  #settings .row { flex-wrap: wrap; gap: 8px; }
+  #settings .seg { flex-wrap: wrap; max-width: 100%; justify-content: flex-start; }
+  #settings .seg button { min-height: 36px; }
   #settings .slide { flex: 1 0 100%; flex-wrap: wrap; }
   #settings .slide input { flex: 1 1 90px; min-width: 70px; height: 32px; }
   #settings .slide output { margin-left: auto; }
@@ -393,3 +394,29 @@ html[lang="zh-CN"] #controls h3 { letter-spacing: 0.3em; }
 #recovery h2 { font: 600 1.5rem var(--rt-serif); color: var(--gold-2); }
 #recovery p { margin: 1rem 0; line-height: 1.6; }
 #recovery div { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.75rem; }
+
+/* Keep layout fixed while menus enter. A reversal continues from the current opacity. */
+@media (prefers-reduced-motion: no-preference) {
+  #pause .menu-col { animation: pause-in 180ms var(--ease); }
+  @keyframes pause-in { from { opacity: 0; transform: translate(-12px, -50%); } }
+  #settings, #controls, #saves {
+    transition: opacity 160ms ease-out;
+    transition: opacity 160ms ease-out, display 160ms allow-discrete;
+  }
+  #settings.hidden, #controls.hidden, #saves.hidden { pointer-events: none; opacity: 0; }
+  #settings .panel, #controls .panel, #saves .panel { transition: transform 180ms var(--ease); }
+  #settings.hidden .panel, #controls.hidden .panel, #saves.hidden .panel { transform: translateY(8px); }
+  @starting-style {
+    #settings, #controls, #saves { opacity: 0; }
+    #settings .panel, #controls .panel, #saves .panel { transform: translateY(8px); }
+  }
+  .mbtn:enabled:active, html body #entry#entry .actions .mbtn:enabled:active {
+    transform: translateY(1px); transition-duration: 60ms;
+  }
+}
+:is(#entry, #pause, #settings, #controls, #saves) button:focus-visible {
+  outline: 2px solid var(--gold-2) !important; outline-offset: -2px;
+}
+@media (max-width: 480px) {
+  #settings .panel, #controls .panel, #saves .panel { padding: 18px 14px !important; }
+}

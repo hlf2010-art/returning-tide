@@ -69,6 +69,14 @@ export function updateHead(h, dt, s) {
   // a little weight-shifting when standing still
   const idle = (1 - h.bob) * (Math.sin(h.t * 0.53) * 0.6 + Math.sin(h.t * 0.31 + 1.7) * 0.4);
 
+  // Keep the winded posture aligned with the avatar, without camera shake.
+  if (s.reducedMotion) {
+    h.x = h.rollOut = 0;
+    h.y = -bend * HEAD.bendDrop;
+    h.z = bend * HEAD.bendFwd;
+    h.pitch = -bend * HEAD.bendPitch;
+    return h;
+  }
   h.x = swayX + idle * 0.005;
   h.y = bobY + h.dip + breathe * breathAmp - bend * HEAD.bendDrop;
   h.z = bend * HEAD.bendFwd;
