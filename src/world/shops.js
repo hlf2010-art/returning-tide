@@ -7,6 +7,7 @@
 import { cup as makeCup } from './cups.js';
 import * as THREE from 'three';
 import { makeCanvas, tex, FONT } from './canvas.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { manner as M } from './layout.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
@@ -25,8 +26,21 @@ export function createManner(curbH, { x = MANNER.x, zWall = MANNER.zWall } = {})
   const g = new THREE.Group(); g.name = 'shop-manner';
   const D = MANNER.depth, W = MANNER.width, y0 = curbH, zf = zWall + D;          // zf: the glass line, out on the pavement
   const black = std({ color: 0x121314, roughness: 0.45, metalness: 0.6 });
+  black.side = THREE.DoubleSide;
   const white = std({ color: 0xf2f2ef, roughness: 0.35, emissive: 0xffffff, emissiveIntensity: 0.08 });
-  const add = (geo, mat, px, py, pz) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); g.add(m); return m; };
+  // Group static opaque fixtures by material. Glass and bottles keep
+  // individual sort positions, and the animated baristas are separate.
+  const fixtures = new Map();
+  const add = (geo, mat, px, py, pz) => {
+    if (mat.transparent) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(px, py, pz);
+      g.add(m);
+      return m;
+    }
+    if (!fixtures.has(mat)) fixtures.set(mat, []);
+    fixtures.get(mat).push(geo.translate(px, py, pz));
+  };
   // the box of the shop, against the wall
   add(new THREE.BoxGeometry(W, 0.12, D), black, x, y0 + 3.0, zWall + D / 2);                 // roof / sign band base
   add(new THREE.BoxGeometry(0.1, 3.0, D), black, x - W / 2 + 0.05, y0 + 1.5, zWall + D / 2);  // side frames
@@ -57,12 +71,13 @@ export function createManner(curbH, { x = MANNER.x, zWall = MANNER.zWall } = {})
   add(new THREE.BoxGeometry(W - 0.2, 0.8, 0.03), oak, x, y0 + 2.55, zWall + 0.03);                  // the bulkhead
   for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.03, 2.95, D - 0.05), oak, x + sx * (W / 2 - 0.115), y0 + 1.475, zWall + D / 2);   // the reveals
   add(new THREE.BoxGeometry(W - 0.2, 0.02, D), oak, x, y0 + 2.94, zWall + D / 2);                   // the ceiling
-  for (let i = 0; i < 14; i++) add(new THREE.BoxGeometry(0.025, 0.035, D - 0.04), std({ color: 0x9c7a52, roughness: 0.7 }), x - W / 2 + 0.25 + i * ((W - 0.5) / 13), y0 + 2.915, zWall + D / 2);   // its slats
+  const slats = std({ color: 0x9c7a52, roughness: 0.7 });
+  for (let i = 0; i < 14; i++) add(new THREE.BoxGeometry(0.025, 0.035, D - 0.04), slats, x - W / 2 + 0.25 + i * ((W - 0.5) / 13), y0 + 2.915, zWall + D / 2);   // its slats
   const led = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.45, 1.1) });
   for (const z of [zWall + 0.22, zf - 0.2]) add(new THREE.BoxGeometry(W - 0.6, 0.012, 0.03), led, x, y0 + 2.89, z);
   for (const dx of [-0.55, -0.1, 0.35]) {                                                          // the pendants over the pass and the hatch
     add(new THREE.CylinderGeometry(0.003, 0.003, 0.5, 4), black, x + dx, y0 + 2.66, zWall + 0.55);
-    add(new THREE.CylinderGeometry(0.035, 0.07, 0.09, 16, 1, true), black, x + dx, y0 + 2.37, zWall + 0.55).material.side = THREE.DoubleSide;
+    add(new THREE.CylinderGeometry(0.035, 0.07, 0.09, 16, 1, true), black, x + dx, y0 + 2.37, zWall + 0.55);
     add(new THREE.SphereGeometry(0.028, 10, 6), led, x + dx, y0 + 2.33, zWall + 0.55);
   }
   // the menu: a lit box hung on the bulkhead, prices in the chain's manner
@@ -80,7 +95,7 @@ export function createManner(curbH, { x = MANNER.x, zWall = MANNER.zWall } = {})
   add(new THREE.BoxGeometry(1.3, 0.025, 0.16), oak, x + 1.2, y0 + 1.72, zWall + 0.1);
   const kraft = std({ color: 0xb48c5c, roughness: 0.9 }), tumbler = std({ color: 0xe9e6df, roughness: 0.35 });
   for (let i = 0; i < 5; i++) add(new THREE.BoxGeometry(0.12, 0.2, 0.07), kraft, x + 0.7 + i * 0.15, y0 + 1.835, zWall + 0.1);
-  for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.035, 0.03, 0.16, 12), tumbler, x + 1.25 + i * 0.12, y0 + 1.815 + 0.0, zWall + 0.06).position.x = x + 0.75 + i * 0.2;
+  for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.035, 0.03, 0.16, 12), tumbler, x + 0.75 + i * 0.2, y0 + 1.815, zWall + 0.06);
   // the back counter (slim: the baristas work in the aisle between it and the window), the
   // espresso machine, grinders, knock box, tamping mat, cups and lids, syrups
   const CT = y0 + 0.93, zc = zWall + 0.38;                                     // counter top, counter front
@@ -170,6 +185,9 @@ export function createManner(curbH, { x = MANNER.x, zWall = MANNER.zWall } = {})
     c.font = `500 ${h * 0.06}px ${UI}`; c.fillText('Osmanthus latte', w / 2, h * 0.47); c.fillText('¥20', w / 2, h * 0.6);
   }, { emissive: 0.35, px: 200 });
   af.position.set(x + W / 2 + 0.5, y0 + 0.45, zf + 0.5); af.rotation.set(-0.18, -0.4, 0); g.add(af);
+  for (const [material, geometries] of fixtures) {
+    g.add(new THREE.Mesh(geometries.length === 1 ? geometries[0] : mergeGeometries(geometries), material));
+  }
   g.traverse((o) => { if (o.isMesh && !o.material.transparent) { o.castShadow = true; o.receiveShadow = true; } });
   return {
     group: g,
