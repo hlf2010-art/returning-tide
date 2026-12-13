@@ -6,6 +6,7 @@
 // The wheels are part of the body here and don't turn (a later step).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fitText, makeCanvas, tex, FONT } from './canvas.js';
 import { T } from './text.js';
 
@@ -79,11 +80,12 @@ export function createFleet({ base = './models/cars/' } = {}) {
       // car paint is a coloured base under a clear lacquer: the lacquer mirrors the sky and street on every
       // colour, black included (as a half-metal a black car came out a matte black lump: 2026-12-13)
       else if (kind === 'paint') { const src = mat; mat = new THREE.MeshPhysicalMaterial({ name: 'paint', color: 0xffffff, map: src.map || null, normalMap: src.normalMap || null, roughness: 0.4, metalness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 }); }
-      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      let geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
       // the bodywork's own normals came out of the model's processing creased, as if every door were dented (under
-      // a lacquer's reflections it read as a crash-damaged car: 2026-12-13); worked out again from its faces they're
-      // smooth, and the panel gaps (split vertices) stay sharp
-      if (kind === 'paint') geo.computeVertexNormals();
+      // a lacquer's reflections it read as a crash-damaged car: 2026-12-13). Worked out again from the faces, welded
+      // by position (the texture's seams split a third of the vertices, and each split showed as a fold in the
+      // lacquer), smooth across anything flatter than 35 degrees: the panels' curves are smooth, their edges crisp
+      if (kind === 'paint') geo = toCreasedNormals(geo, 35 * Math.PI / 180);
       const im = new THREE.InstancedMesh(geo, mat, MAX); im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.castShadow = castShadow && kind !== 'glass'; im.receiveShadow = true; im.name = `fleet-${kind || 'part'}`;
       im.userData.kind = kind;

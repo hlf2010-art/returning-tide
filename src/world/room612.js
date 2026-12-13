@@ -65,31 +65,53 @@ const burl = () => once('burl', () => {
     x.strokeStyle = light ? `rgba(176,118,66,${0.05 + r() * 0.1})` : `rgba(42,22,10,${0.05 + r() * 0.12})`; x.lineWidth = 0.6 + r() * 1.8;
     x.beginPath(); for (let xx = 0; xx <= S; xx += 5) { const yy = y0 + Math.sin(xx * f + ph) * amp + Math.sin(xx * f * 2.7 + ph * 1.3) * amp * 0.45; if (xx) x.lineTo(xx, yy); else x.moveTo(xx, yy); } x.stroke();
   }
-  for (let k = 0; k < 170; k++) {
-    const cx = r() * S, cy = r() * S, n = 1 + Math.floor(r() * 5);
+  // the eyes: small, in loose clusters, each a soft dark pip in a swirl of the figure (not spots on a ground)
+  for (let k = 0; k < 120; k++) {
+    const cx = r() * S, cy = r() * S, n = 1 + Math.floor(r() * 4);
     for (let j = 0; j < n; j++) {
-      const ex = cx + (r() - 0.5) * 24, ey = cy + (r() - 0.5) * 24, rr = 1.2 + r() * 2.8, sq = 0.55 + r() * 0.5, rot = r() * 3;
-      for (let q = 4; q >= 1; q--) { x.strokeStyle = `rgba(34,16,6,${0.08 + 0.06 * (4 - q)})`; x.lineWidth = 1; x.beginPath(); x.ellipse(ex, ey, rr + q * 2.4, (rr + q * 2.4) * sq, rot, 0, 6.283); x.stroke(); }
-      x.fillStyle = 'rgba(28,13,5,0.75)'; x.beginPath(); x.arc(ex, ey, rr * 0.55, 0, 6.283); x.fill();
+      const ex = cx + (r() - 0.5) * 22, ey = cy + (r() - 0.5) * 22, rr = 0.8 + r() * 1.6, sq = 0.5 + r() * 0.45, rot = r() * 3;
+      for (let q = 5; q >= 1; q--) { x.strokeStyle = r() < 0.5 ? `rgba(40,20,8,${0.03 + 0.025 * (5 - q)})` : `rgba(170,112,62,${0.03 + 0.02 * (5 - q)})`; x.lineWidth = 0.8 + r() * 0.8; x.beginPath(); x.ellipse(ex, ey, rr + q * 2.2, (rr + q * 2.2) * sq, rot + q * 0.15, 0, 6.283); x.stroke(); }
+      x.fillStyle = 'rgba(36,17,6,0.42)'; x.beginPath(); x.arc(ex, ey, rr * 0.5, 0, 6.283); x.fill();
     }
   }
+  { const img = x.getImageData(0, 0, S, S); wrapBlur(img.data, S, 1); x.putImageData(img, 0, 0); }   // (under lacquer: nothing crisp)
   return mirrored(tex(c));
 });
-// the carpet: dark gold, an Art Deco lattice of stepped diamonds in bronze with blue-grey studs, a fan in each cell
+// the carpet: dark gold, an Art Deco lattice of stepped diamonds in bronze with blue-grey studs, a fan in each cell.
+// Woven, not printed: every edge is soft (a few tufts wide), the pile is uneven (tufts catch the light in clumps,
+// the walked lanes a little flattened), and the fans are a shade off the ground, not lines drawn on it
+const wrapBlur = (d, S, rad) => {                                   // a box blur that wraps (the tile repeats), r, g, b
+  const tmp = new Float32Array(S * S * 3), k = 1 / (rad * 2 + 1);
+  for (let pass = 0; pass < 2; pass++) for (let y = 0; y < S; y++) for (let xx = 0; xx < S; xx++) for (let ch = 0; ch < 3; ch++) {
+    let acc = 0; for (let o = -rad; o <= rad; o++) { const xi = pass ? xx : (xx + o + S) % S, yi = pass ? (y + o + S) % S : y; acc += pass ? tmp[(yi * S + xi) * 3 + ch] : d[(yi * S + xi) * 4 + ch]; }
+    if (pass) d[(y * S + xx) * 4 + ch] = acc * k; else tmp[(y * S + xx) * 3 + ch] = acc * k;
+  }
+};
+const carpetPile = () => once('carpetPile', () => {
+  const S = 256, [c, x] = makeCanvas(S, S), r = rng(79), n = tileNoise(S, 64, 80, 2), img = x.createImageData(S, S);
+  for (let i = 0; i < S * S; i++) { const v = 128 + (n[i] - 0.5) * 120 + (r() - 0.5) * 70; img.data.set([v, v, v, 255], i * 4); }
+  x.putImageData(img, 0, 0);
+  return tex(normalFromHeight(c, 1.6), { srgb: false });
+});
 const carpet = () => once('carpet', () => {
-  const S = 512, [c, x] = makeCanvas(S, S), r = rng(77), n = tileNoise(S, 48, 78, 2);
-  x.fillStyle = '#80602a'; x.fillRect(0, 0, S, S);
+  const S = 512, [c, x] = makeCanvas(S, S), r = rng(77), n = tileNoise(S, 48, 78, 2), m = tileNoise(S, 5, 81, 3);
+  x.fillStyle = '#7c5d29'; x.fillRect(0, 0, S, S);
   const line = (w, col, path) => { x.strokeStyle = col; x.lineWidth = w; x.beginPath(); path(); x.stroke(); };
-  for (const [w, col] of [[10, '#3a2a10'], [3, '#9c7d3e']]) {
+  for (const [w, col] of [[10, '#463316'], [3, '#927536']]) {
     line(w, col, () => { for (const o of [-S, 0, S]) { x.moveTo(o, 0); x.lineTo(o + S, S); x.moveTo(o + S, 0); x.lineTo(o, S); } });
   }
-  const fan = (cx, cy, rad) => { for (let k = 1; k <= 3; k++) line(2.5, k === 3 ? '#b08f4c' : '#7d6232', () => x.arc(cx, cy, rad * k / 3, Math.PI * 1.15, Math.PI * 1.85));
-    for (let k = 0; k <= 4; k++) { const a = Math.PI * (1.15 + k * 0.175); line(2, '#7d6232', () => { x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad); }); } };
+  const fan = (cx, cy, rad) => { for (let k = 1; k <= 3; k++) line(3, k === 3 ? '#8e7034' : '#6f5629', () => x.arc(cx, cy, rad * k / 3, Math.PI * 1.15, Math.PI * 1.85));
+    for (let k = 0; k <= 4; k++) { const a = Math.PI * (1.15 + k * 0.175); line(2.5, '#6f5629', () => { x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad); }); } };
   for (const [cx, cy] of [[S / 2, S * 0.36], [0, S * 0.86], [S, S * 0.86], [S / 2, S * 0.86 - S], [0, S * 0.36 - S + S], [S / 2, S * 1.36]]) fan(cx, cy, 70);
-  const stud = (cx, cy) => { x.fillStyle = '#5c6a74'; x.fillRect(cx - 9, cy - 9, 18, 18); x.fillStyle = '#3a2a10'; x.fillRect(cx - 4, cy - 4, 8, 8); };
+  const stud = (cx, cy) => { x.fillStyle = '#56636c'; x.fillRect(cx - 9, cy - 9, 18, 18); x.fillStyle = '#3d2c12'; x.fillRect(cx - 4, cy - 4, 8, 8); };
   for (const [cx, cy] of [[0, 0], [S, 0], [0, S], [S, S], [S / 2, S / 2]]) stud(cx, cy);
   const img = x.getImageData(0, 0, S, S);
-  for (let i = 0; i < S * S; i++) { const k = 0.86 + n[i] * 0.22 + (r() - 0.5) * 0.06; for (let ch = 0; ch < 3; ch++) img.data[i * 4 + ch] = Math.min(255, img.data[i * 4 + ch] * k); }
+  wrapBlur(img.data, S, 2);                                                       // (woven: no edge sharper than a tuft)
+  for (let i = 0; i < S * S; i++) {
+    const tuft = (r() - 0.5) * 0.16 + (r() < 0.04 ? (r() - 0.5) * 0.3 : 0);       // single tufts standing proud or bent over
+    const k = 0.84 + n[i] * 0.24 + (m[i] - 0.5) * 0.14 + tuft;                    // clumps, and the broad shading of the pile's lie
+    for (let ch = 0; ch < 3; ch++) img.data[i * 4 + ch] = Math.max(0, Math.min(255, img.data[i * 4 + ch] * k));
+  }
   x.putImageData(img, 0, 0);
   return tex(c);
 });
@@ -240,7 +262,7 @@ export function buildRoom612({ group, F, H, lights }) {
     nickel: std({ color: 0xd9d8d2, roughness: 0.16, metalness: 1, envMapIntensity: 1.2 }),
     bronze: std({ color: 0x4a3622, roughness: 0.35, metalness: 0.85 }),
     gilt: std({ color: 0xbf9a4e, roughness: 0.35, metalness: 0.9 }),
-    carpet: std({ map: carpet(), roughness: 0.97, color: 0xffffff, emissive: 0x0c0804 }),
+    carpet: new THREE.MeshPhysicalMaterial({ map: carpet(), normalMap: carpetPile(), normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, color: 0xffffff, emissive: 0x0c0804, sheen: 0.45, sheenRoughness: 0.7, sheenColor: new THREE.Color(0x8a6a34) }),
     leather: new THREE.MeshPhysicalMaterial({ color: 0xcbb592, roughness: 0.5, sheen: 0.3, sheenColor: new THREE.Color(0xe8d8b8), clearcoat: 0.15, clearcoatRoughness: 0.5 }),
     blueGrey: new THREE.MeshPhysicalMaterial({ color: 0x5f6d78, roughness: 0.85, sheen: 0.6, sheenColor: new THREE.Color(0x9aa8b4) }),
     velvet: new THREE.MeshPhysicalMaterial({ color: 0x5e1418, roughness: 0.8, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(0xb03040) }),
@@ -258,8 +280,20 @@ export function buildRoom612({ group, F, H, lights }) {
     glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.08, 0.78) }),
     glowRoom: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.08, 0.78) }),   // (the room's own lamps: they switch)
     glowBed: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 1.08, 0.78) }),    // (the bedside lamps: on after the turndown when the rest are off)
-    sheer: std({ color: 0xf6f1e4, transparent: true, opacity: 0.4, roughness: 1, side: THREE.DoubleSide, depthWrite: false, emissive: 0x2a2620 }),
+    sheer: std({ color: 0xf6f1e4, transparent: true, opacity: 0.34, roughness: 1, side: THREE.DoubleSide, depthWrite: false, emissive: 0x2a2620 }),
+    rail: std({ color: 0xc9c7c0, roughness: 0.42, metalness: 1, envMapIntensity: 0.55 }),    // (the dado rail: brushed, not a mirror)
   };
+  // A sheer is voile: where a fold turns away from you, you look through more of the weave, so it is
+  // denser and brighter there and nearly clear where it faces you; the folds show as bands of density.
+  M.sheer.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      { float ndv = abs(dot(normalize(normal), normalize(vViewPosition)));
+        float thick = 1.0 / max(ndv, 0.22);
+        diffuseColor.a = clamp(diffuseColor.a * (0.55 + 0.45 * thick), 0.0, 0.9);
+        outgoingLight *= 0.92 + 0.08 * min(thick, 3.0); }
+      #include <opaque_fragment>`);
+  };
+  M.sheer.customProgramCacheKey = () => 'sheer-voile';
   const metric = (geo, tile) => { const uv = geo.attributes.uv, p = geo.parameters || {}; if (geo.type === 'PlaneGeometry') for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * p.width / tile, uv.getY(i) * p.height / tile);
     else if (geo.type === 'BoxGeometry') { const d = [[p.depth, p.height], [p.depth, p.height], [p.width, p.depth], [p.width, p.depth], [p.width, p.height], [p.width, p.height]]; for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * d[f][0] / tile, uv.getY(i) * d[f][1] / tile); } } return geo; };
   const TILE = new Map([[M.buff, 2], [M.ceil, 2], [M.burl, 0.9], [M.marbleB, 0.9], [M.marbleW, 1.1], [M.cord, 0.25]]);
@@ -281,7 +315,7 @@ export function buildRoom612({ group, F, H, lights }) {
     const seg = (a, b, y0, y1) => { if (b - a < 1e-3 || y1 - y0 < 1e-3) return; const [x0, z0] = at(a), [x1, z1] = at(b);
       if (dado && y0 < DADO) { wall(x0, z0, x1, z1, y0, Math.min(DADO, y1), M.burl, cx, cz); if (y1 > DADO) wall(x0, z0, x1, z1, DADO, y1, upper, cx, cz); }
       else wall(x0, z0, x1, z1, y0, y1, upper, cx, cz);
-      if (dado && y0 < DADO && y1 > DADO) { const L2 = b - a, mx = (x0 + x1) / 2 + ox * 0.012, mz = (z0 + z1) / 2 + oz * 0.012; const rail = add(new THREE.BoxGeometry(L2, 0.03, 0.024), M.nickel, mx, F + DADO, mz); rail.rotation.y = Math.atan2(ux, uz) - Math.PI / 2; }
+      if (dado && y0 < DADO && y1 > DADO) { const L2 = b - a, mx = (x0 + x1) / 2 + ox * 0.012, mz = (z0 + z1) / 2 + oz * 0.012; const rail = add(new THREE.BoxGeometry(L2, 0.03, 0.024), M.rail, mx, F + DADO, mz); rail.rotation.y = Math.atan2(ux, uz) - Math.PI / 2; }
       if (y0 < 0.01) { const mx = (x0 + x1) / 2 + ox * 0.01, mz = (z0 + z1) / 2 + oz * 0.01; const sk = add(new THREE.BoxGeometry(b - a, 0.12, 0.02), M.walnut, mx, F + 0.06, mz); sk.rotation.y = Math.atan2(ux, uz) - Math.PI / 2; } };
     for (const [o0, o1, sill = 0, head = H] of [...openings].sort((p, q) => p[0] - q[0]).concat([[len, len, 0, H]])) {
       seg(t0, o0, 0, H);

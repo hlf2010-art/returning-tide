@@ -7,6 +7,7 @@
 // are typical of the street, not surveyed one by one.
 import { asLight, glassByDay } from './dayNight.js';
 import * as THREE from 'three';
+import { hoardingMaterial } from './streetDetail.js';
 import { L, NJ, METRO, METRO_DEPTH, DUMPLING, njRuns, njCross, njLamps } from './layout.js';
 import { createBronzeCovers } from './njCovers.js';
 import { Batch, batchSet, flush } from './geo.js';
@@ -322,7 +323,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   }
   const farMat = glassByDay(new THREE.MeshBasicMaterial({ map: towerAtlas(31, 0.75) }), [0.36, 0.42, 0.5]); farMat.color.setScalar(0.85);
   // ---- the cross streets: closed off a few metres in (roadworks hoardings), on the sides they open ----
-  const hoard = (x0, x1, z0, z1) => { P.hoard.box((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(0.12, x1 - x0), 2.5, Math.max(0.12, z1 - z0)); };
+  const hoard = (x0, x1, z0, z1) => { P.hoard.box((x0 + x1) / 2, 0, (z0 + z1) / 2, Math.max(0.12, x1 - x0), 2.5, Math.max(0.12, z1 - z0), { tile: 2.5 }); };
   for (const c of njCross(1)) { hoard(c.x0, c.x1, NJ.z0 - 8.6, NJ.z0 - 8.48); P.paving.box((c.x0 + c.x1) / 2, -0.3, NJ.z0 - 4.3, c.x1 - c.x0, 0.3 + CH, 8.6, { tile: 2.4 }); }
   for (const c of njCross(-1)) { hoard(c.x0, c.x1, NJ.z1 + 8.48, NJ.z1 + 8.6); P.paving.box((c.x0 + c.x1) / 2, -0.3, NJ.z1 + 4.3, c.x1 - c.x0, 0.3 + CH, 8.6, { tile: 2.4 }); }
   // ---- Century Square (南京路世纪广场): an open square off the south side, the old Wing On annexe's tower
@@ -498,7 +499,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   const paint = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.6 }), yellow = new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 });
   group.add(P.paint.mesh(paint, 'henan-paint'), P.yellow.mesh(yellow, 'henan-yellow'));
   const steel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.85, roughness: 0.35 });
-  group.add(P.steel.mesh(steel, 'nj-steel'), P.hoard.mesh(new THREE.MeshStandardMaterial({ color: 0x2f6aa8, roughness: 0.7 }), 'nj-hoarding'));
+  group.add(P.steel.mesh(steel, 'nj-steel'), P.hoard.mesh(hoardingMaterial('#2f6aa8'), 'nj-hoarding'));
   group.add(P.tile.mesh(new THREE.MeshStandardMaterial({ color: 0x8e8b86, roughness: 0.35 }), 'metro-landing'), walls.mesh(new THREE.MeshStandardMaterial({ color: 0xa9aba9, roughness: 0.45 }), 'metro-walls'));
   if (!P.dark.empty) group.add(P.dark.mesh(new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.15, metalness: 0.6 }), 'metro-panels'));
   group.add(glassB.mesh(glassMat, 'metro-glass'), strips.mesh(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.7) }), 'metro-strips'));
