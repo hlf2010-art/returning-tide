@@ -162,8 +162,11 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
 
   let extraPeople = null;                                                       // the evening crowd (engine/crowd.js) where it meets the road
   function people(player) {
-    const list = peds.filter((p) => !p.hidden).map((p) => ({ x: p.x, z: p.z, vx: p.vx, vz: p.vz, crossing: p.crossing, ai: p }));
-    if (extraPeople) for (const q of extraPeople()) list.push({ ...q, ai: { crossing: q.crossing } });
+    // Keep references to the crossing actors. The post-step audit needs
+    // their updated coordinates, while the external crowd stays fixed here.
+    const list = [];
+    for (const p of peds) if (!p.hidden) list.push(p);
+    if (extraPeople) for (const q of extraPeople()) list.push(q);
     if (player) list.push({ x: player.x, z: player.z, vx: player.vx || 0, vz: player.vz || 0, crossing: false, player: true });
     return list;
   }
@@ -230,12 +233,15 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
     return !vehicles.some((v) => overlapsS(v, cw.z0 - 0.3, cw.z1 + 0.3));      // nothing left on the zebra
   }
 
+  const laneList = Object.values(lanes);
   function stepVehicles(dt, list) {
-    for (const lane of Object.values(lanes)) {
+    for (const lane of laneList) {
       lane.vehicles.sort((a, b) => b.s - a.s);                                 // front-most first
-      const act = lane.vehicles.filter((v) => v.active && !(v.pickup && v.pickup.state === 'parked' && Math.abs(v.dx || 0) > 2.5));
-      for (let i = 0; i < act.length; i++) {
-        const veh = act[i], lead = act[i - 1] || null;
+      let previous = null;
+      for (const veh of lane.vehicles) {
+        if (!veh.active || (veh.pickup?.state === 'parked' && Math.abs(veh.dx || 0) > 2.5)) continue;
+        const lead = previous;
+        previous = veh;
         let acc = idm(veh.v, veh.v0, Infinity, 0, veh.p), why = 'free';
         if (lead) {
           const gap = lead.s - lead.len - veh.s;
@@ -262,7 +268,7 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
             if (a < acc) { acc = a; why = 'parked car ahead'; }
             veh.stuck = veh.v < 0.3 && pc - veh.s < 12 ? (veh.stuck || 0) + dt : 0;
             if (veh.stuck > 1.5) {
-              const other = Object.values(lanes).find((l) => l !== lane && l.dir === lane.dir);
+              const other = laneList.find((l) => l !== lane && l.dir === lane.dir);
               const clear = other && !other.vehicles.some((o) => o.active && o.s > veh.s - veh.len - 9 && o.s - o.len < veh.s + 6)
                 && personInPath({ ...veh, lane: other }, parked) === Infinity && personInPath({ ...veh, lane: other }, list, 12) === Infinity;
               if (clear) { veh.laneChange = { to: other, t: 0, dur: 2.2 }; veh.stuck = 0; }
@@ -316,7 +322,8 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
         veh.hold -= dt;
         if (veh.hold > 0) continue;
         if (veh.rank > density) { veh.hold = 3 + rng() * 4; continue; }        // not on the road at this hour
-        const rear = lane.vehicles.filter((o) => o.active).reduce((m, o) => Math.min(m, o.s - o.len), Infinity);
+        let rear = Infinity;
+        for (const o of lane.vehicles) if (o.active) rear = Math.min(rear, o.s - o.len);
         if (rear < geom.entryS + 30) continue;
         veh.active = true; veh.s = geom.entryS; veh.v = veh.v0 * 0.85; veh.committed = false; veh.waited = 0;
         break;                                                                  // one at a time per lane
@@ -372,11 +379,20 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
     }
   }
 
+  // Refill a stable snapshot before anyone moves. Avoidance must see
+  // neighbours at the same instant regardless of iteration order.
+  const others = [];
+  function snapshot(i, ref, x, z, vx, vz, r) {
+    const o = others[i] ||= {};
+    o.ref = ref; o.x = x; o.z = z; o.vx = vx; o.vz = vz; o.r = r;
+  }
   function stepPeds(dt, player) {
-    // everyone on foot, for anticipatory avoidance (people don't walk into each other on purpose)
-    const others = peds.map((q) => ({ x: q.x, z: q.z, vx: q.vx, vz: q.vz, r: 0.3, ref: q }));
-    if (player) others.push({ x: player.x, z: player.z, vx: player.vx || 0, vz: player.vz || 0, r: 0.36, ref: null });
-    for (const o of obstacles) others.push({ x: o.x, z: o.z, vx: 0, vz: 0, r: o.r, ref: null });   // parked things people walk round
+    if (!peds.length) return;
+    let n = 0;
+    for (const p of peds) snapshot(n++, p, p.x, p.z, p.vx, p.vz, 0.3);
+    if (player) snapshot(n++, null, player.x, player.z, player.vx || 0, player.vz || 0, 0.36);
+    for (const o of obstacles) snapshot(n++, null, o.x, o.z, 0, 0, o.r);
+    others.length = n;
     for (const p of peds) {
       if (p.hidden) { p.vx = p.vz = 0; continue; }                            // taken out of the scene for now (world/roadReactions.js)
       react(p, dt);
@@ -410,8 +426,7 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
           const dx = tg.x - p.x, dz = tg.z - p.z, d = Math.hypot(dx, dz), arrived = d < 0.08;
           if (!arrived) {
             let [vx, vz] = [dx / d * Math.min(p.speed, d / Math.max(dt, 1e-3)), dz / d * Math.min(p.speed, d / Math.max(dt, 1e-3))];
-            const me = others.find((o) => o.ref === p);
-            [vx, vz] = avoid({ x: p.x, z: p.z, r: 0.3 }, [vx, vz], others.filter((o) => o !== me), { space: 0.1 });
+            [vx, vz] = avoid(p, [vx, vz], others, { space: 0.1 });
             const vl = Math.hypot(vx, vz), st = Math.min(d, vl * dt);
             if (vl > 1e-6) { p.x += vx / vl * st; p.z += vz / vl * st; }
             p.vx = vx; p.vz = vz; if (vl > 0.05) p.heading = Math.atan2(vx, vz);
@@ -459,8 +474,7 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
       // steer round anyone about to be in the way (off the crosswalk lines only a little)
       let vx = dx * sp, vz = dz * sp;
       if (sp > 0 && !p.detour) {
-        const me = others.find((o) => o.ref === p);
-        [vx, vz] = avoid({ x: p.x, z: p.z, r: 0.3 }, [vx, vz], others.filter((o) => o !== me), p.phoneW > 0.5 ? DISTRACTED : { space: p.crossing ? 0.15 : SOCIAL.space });
+        [vx, vz] = avoid(p, [vx, vz], others, p.phoneW > 0.5 ? DISTRACTED : { space: p.crossing ? 0.15 : SOCIAL.space });
       }
       const vl = Math.hypot(vx, vz), step = Math.min(dist, vl * dt);
       if (vl > 1e-6) { p.x += vx / vl * step; p.z += vz / vl * step; }
@@ -497,7 +511,7 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
   function occupancy(list) {
     return {
       boxOccupied: vehicles.some((v) => overlapsS(v, geom.stopS + 0.2, geom.boxEndS)),
-      crosswalkOccupied: list.some((h) => inCrosswalk(h.x, h.z) || (h.ai && h.ai.crossing && onCarriageway(h.x))),
+      crosswalkOccupied: list.some((h) => inCrosswalk(h.x, h.z) || (h.crossing && onCarriageway(h.x))),
     };
   }
 
@@ -512,7 +526,7 @@ export function createTraffic({ geom, vehicles: vSpecs, peds: pSpecs = [], confi
       stepVehicles(h, list);
       stepPeds(h, player);
       // audit: a person on the carriageway inside a vehicle's footprint
-      for (const q of people(player)) for (const v of vehicles) {
+      for (const q of list) for (const v of vehicles) {
         if (!v.active) continue;
         const zf = v.s * v.lane.dir, zr = (v.s - v.len) * v.lane.dir;
         if (Math.abs(q.x - v.x) < v.width / 2 + 0.25 && q.z > Math.min(zf, zr) - 0.25 && q.z < Math.max(zf, zr) + 0.25) stats.pedConflicts++;

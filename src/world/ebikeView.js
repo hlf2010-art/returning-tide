@@ -289,7 +289,7 @@ async function riderGeometry(people, role, brand = null) {
   p.root.traverse((o) => { if (o.isMesh && /:rider-/.test(o.material.name)) { renamed.push([o.material, o.material.name]); o.material.name = o.material.name.replace(/:rider-.*$/, ''); } });
   const lod = buildLod(p.root, { tris: 1600 });
   for (const [m, n] of renamed) m.name = n;
-  if (!lod) return null;
+  if (!lod) { p.dispose(); return null; }
   // freeze: skin every vertex with the posed bones (as three does), into metres about the feet
   const ref = []; p.root.traverse((o) => { if (o.isSkinnedMesh) ref.push(o); });
   const sm = ref[0], bones = sm.skeleton.bones, inv = sm.skeleton.boneInverses;
@@ -350,7 +350,7 @@ async function riderGeometry(people, role, brand = null) {
     look: phoneAt(lookAt.clone().add(new THREE.Vector3(0.01, 0.035, 0.02)), eye.clone().sub(lookAt), new THREE.Vector3(0, 0.3, 1)),
   };
   for (const g of [ride, call, look]) g.computeBoundingSphere();
-  p.mixer.stopAllAction(); for (const m of ref) m.skeleton.dispose();
+  p.dispose();
   return { poses: { ride, call, look }, map: lod.map, head, phone };
 }
 

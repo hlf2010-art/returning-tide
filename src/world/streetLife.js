@@ -66,7 +66,7 @@ export function createStreetLife({ scene, people, rnd = Math.random }) {
   const patrol = { s: rnd() * 2 * (PATROL.xEast - PATROL.xWest), people: null };
   const patrolAt = (s) => { const L = PATROL.xEast - PATROL.xWest, q = ((s % (2 * L)) + 2 * L) % (2 * L); return q < L ? { x: PATROL.xEast - q, h: -Math.PI / 2 } : { x: PATROL.xWest + (q - L), h: Math.PI / 2 }; };
   function makePerson(role) { const p = createPerson(people, role); p.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); group.add(p.root); p.play('walk', 0); return p; }
-  function drop(p) { group.remove(p.root); p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); }
+  function drop(p) { p.dispose(); }
 
   // ---- the mooncake queue ----
   const board = (() => {

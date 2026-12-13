@@ -31,7 +31,7 @@ export function bakeBones(people, roles) {
     const p = createPerson(people, role);
     p.root.position.set(0, 0, 0); p.root.rotation.set(0, 0, 0);
     const meshes = []; p.root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
-    if (!meshes.length) continue;
+    if (!meshes.length) { p.dispose(); continue; }
     const skel = meshes[0].skeleton, bones = skel.bones, nb = bones.length;
     const ref = meshes[0];
     // the pieces must share bones and binding to share the bake (the converter writes them so)
@@ -76,8 +76,7 @@ export function bakeBones(people, roles) {
       texture, bones: nb, rows, sex: p.sex, child: p.child,
       speeds: p.speeds, phones, clips: Object.fromEntries(plan.map((c) => [c.name, { row: c.row, frames: c.frames, dur: c.dur, phone: !!hasPhone[c.name] }])),
     };
-    p.mixer.stopAllAction();
-    for (const m of meshes) m.skeleton.dispose();
+    p.dispose();
   }
   console.info(`crowd middle tier: ${Object.keys(out).length} avatars baked in ${Math.round(performance.now() - t0)} ms`);
   return out;

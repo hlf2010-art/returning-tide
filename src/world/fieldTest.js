@@ -12,7 +12,7 @@
 // people at most, made only when you're near enough to see them and their hours have come.
 import * as THREE from 'three';
 import { createPerson } from './people.js';
-import { groundHeight, addDynamicCollider } from './layout.js';
+import { groundHeight, acquireNpcBox, releaseNpcBox } from './layout.js';
 import { getLang } from '../ui/i18n.js';
 import { stamp, skipTo } from '../engine/life.js';
 import { logTime, slept } from '../engine/allot.js';
@@ -49,15 +49,15 @@ export function createFieldTest({ scene, people, player, hud, audio = null, voic
     p.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(p.root);
     const prop = createGimbalProp(); prop.group.visible = false; scene.add(prop.group);
-    const a = { id, p, x: sp.x, z: sp.z, y: groundHeight(sp.x, sp.z, 9), h: Math.atan2(sp.face[0] - sp.x, sp.face[1] - sp.z), box: addDynamicCollider('npc'), prop, raise: sp.phone, t: Math.random() * 20 };
+    const a = { id, p, x: sp.x, z: sp.z, y: groundHeight(sp.x, sp.z, 9), h: Math.atan2(sp.face[0] - sp.x, sp.face[1] - sp.z), box: acquireNpcBox(), prop, raise: sp.phone, t: Math.random() * 20 };
     p.root.position.set(a.x, a.y, a.z); p.root.rotation.y = a.h; p.play(sp.anim, 0); p.update(0);
     const b = a.box; b.minX = a.x - 0.24; b.maxX = a.x + 0.24; b.minZ = a.z - 0.24; b.maxZ = a.z + 0.24; b.y0 = a.y - 0.5; b.y1 = a.y + 1.9; b.id = `reg:${id}`;
     return a;
   }
   function drop(id) {
     const a = actors[id]; if (!a) return;
-    scene.remove(a.p.root, a.prop.group); a.p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
-    a.box.minX = a.box.maxX = a.box.minZ = a.box.maxZ = 1e6; delete actors[id];
+    scene.remove(a.prop.group); a.p.dispose();
+    releaseNpcBox(a); delete actors[id];
   }
   const headOf = (a) => { const v = new THREE.Vector3(); if (a.p.bones.head) a.p.bones.head.getWorldPosition(v); else v.set(a.x, a.y + 1.6, a.z); return v; };
   // someone speaks: a bark on screen (and a voice, if you've chosen one for new lines)

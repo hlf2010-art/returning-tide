@@ -345,6 +345,21 @@ export function addDynamicCollider(tag) {
   return b;
 }
 
+// Short-lived story actors share slots. Keep the collider array stable for
+// the spatial index and drop ownership before another scene reuses a slot.
+const freeNpcBoxes = [];
+export function acquireNpcBox() {
+  return freeNpcBoxes.pop() || addDynamicCollider('npc');
+}
+export function releaseNpcBox(actor) {
+  const b = actor.box;
+  if (!b) return;
+  actor.box = null;
+  b.minX = b.maxX = b.minZ = b.maxZ = 1e6;
+  b.id = b.y0 = b.y1 = undefined;
+  freeNpcBoxes.push(b);
+}
+
 // ---- ground ----
 // Floors above the street (the hotel's upper storey, rooms you are taken up to): regions at a height.
 // groundHeight(x, z, y) stands you on the highest one under you that you are already at (within a

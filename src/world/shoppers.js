@@ -79,7 +79,7 @@ export function createShoppers({ scene, people, traffic, vehicles, audio, rnd = 
   }
   function body(s, role) {
     if (s.person && s.person.role === role) return s.person;
-    if (s.person) { scene.remove(s.person.root); s.person.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); }
+    s.person?.dispose();
     const p = createPerson(people, role); p.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); p.root.visible = false; scene.add(p.root);
     s._arm = null;
     return (s.person = p);

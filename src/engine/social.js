@@ -35,8 +35,10 @@ export function avoid(a, want, others, { look = SOCIAL.look, space = SOCIAL.spac
   const fx = want[0] / speed, fz = want[1] / speed;
   let sx = 0, sz = 0, brake = 0;
   for (const o of others) {
-    if (o === a) continue;
-    const px = o.x - a.x, pz = o.z - a.z, d = Math.hypot(px, pz);
+    if (o === a || o.ref === a) continue;  // also skip the pre-step snapshot of this walker
+    const px = o.x - a.x, pz = o.z - a.z;
+    if (Math.abs(px) > SOCIAL.range || Math.abs(pz) > SOCIAL.range) continue;
+    const d = Math.hypot(px, pz);
     if (d > SOCIAL.range || d < 1e-4) continue;
     const ahead = (px * fx + pz * fz) / d;
     if (ahead < -0.2) continue;                                              // behind me: their problem
