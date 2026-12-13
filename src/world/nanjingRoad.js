@@ -5,13 +5,13 @@
 // station (Exits 7 and 2: stairwells with Shanghai Metro's signs, stairs down to a lit landing).
 // The shops are generic (invented names in the street's style), not the real tenants; the buildings
 // are typical of the street, not surveyed one by one.
-import { asLight, glassByDay } from './dayNight.js';
+import { asLight, glassByDay, TOD } from './dayNight.js';
 import * as THREE from 'three';
 import { hoardingMaterial } from './streetDetail.js';
 import { L, NJ, METRO, METRO_DEPTH, DUMPLING, njRuns, njCross, njLamps } from './layout.js';
 import { createBronzeCovers } from './njCovers.js';
 import { Batch, batchSet, flush } from './geo.js';
-import { mirrorPeople } from './materials.js';
+import { mirrorPeople, streetWash } from './materials.js';
 import { tiers } from './bund.js';
 import { makeCanvas, tex, rng, FONT } from './canvas.js';
 import { towerAtlas } from './skyline.js';
@@ -405,22 +405,10 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   }
   group.add(far.mesh(farMat, 'nj-backdrop-towers'));
   // ---- the night glow on the paving: the street is lit kerb to kerb by its shop windows, signs and
-  // screens (brightest along the frontages, never black in the middle); an additive wash that comes up
-  // with the shop lights ----
-  { const [c, x] = makeCanvas(4, 256), g = x.createLinearGradient(0, 0, 0, 256);
-    for (const [t, a] of [[0, 1], [0.12, 0.7], [0.3, 0.48], [0.5, 0.42], [0.7, 0.48], [0.88, 0.7], [1, 1]]) { const v = Math.round(a * 255); g.addColorStop(t, `rgb(${v},${v},${v})`); }   // (an alphaMap reads green)
-    x.fillStyle = g; x.fillRect(0, 0, 4, 256);
-    // (the paving's own texture through it, so the stones still read: the wash on uv, the gradient on uv1)
-    const t = tex(c, { repeat: false }); t.channel = 1;
-    const glow = new THREE.MeshBasicMaterial({ map: M.sidewalk.map, alphaMap: t, color: new THREE.Color(1.6, 1.22, 0.88), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-    asLight(glow, 'signs');                                // dusk to 11 pm, as the neon
-    const wash = new Batch();
-    for (const [xa, xb] of [[h.x1 + 0.5, -40], [NJ.xWest, h.x0 - 0.5]]) {
-      wash.floor(xa, xb, NJ.z0, NJ.z1, CH + 0.012, 2.4); const g2 = wash.list[wash.list.length - 1], uv = g2.attributes.uv, uv1 = uv.clone();
-      for (let i = 0; i < uv.count; i++) uv1.setXY(i, 0.5, (uv.getY(i) * 2.4 + NJ.z1) / (NJ.z1 - NJ.z0));
-      g2.setAttribute('uv1', uv1);
-    }
-    const m = wash.mesh(glow, 'nj-night-glow'); m.renderOrder = 2; group.add(m); }
+  // screens (brightest along the frontages, never black in the middle); light on the stone that comes up
+  // with the shop lights (materials.js streetWash) ----
+  const njWash = { level: TOD.signs, color: new THREE.Color(5.4, 4.1, 3.0), xs: [[h.x1 + 0.5, -40], [NJ.xWest, h.x0 - 0.5]], z0: NJ.z0, z1: NJ.z1 };
+  streetWash(M.sidewalk, njWash); streetWash(M.granite, njWash);      // (the granite bands across the street every 6 m too)
   for (const z of [NJ.z0 - h.walkTo - 0.5, NJ.z1 + h.walkTo + 0.5]) { hoard(h.x1, h.x1 + 5, z - 0.06, z + 0.06); hoard(h.x0 - 5, h.x0, z - 0.06, z + 0.06); }
   // ---- lamp posts: down both sides of the 2020 extension, down the golden belt west of Henan Road (layout.js njLamps) ----
   const lampGlass = new Batch();
@@ -492,7 +480,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     x.fillStyle = '#6b2a22'; x.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 2600; i++) { const v = r0(); x.fillStyle = v < 0.45 ? 'rgba(40,12,10,0.55)' : v < 0.8 ? 'rgba(170,90,78,0.45)' : 'rgba(225,200,190,0.5)'; x.fillRect(r0() * 256, r0() * 256, 1 + r0() * 2, 1 + r0() * 2); }
     x.fillStyle = 'rgba(20,8,6,0.8)'; x.fillRect(0, 0, 256, 2); x.fillRect(0, 0, 2, 256);
-    const belt = mirrorPeople(new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.3, metalness: 0.05 }), { sheen: 1.5 });   // (polished: people show in it)
+    const belt = streetWash(mirrorPeople(new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.3, metalness: 0.05 }), { sheen: 1.5 }), njWash);   // (polished: people show in it; the street's night light on it as on the paving)
     group.add(P.belt.mesh(belt, 'nj-golden-belt'));
     createBronzeCovers(group, CH + 0.009); }                 // its 37 bronze drain covers (world/njCovers.js)
   group.add(P.paving.mesh(M.sidewalk, 'nj-paving'), P.asphalt.mesh(M.asphalt, 'henan-asphalt'), P.granite.mesh(M.granite, 'nj-granite'));

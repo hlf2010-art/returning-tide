@@ -44,6 +44,7 @@ export async function usePhotoSurfaces(M, renderer) {
   const swap = (m, s, tone, ns = 1) => {
     if (!m || !s) return;
     m.map = s.map; m.normalMap = s.normalMap; m.normalScale.set(ns, ns); m.color.setScalar(tone); m.needsUpdate = true;
+    if (m.userData.slabShuffle) m.userData.slabShuffle.value = 1;     // the photo's slab grid can now be shuffled (materials.js puddles)
   };
   swap(M.sidewalk, walk, 0.62, 0.9);
   swap(M.deck, deck, 0.66, 0.8);

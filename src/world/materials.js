@@ -227,6 +227,33 @@ export function mirrorPeople(material, { wet = '0.0', key = 'plain', sheen = 1 }
   return material;
 }
 
+// A wash of light over the ground in part of the world: Nanjing Road at night, lit kerb to kerb by its shop
+// windows, signs and screens, brightest along the frontages and never black in the middle. Light, so it
+// falls on the stone's own colour (each slab as laid, the joints dark): until 2026-12-13 it was a separate
+// additive sheet carrying the canvas stand-in's brick pattern, so at dusk the street showed bricks that by
+// day were granite slabs. Needs mirrorPeople's world position (vPeopleWorld). xs: [[x0, x1], ...].
+export function streetWash(material, { level, color, xs, z0, z1 }) {
+  const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey;
+  const u = { washLevel: level, washColor: { value: color } };
+  const inX = xs.map(([a, b]) => `step(${Math.min(a, b).toFixed(2)}, wp.x) * step(wp.x, ${Math.max(a, b).toFixed(2)})`).join(' + ');
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prev) prev.call(material, shader, renderer);
+    Object.assign(shader.uniforms, u);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform float washLevel; uniform vec3 washColor;\nvoid main() {')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      if (washLevel > 0.0) {
+        vec2 wp = vPeopleWorld.xz;
+        float d = abs((wp.y - ${z0.toFixed(2)}) / ${(z1 - z0).toFixed(2)} - 0.5) * 2.0;
+        float inside = min(${inX}, 1.0) * step(${z0.toFixed(2)}, wp.y) * step(wp.y, ${z1.toFixed(2)});
+        totalEmissiveRadiance += diffuseColor.rgb * washColor * washLevel * (0.42 + 0.58 * pow(min(d, 1.0), 2.6)) * inside;
+      }`);
+  };
+  material.customProgramCacheKey = () => `${prevKey ? prevKey.call(material) : ''}|wash`;
+  material.needsUpdate = true;
+  return material;
+}
+
 // Standing water lies flat: blend the paving normal away wherever roughness is very low.
 // Road paint as it ages, laid out in metres on the ground so no two stripes of a zebra wear alike (the
 // chip texture alone repeats every 2 m: "the same speckle decal on every stripe", 2026-12-13 blind test).
@@ -252,9 +279,16 @@ function paintAged(material) {
         float thin = smoothstep(0.5, 0.75, big + edge * 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.38 + 0.05, thin * 0.6);   // thinned: the asphalt shows
         diffuseColor.rgb *= 0.8 + 0.22 * pwN(p * 1.3 + 11.0);                       // grime, tyre rubber
-      }`);
+      }`)
+      // the chips themselves on the ground too, from two turned, differently scaled layers of the chip
+      // texture (the stripes' own uv put the same chips at the same place on every 2 m)
+      .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vMapUv );', `vec4 sampledDiffuseColor;
+        { vec2 qa = mat2(0.8, 0.6, -0.6, 0.8) * vPaintXZ * 0.47 + vec2(0.17, 0.61);
+          vec2 qb = mat2(0.28, -0.96, 0.96, 0.28) * vPaintXZ * 0.29 + vec2(0.53, 0.29);
+          vec4 ca = texture2D(map, qa), cb = texture2D(map, qb);
+          sampledDiffuseColor = vec4(mix(ca.rgb, cb.rgb, 0.5), min(ca.a, mix(1.0, cb.a, step(0.5, pwN(vPaintXZ * 0.9 + 5.0))))); }`));
   };
-  material.customProgramCacheKey = () => 'paintAged';
+  material.customProgramCacheKey = () => 'paintAged2';
   return material;
 }
 
@@ -414,7 +448,7 @@ function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = fa
         vec2 sid = floor(vMapUv * ${pt} + 1e-3);
         float h = sHash(sid), h2 = sHash(sid + 17.7);
         slabNew = step(0.975, h2);                                          // one in forty relaid
-        slabShade = mix(0.85 + 0.3 * h, 1.16 + 0.05 * h, slabNew);
+        slabShade = mix(0.9 + 0.2 * h, 1.12 + 0.05 * h, slabNew);       // (gentle: the photo's own slabs, shuffled, differ too)
         diffuseColor.rgb *= slabShade * vec3(1.0 + 0.03 * (h - 0.5), 1.0, 1.0 - 0.04 * (h - 0.5));
         // old spills and grime: big soft blotches, darker; less of it on a new slab
         float blot = sNoise(vWetXZ * 0.55) * 0.6 + sNoise(vWetXZ * 1.9) * 0.4;
@@ -436,7 +470,35 @@ function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = fa
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor *= mix(0.92 + 0.16 * sHash(floor(vMapUv * ${pt} + 1e-3) + 4.4), 0.86, slabNew);
       roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, feetHere);`);
+    // No two slabs from the same place in the photograph: each slab of the pavement takes its stone from a
+    // slab of the photo picked at random, half of them turned round, so the photo's five-slab rhythm is
+    // gone ("repeated tiled paving", every blind round). Within a few per cent of a slab's edge the tile
+    // stays as photographed, so the joints run straight even where the photo's grid isn't exact.
+    if (slabs) {
+      shader.uniforms.slabShuffle = material.userData.slabShuffle;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', `uniform float slabShuffle;
+        float slabCell(vec2 uv, out vec2 suv, out float turn) {
+          vec2 g = uv * ${pt}, id = floor(g + 1e-3), f = clamp(g - id, 0.0, 1.0);
+          turn = step(0.5, sHash(id + 23.1));
+          vec2 src = floor(vec2(sHash(id + 2.71), sHash(id + 5.37)) * ${pt} * 0.999);
+          suv = floor(uv + 1e-3 / ${pt}) + (src + mix(f, 1.0 - f, turn)) / ${pt};
+          vec2 e = min(f, 1.0 - f);
+          return smoothstep(0.035, 0.075, min(e.x, e.y)) * slabShuffle;
+        }
+        void main() {`)
+        .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vMapUv );', `vec4 sampledDiffuseColor;
+          { vec2 suv; float turn, k = slabCell(vMapUv, suv, turn); vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv);
+            sampledDiffuseColor = textureGrad(map, vMapUv, gx, gy);
+            if (k > 0.0) sampledDiffuseColor = mix(sampledDiffuseColor, textureGrad(map, suv, gx, gy), k); }`))
+        .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', `vec3 mapN;
+          { vec2 suv; float turn, k = slabCell(vNormalMapUv, suv, turn); vec2 gx = dFdx(vNormalMapUv), gy = dFdy(vNormalMapUv);
+            mapN = textureGrad(normalMap, vNormalMapUv, gx, gy).xyz;
+            if (k > 0.0) { vec3 m = textureGrad(normalMap, suv, gx, gy).xyz; m.xy = mix(m.xy, 1.0 - m.xy, turn); mapN = mix(mapN, m, k); }
+            mapN = mapN * 2.0 - 1.0; }`));
+    }
   };
+  if (slabs) material.userData.slabShuffle = { value: 0 };     // on once the photographs are in (photoTextures.js): the canvas stand-ins have no such grid
   return mirrorPeople(material, { wet: 'max(puddle, 0.5 * wetW)', key: `puddles${perTile ? `-slabs${perTile.join('x')}` : ''}${wear ? '-wear' : ''}-${lift.join('-')}`, sheen });
 }
 
