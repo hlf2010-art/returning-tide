@@ -7,6 +7,7 @@ const db = new Map();
 let full = false;
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k) => db.get(k) ?? null,
+  removeItem(k) { db.delete(k); },
   setItem(k, v) { if (full) throw new Error('quota'); db.set(k, v); },
 } });
 globalThis.document = {
@@ -31,12 +32,14 @@ for (const text of ['bad', '{"v":1}', save(createLife({ clock: {} })),
 }
 assert.ok(panel.importText(2, save(incoming)));
 assert.deepEqual(loads, []);
+live.clock.day = 2;
 full = true;
 assert.equal(panel.autosave(), false);
 assert.equal(panel.importText(1, save(incoming)), false);
 assert.equal(db.get(key), original);
 assert.deepEqual(loads, []);
 full = false;
+live.clock.day = 1;
 assert.ok(panel.autosave());
 assert.ok(panel.importText(1, save(incoming)));
 assert.deepEqual(loads, [1]);
@@ -50,6 +53,36 @@ assert.equal(readSlot(1, load).life, null);
 db.set(key, 'corrupt');
 db.delete(key + ':backup');
 assert.equal(readSlot(1, load).damaged, true);
+
+const session = (initialRaw) => createSaves({
+  playingSlot: 1, initialRaw, getLife: () => live, serialize: save, deserialize: load,
+  describe: () => '', onLoad: (n) => loads.push(n),
+});
+db.set(key, original);
+const stale = session(original);
+db.set(key, save(incoming));
+assert.equal(stale.autosave(), false);
+assert.equal(stale.resetCurrent(), false);
+assert.equal(session(null).autosave(), false); // fresh tools session with an occupied slot
+assert.equal(db.get(key), save(incoming));
+const current = session(save(incoming));
+live.clock.minute = NaN;
+assert.equal(current.autosave(), false);
+assert.equal(db.get(key), save(incoming));
+live.clock.minute = load(original).clock.minute;
+full = true;
+assert.equal(current.resetCurrent(), false);
+assert.equal(db.get(key), save(incoming));
+assert.deepEqual(loads, [1]);
+full = false;
+assert.ok(current.resetCurrent());
+assert.deepEqual(loads, [1, 1]);
+current.autosave(); // outgoing pagehide after a deliberate reset
+assert.equal(db.has(key), false);
+assert.equal(db.get(key + ':backup'), save(incoming));
+assert.equal(db.has(key + ':meta'), false);
+assert.equal(stale.autosave(), false);
+assert.equal(db.has(key), false);
 
 setupThreads(live);
 live.flags.sawRiver = true;

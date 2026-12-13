@@ -17,18 +17,34 @@ export function readSlot(n, deserialize) {
     const raw = localStorage.getItem(key);
     if (raw === null) return { life: null, damaged: false };
     const life = deserialize(raw) || deserialize(localStorage.getItem(key + ':backup'));
-    return { life, damaged: !life };
+    return { life, damaged: !life, raw };
   } catch { return { life: null, damaged: true }; }
 }
 
-export function createSaves({ playingSlot = currentSlot(), damaged = false, getLife, serialize, deserialize, describe, onLoad }) {
+export function createSaves({ playingSlot = currentSlot(), damaged = false, initialRaw, getLife, serialize, deserialize, describe, onLoad }) {
   const root = document.createElement('div'); root.id = 'saves'; root.className = 'hidden'; root.setAttribute('role', 'dialog');
   document.body.appendChild(root);
   const file = document.createElement('input'); file.type = 'file'; file.accept = '.json,application/json'; file.style.display = 'none'; document.body.appendChild(file);
   let importTo = null, note = '', switching = false, failed = damaged;
   const read = (n, suffix = '') => { try { return localStorage.getItem(slotKey(n) + suffix); } catch { return null; } };
+  // Compare against the exact primary we loaded, including when we recovered a backup.
+  let expected = initialRaw === undefined ? read(playingSlot) : initialRaw;
   const meta = (n) => { try { return JSON.parse(localStorage.getItem(`${slotKey(n)}:meta`) || '{}'); } catch { return {}; } };
   const failure = () => T('保存失败，请检查浏览器存储空间或导出当前进度。', 'Save failed. Check browser storage or export your progress.');
+  function unchanged() { return localStorage.getItem(slotKey(playingSlot)) === expected; }
+  function resetCurrent() {
+    if (switching) return false;
+    const key = slotKey(playingSlot);
+    try {
+      if (!unchanged()) return false;
+      if (expected && deserialize(expected)) localStorage.setItem(key + ':backup', expected);
+      localStorage.removeItem(key);
+    } catch { return false; }
+    switching = true;
+    try { localStorage.removeItem(key + ':meta'); } catch { /* optional */ }
+    onLoad(playingSlot);
+    return true;
+  }
   function write(n, text, backup = false) {
     const key = slotKey(n);
     if (backup) {
@@ -42,7 +58,13 @@ export function createSaves({ playingSlot = currentSlot(), damaged = false, getL
   function autosave() {
     if (switching) return true;
     if (damaged) return false;
-    try { write(playingSlot, serialize(getLife())); failed = false; }
+    try {
+      const text = serialize(getLife());
+      if (!deserialize(text) || !unchanged()) { failed = true; return false; }
+      if (text !== expected) write(playingSlot, text);
+      expected = text;
+      failed = false;
+    }
     catch { failed = true; }
     return !failed;
   }
@@ -71,6 +93,20 @@ export function createSaves({ playingSlot = currentSlot(), damaged = false, getL
     }
     return true;
   }
+  function download(n, backup = false) {
+    try {
+      const raw = backup ? read(n, ':backup') : n === playingSlot ? serialize(getLife()) : read(n);
+      const L = raw && deserialize(raw);
+      if (!L) return false;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+      a.download = `returning-tide-slot${n}${backup ? '-backup' : ''}-day${L.clock.day}.json`;
+      document.body.appendChild(a);
+      try { a.click(); }
+      finally { a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+      return true;
+    } catch { return false; }
+  }
   function render() {
     const cur = playingSlot;
     const rows = SLOTS.map((n) => {
@@ -91,13 +127,14 @@ export function createSaves({ playingSlot = currentSlot(), damaged = false, getL
     const b = e.target.closest('button'); if (!b) { if (e.target === root) api.close(); return; }
     const n = +b.dataset.n;
     if (b.dataset.a === 'close') { api.close(); return; }
-    if (b.dataset.a === 'copy') { importText(n, serialize(getLife())); return; }
+    if (b.dataset.a === 'copy') {
+      try { importText(n, serialize(getLife())); } catch { warn(failure()); }
+      return;
+    }
     if (b.dataset.a === 'load') { select(n); return; }
     if (b.dataset.a === 'export' || b.dataset.a === 'backup') {
       const backup = b.dataset.a === 'backup';
-      const raw = backup ? read(n, ':backup') : n === playingSlot ? serialize(getLife()) : read(n), L = raw && deserialize(raw); if (!raw) return;
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-      a.download = `returning-tide-slot${n}${backup ? '-backup' : ''}-day${L ? L.clock.day : 0}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      if (!download(n, backup)) return warn(T('导出失败，存档无法读取。', 'Export failed. Could not read the save.'));
       note = T(`存档 ${n} 已导出。`, `Slot ${n} exported.`); render(); return;
     }
     if (b.dataset.a === 'import') { importTo = n; file.value = ''; file.click(); }
@@ -114,7 +151,7 @@ export function createSaves({ playingSlot = currentSlot(), damaged = false, getL
     get isOpen() { return !root.classList.contains('hidden'); },
     open() { note = ''; render(); root.classList.remove('hidden'); },
     close() { root.classList.add('hidden'); },
-    autosave, importText,
+    autosave, importText, resetCurrent, exportCurrent: () => download(playingSlot),
   };
   return api;
 }
