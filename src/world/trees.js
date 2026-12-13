@@ -57,8 +57,9 @@ function barkTextures(kind) {
       }
       const edge = Math.min(1, (Math.sqrt(second) - Math.sqrt(best)) / 6);   // 0 on a patch border
       const g = n[(y % 256) * 256 + (x % 256)];
-      const pal = tone < 0.35 ? [196, 186, 150] : tone < 0.6 ? [150, 150, 112] : tone < 0.82 ? [118, 112, 92] : [92, 84, 70];
-      const k = (0.86 + 0.28 * g) * (0.55 + 0.45 * edge), i = (y * W + x) * 4;
+      // (the patches' borders are a slight step, not a dark outline: outlined, the bark read as camouflage print)
+      const pal = tone < 0.35 ? [186, 180, 150] : tone < 0.6 ? [150, 150, 118] : tone < 0.82 ? [128, 124, 104] : [108, 102, 86];
+      const k = (0.88 + 0.24 * g) * (0.82 + 0.18 * edge), i = (y * W + x) * 4;
       col.data[i] = pal[0] * k; col.data[i + 1] = pal[1] * k; col.data[i + 2] = pal[2] * k; col.data[i + 3] = 255;
       const hv = (tone < 0.35 ? 0.35 : 0.6) * edge + g * 0.25;                // flaked patches sit lower
       hgt.data[i] = hgt.data[i + 1] = hgt.data[i + 2] = hv * 255; hgt.data[i + 3] = 255;
@@ -105,6 +106,9 @@ function leafAtlas() {
     ctx.strokeStyle = 'rgba(60,40,10,0.35)'; ctx.lineWidth = 1.2;                     // veins
     for (const a of [-1.1, -0.55, 0, 0.55, 1.1]) { ctx.beginPath(); ctx.moveTo(0, -s * 0.5); ctx.lineTo(Math.sin(a) * s * 0.85, -s * 0.5 - Math.cos(a) * s * 0.85); ctx.stroke(); }
     ctx.strokeStyle = '#5a4020'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -s * 0.5); ctx.stroke();   // stalk
+    ctx.globalCompositeOperation = 'source-atop';                                            // age: brown spots and a dry rim, on the leaf only
+    for (let k = 0; k < 6 + r() * 10; k++) { ctx.fillStyle = `rgba(80,52,22,${0.12 + r() * 0.25})`; ctx.beginPath(); ctx.arc((r() - 0.5) * s, -s * (0.2 + r() * 0.8), 1 + r() * 3.5, 0, 6.283); ctx.fill(); }
+    ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
   };
   const camphor = (x, y, s, ang, colr) => {
@@ -137,20 +141,26 @@ function leafAtlas() {
     ctx.restore();
   };
   const gold = [['#f2c230', '#d9a81e'], ['#f5cf3e', '#e0b42a'], ['#eebc22', '#c9971a'], ['#f0c838', '#c8a420'], ['#d8c444', '#a8a02a']];
-  const autumn = [['#c9a43c', '#8f8a2e'], ['#d2a53a', '#b07a28'], ['#a9a440', '#6f7a2a'], ['#c08a32', '#8a5a22'], ['#9aa04a', '#5f6e2c']];
-  const brown = [['#a8742c', '#6e4a1e'], ['#b88a3a', '#7a5524'], ['#8f6a30', '#5a4220']];
+  // (late November: ochre, khaki and dry tan, a few still yellow-green; muted, not a fall-foliage poster)
+  const autumn = [['#c2a24a', '#8e7e36'], ['#b99a4c', '#8a6e34'], ['#a8a050', '#76763a'], ['#b48a44', '#7e5e2e'], ['#a9a25a', '#7a7c3e'], ['#c8b060', '#957d3a']];
+  const brown = [['#9a7a44', '#6a5230'], ['#a8885a', '#76603a'], ['#8a6e44', '#5c4a2e'], ['#b09460', '#7c663e']];
   for (let k = 0; k < cols * rows; k++) {
     const ox = (k % cols) * cell + cell / 2, oy = Math.floor(k / cols) * cell + cell - 6;
     ctx.save(); ctx.beginPath(); ctx.rect((k % cols) * cell, Math.floor(k / cols) * cell, cell, cell); ctx.clip();
     if (k < 4) {
+      // a twig with leaves alternating along it on their stalks, smaller than before (judges read the old
+      // three big leaves to a card as flat clumps of 40 cm leaves), a gap or two where one has already fallen
       const pal = k < 2 ? autumn : brown;
-      ctx.strokeStyle = '#4e3a22'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.quadraticCurveTo(ox + 10, oy - 90, ox - 6, oy - 150); ctx.stroke();
-      const n = 3;
+      ctx.strokeStyle = '#4e3a22'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.quadraticCurveTo(ox + 10, oy - 110, ox - 6, oy - 200); ctx.stroke();
+      const n = 7;
       for (let i = 0; i < n; i++) {
-        const t = 0.35 + i * 0.3, ax = ox + (i % 2 ? 1 : -1) * 6, ay = oy - 150 * t;
-        plane(ax, ay, 62 + r() * 18, (i % 2 ? 1 : -1) * (0.5 + r() * 0.4) + (i === n - 1 ? 0 : 0), pal[Math.floor(r() * pal.length)]);
+        if (r() < 0.18) continue;                                                     // (fallen)
+        const t = 0.2 + i * 0.12, side = i % 2 ? 1 : -1, ax = ox + side * 5, ay = oy - 200 * t, len = 14 + r() * 12;
+        const ang = side * (0.7 + r() * 0.5);
+        ctx.strokeStyle = '#6a5228'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + Math.sin(ang) * len, ay - Math.cos(ang) * len); ctx.stroke();   // its stalk
+        plane(ax + Math.sin(ang) * len, ay - Math.cos(ang) * len, 40 + r() * 14, ang + (r() - 0.5) * 0.4, pal[Math.floor(r() * pal.length)]);
       }
-      plane(ox - 6, oy - 150, 66, (r() - 0.5) * 0.4, pal[Math.floor(r() * pal.length)]);
+      plane(ox - 6, oy - 200, 46, (r() - 0.5) * 0.4, pal[Math.floor(r() * pal.length)]);
     } else if (k >= 6) {
       // ginkgo: short spur shoots along a grey twig, each with a tuft of three to five fans
       ctx.strokeStyle = '#5e574c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.quadraticCurveTo(ox + 6, oy - 110, ox - 2, oy - 220); ctx.stroke();
@@ -313,6 +323,13 @@ function patchLeaves(shader, depth = false) {
         transformed += transpose(im) * off / dot(im[0], im[0]);
       }`);
   if (!depth) {
+    // light through the leaves: looking toward the sun (or a lamp) through a crown, the thin leaves it reaches
+    // glow (yellow plane leaves turn gold against a low sun); each light's shadow already in its colour, so a
+    // leaf behind others stays dark. Without it a backlit crown was a dark flat mass of cards (round 3).
+    const RE = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_fragment_begin>', 'vec3 leafThru = vec3(0.0);\n' + THREE.ShaderChunk.lights_fragment_begin.replaceAll(RE, RE + ' leafThru += directLight.color * (0.25 + pow(max(dot(geometryViewDir, -directLight.direction), 0.0), 4.0));'))
+      .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * leafThru * 0.16;\n#include <opaque_fragment>');
     // crown-rounded normals: a canopy shades like a volume, not like a cloud of flat cards
     shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       {

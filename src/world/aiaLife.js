@@ -137,7 +137,7 @@ export function createAiaLife({ scene, people, hud, getLife = null }) {
   function standing(id, role, x, z, yaw, dress, into = P) {
     if (!people) return null;
     const p = ready(createPerson(people, role)); p.root.position.set(x, Y0, z); p.root.rotation.y = yaw; group.add(p.root); p.play('idle', 0); p.update(0); if (dress) dress(p);
-    into[id] = { p, mode: 'stand', x, z, yaw, at: [x, Y0 + 1.6, z], home: { x, z, yaw }, blob: contactShadow(group, x, Y0, z, 0.75, 0.75, 0.5) }; return into[id];
+    into[id] = { p, mode: 'stand', x, z, yaw, at: [x, Y0 + 1.6, z], home: { x, z, yaw }, blob: contactShadow(group, x, Y0, z, 0.46, 0.62, 0.34, yaw) }; return into[id];   // (round the feet, not a disc to stand on: judges saw 'blob shadows')
   }
   // dressed as they would be: the agents in suits (most of the agency force is women), the lanyard on; the young
   // couple in jeans and jackets; the retired couple in a cardigan and a long knitted coat, grey-haired; the HR

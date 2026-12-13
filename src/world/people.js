@@ -1408,6 +1408,35 @@ export function createPerson(people, role) {
   const phoneLayer = phoneClip ? mixer.clipAction(new THREE.AnimationClip('phone:hold', phoneClip.duration, phoneClip.tracks.filter((t) => PHONE_LAYER.test(boneOf(t))))) : null;
   if (phoneLayer) { phoneLayer.play(); phoneLayer.setEffectiveWeight(0); phoneLayer.time = phoneClip.duration * (0.15 + Math.random() * 0.6); }
   const reach = { R: { at: null, w: 0, pole: null, hand: null }, L: { at: null, w: 0, pole: null, hand: null } };
+  // Standing still, everyone has their own way of holding their arms, instead of the idle clip's arms hanging
+  // straight at the sides (blind judges, 2026-12-13: "stiff A-pose", "arms hanging straight"): loose with the
+  // elbows a little bent, hands clasped in front, or held behind the back. Laid over the clip with the arm IK.
+  const STANCES = ['loose', 'loose', 'clasp', 'loose', 'behind', 'clasp', 'loose'];
+  const stance = cast.child || cast.named ? null : STANCES[Math.floor(Math.random() * STANCES.length)];
+  const stanceJit = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
+  const pelvis = bone('Bip01_Pelvis'), _st = { p: new THREE.Vector3(), f: new THREE.Vector3(), l: new THREE.Vector3(), t: { L: new THREE.Vector3(), R: new THREE.Vector3() }, pole: new THREE.Vector3() };
+  let stanceW = 0;
+  function holdStance(dt) {
+    const still = (current === 'idle' || current === 'look') && umbrellaW < 0.05 && (!phoneLayer || phoneLayer.getEffectiveWeight() < 0.01);
+    stanceW += ((still ? 1 : 0) - stanceW) * Math.min(1, dt * 2.5);
+    if (!stance || !pelvis || stanceW < 0.01) return;
+    root.updateMatrixWorld(true);
+    const ry = root.rotation.y, { p, f, l, t, pole } = _st;
+    pelvis.getWorldPosition(p);
+    const hs = Math.max(0.6, (p.y - root.position.y) / 0.95);   // (pelvis 0.95 m up on a 1.75 m man)
+    f.set(Math.sin(ry), 0, Math.cos(ry)); l.set(Math.cos(ry), 0, -Math.sin(ry));   // (forward; the person's own left)
+    const busy = { L: reach.L.w > 0.01, R: reach.R.w > 0.01 }, both = !busy.L && !busy.R;
+    const kind = both ? stance : 'loose';
+    for (const k of ['L', 'R']) {
+      if (busy[k]) continue;
+      const sd = k === 'L' ? 1 : -1, tk = t[k];
+      if (kind === 'clasp') tk.copy(p).addScaledVector(l, sd * 0.055 * hs).addScaledVector(f, (0.17 + 0.03 * stanceJit[0]) * hs).y -= (0.06 + 0.05 * stanceJit[1]) * hs;
+      else if (kind === 'behind') tk.copy(p).addScaledVector(l, sd * 0.06 * hs).addScaledVector(f, -0.15 * hs).y -= 0.02 * hs;
+      else tk.copy(p).addScaledVector(l, sd * (0.2 + 0.02 * stanceJit[2]) * hs).addScaledVector(f, (0.11 + 0.04 * stanceJit[0]) * hs).y -= (0.1 + 0.03 * stanceJit[1]) * hs;   // (a hand hangs a little in front of the thigh, the elbow soft)
+      pole.copy(f).multiplyScalar(kind === 'behind' ? -0.3 : -1).addScaledVector(l, sd * (kind === 'behind' ? 1 : 0.45)).y -= 0.3;
+      reachArm(root, k, tk, stanceW * (kind === 'loose' ? 0.85 : 0.92), pole);
+    }
+  }
   const entry = { root, meshes, acc: [] };
   let disposed = false;
   const person = {
@@ -1457,6 +1486,7 @@ export function createPerson(people, role) {
     // look: world [x, z] to turn the head (and a little of the neck) toward, or null
     update(dt, look = null) {
       if (dt > 0) { mixer.update(dt); spreadArms(root, armOut); }       // (nothing moves in no time; see play)
+      if (dt > 0) holdStance(dt);
       if (reach.R.w > 0.001 || reach.L.w > 0.001) { root.updateMatrixWorld(true); for (const k of ['R', 'L']) { const r = reach[k]; if (r.w > 0.001) { reachArm(root, k, r.at, r.w, r.pole); if (r.hand) r.hand(bones[k], r.w); } } }
       root.updateMatrixWorld(true);
       if (flinch && (Math.abs(flinch.twist) > 1e-3 || Math.abs(flinch.lean) > 1e-3)) {

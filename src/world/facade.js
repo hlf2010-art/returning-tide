@@ -161,7 +161,9 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
         vec3 sunC = mix(vec3(1.0, 0.64, 0.34), vec3(1.0, 0.97, 0.92), smoothstep(0.1, 0.5, skSun.y)) * smoothstep(-0.02, 0.06, skSun.y);
         float ndl = max(dot(N0, normalize(skSun)), 0.0);
         vec3 sunlit = vec3(0.62) + 0.75 * ndl * sunC * mix(1.35, 1.0, smoothstep(0.1, 0.5, skSun.y));
-        vec3 tint = deep * todAmb * (0.42 + 0.5 * l) * sunlit * (0.88 + 0.24 * h1);
+        // (by day the night atlas's lit and dark windows hardly show: through tinted glass in daylight an office
+        // lit or not is the same pane; left at full strength they read as dirt or noise on every tower: round 3)
+        vec3 tint = deep * todAmb * (0.6 + 0.14 * l) * sunlit * (0.88 + 0.24 * h1);
         vec3 refl = fCity(R, fSky(R)) * mix(vec3(1.0), deep * 1.9, 0.85);   // (tinted glass tints what it mirrors)
         vec3 glassD = mix(tint, refl, clamp(F * 1.25 + 0.03, 0.0, 1.0));
         vec3 spanD = deep * todAmb * sunlit * 0.36 + refl * 0.14;
