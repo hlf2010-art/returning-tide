@@ -2,6 +2,7 @@
 // copy it into another slot, load a slot (the game restarts in it), export a slot to a file and
 // import one back (any slot). Stored in this browser's localStorage, as before (slot 1 is the old save).
 import { getLang } from './i18n.js';
+import { bindMenu } from './menu.js';
 
 const T = (zh, en) => (getLang() === 'zh' ? zh : en);
 export const SLOTS = [1, 2, 3];
@@ -156,12 +157,13 @@ export function createSaves({ playingSlot = currentSlot(), damaged = false, init
     catch { warn(T('无法读取文件。', 'Could not read file.')); return; }
     importText(n, text);
   });
+  const menu = bindMenu(root);
   const api = {
     get isOpen() { return !root.classList.contains('hidden'); },
     get damaged() { return damaged; },   // the playing slot couldn't be read: it is kept as it was, and not autosaved over
     get conflict() { return conflict; },   // another tab or window wrote the playing slot: not autosaved over either
-    open() { note = ''; render(); root.classList.remove('hidden'); },
-    close() { root.classList.add('hidden'); },
+    open(trigger) { note = ''; render(); menu.open(trigger); },
+    close: menu.close,
     autosave, importText, resetCurrent, exportCurrent: () => download(playingSlot, { current: true }),
   };
   return api;

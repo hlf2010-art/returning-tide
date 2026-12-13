@@ -139,9 +139,11 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
     if (S.stack.length > 1) { S.stack.pop(); S.sel = null; S.nav = 'pop'; render(); } else close();
   };
 
+  let unlockTimer;
   function setOpen(v) {
     if (S.open === v) return;
     S.open = v; root.classList.toggle('up', v); S.sel = null;
+    if (!v && S.unlocking) { clearTimeout(unlockTimer); S.unlocking = false; }
     if (v) { banner.classList.remove('on'); if (document.pointerLockElement) document.exitPointerLock(); }
     if (onChange) onChange(v);
     render();
@@ -193,7 +195,7 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
       if (old && !reduced()) {
         for (const el of [old, ...old.querySelectorAll('*')]) for (const a of [...el.attributes]) if (a.name.startsWith('data-') || a.name === 'id' || a.name === 'tabindex') el.removeAttribute(a.name);
         old.classList.add('leaving', `out-${nav}`); old.setAttribute('aria-hidden', 'true'); old.inert = true;
-        host.appendChild(old); setTimeout(() => old.remove(), 520);
+        host.appendChild(old); setTimeout(() => old.remove(), nav === 'unlock' ? 700 : 520);
       }
     }
     if (t.s === 'chat') { const m = host.querySelector('.msgs'); if (m) m.scrollTop = atEnd || S.lastChat !== t.id ? m.scrollHeight : was; S.lastChat = t.id; } else S.lastChat = null;
@@ -556,14 +558,21 @@ export function createPhone({ getLife, calls, audio = null, onChange = null, onE
   const findMsg = (l, id) => Object.values(l.threads).flatMap((t) => t.messages).find((m) => m.id === id);
   function unlock(then) {
     if (S.unlocked) { if (then) then(); return; }
+    if (S.unlocking) return;
     S.unlocking = true; render();
-    setTimeout(() => { S.unlocking = false; S.unlocked = true; S.stack = [{ s: 'home' }]; S.nav = 'unlock'; if (then) then(); else render(); }, 760);
+    unlockTimer = setTimeout(() => {
+      S.unlocking = false; S.unlocked = true; S.stack = [{ s: 'home' }]; S.nav = 'unlock';
+      if (then) then(); else render();
+    }, reduced() ? 0 : 760);
   }
   function confirmPay() {
     const sh = S.sheet, l = L();
+    if (!sh || sh.paying) return;
     if (balance(l, sh.method) < sh.amount) { sh.error = Z('余额不足，换个付款方式', 'Not enough there. Try another way to pay'); render(); return; }
     sh.paying = true; render();
     setTimeout(() => {
+      // Back or a replacement order during the animation cancels this request.
+      if (S.sheet !== sh) return;
       if (sh.run) {                                                           // the shop takes the payment with the order
         const r = sh.run(sh.method);
         if (!r.ok) { sh.paying = false; sh.error = Z('付款没有成功，换个方式试试', 'The payment didn\'t go through. Try another way to pay'); render(); return; }

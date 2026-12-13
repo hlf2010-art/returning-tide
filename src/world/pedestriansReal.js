@@ -138,7 +138,7 @@ export function createRealPedestrians(simPeds, people) {
         r.position.set(p.x, pedGround(p.x, p.z), p.z);
         let d = p.heading - r.rotation.y;                                          // turn smoothly, never snap
         while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
-        r.rotation.y += d * Math.min(1, dt * 6);
+        r.rotation.y += d * (1 - Math.exp(-6 * dt));
         const speed = Math.hypot(p.vx, p.vz);
         let state;
         if (speed > 1.6) state = 'jog';

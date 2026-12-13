@@ -6,9 +6,9 @@
 
 html body {
   --dl-w: min(760px, 86vw);
-  --dl-ink: #fbf4e6; --dl-dim: rgba(251, 244, 230, 0.3);
+  --dl-ink: #fbf4e6; --dl-dim: rgba(251, 244, 230, 0.66);
   --dl-gold: #ecd49a; --dl-gold-lo: rgba(236, 212, 154, 0.55);
-  --dl-jade: #a9dcc8; --dl-jade-dim: rgba(169, 220, 200, 0.3);
+  --dl-jade: #a9dcc8; --dl-jade-dim: rgba(169, 220, 200, 0.72);
   --dl-shade: drop-shadow(0 1px 10px rgba(3, 6, 10, 0.85)) drop-shadow(0 0 2px rgba(3, 6, 10, 0.7));
 }
 
@@ -118,12 +118,13 @@ html body .tide-sunk { margin: 12px 0 0; pointer-events: none; }
 html body #subtitle#subtitle:has(#sub-options:not(.hidden)) .tide-sunk, html body #ride-sub#ride-sub:has(.ch:not(.hidden)) .tide-sunk { margin-top: 18px; }
 html body .tide-sunk .sunk {
   font: 400 13.5px/1.55 var(--rt-serif); color: rgba(241, 232, 212, calc(0.42 - var(--age, 0) * 0.18)); filter: blur(calc(0.3px + var(--age, 0) * 0.5px));
-  margin: 0 0 4px; padding-left: 34px; position: relative; max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin: 0 0 4px; display: flex; align-items: baseline; gap: 12px; max-width: 92%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   animation: dl-sink 1.4s var(--ease, ease) both;
   -webkit-mask: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0.4)); mask: linear-gradient(180deg, #000 30%, rgba(0, 0, 0, 0.4));
 }
 html body .tide-sunk .sunk.me { color: rgba(169, 220, 200, calc(0.45 - var(--age, 0) * 0.18)); }
-html body .tide-sunk .sunk b { position: absolute; left: 0; top: 2px; font: 600 10px var(--rt-serif); letter-spacing: 0.2em; opacity: 0.8; }
+html body .tide-sunk .sunk span { overflow: hidden; text-overflow: ellipsis; }
+html body .tide-sunk .sunk b { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; font: 600 10px var(--rt-serif); letter-spacing: 0.2em; opacity: 0.8; }
 @keyframes dl-sink { from { transform: translateY(-34px); opacity: 0; filter: blur(0); } 40% { opacity: 1; } }
 
 /* ---------- a passing remark: a point of light and a few words ---------- */
@@ -203,3 +204,22 @@ html body #thought#thought .zh { color: var(--dl-jade); }
   html body #subtitle#subtitle #sub-text::before, html body #ride-sub#ride-sub .tx::before, html body #talk#talk .l:last-child::before, html body #subtitle#subtitle .opt.sel::after { animation: none; }
 }
 html body #hud.sub-on #thought { bottom: calc(clamp(56px, 13vh, 132px) + 230px); }
+
+/* Make room for the active exchange, even if a title was mid-fade. */
+#hud.in-dialogue #thought, #hud.in-dialogue #chapter-card, #hud.in-dialogue #place, body:has(#hud.in-dialogue) #achv {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+@media (max-height: 430px), (max-width: 480px) {
+  html body #subtitle#subtitle.interacting .tide-sunk { display: none; }
+}
+@media (max-height: 540px) {
+  /* Leave the actors' faces clear in short landscape windows. */
+  html body #subtitle#subtitle.interacting { bottom: max(16px, env(safe-area-inset-bottom)); }
+  html body #subtitle#subtitle.interacting #sub-text {
+    font-size: 16px !important;
+    line-height: 1.42 !important;
+    padding-bottom: 10px;
+  }
+  html body #subtitle#subtitle.interacting #sub-options { gap: 2px; margin-top: 8px; }
+}

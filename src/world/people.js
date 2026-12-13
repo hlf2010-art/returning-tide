@@ -8,6 +8,7 @@
 //   - world-space anchors at the chest and both hands for props (pouch, umbrella, phone).
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { createPoseBlend } from '../engine/poseBlend.js';
 import { retryAsset } from '../engine/assetRetry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
@@ -1376,28 +1377,11 @@ export function createPerson(people, role) {
   const springs = createSprings(root);                                   // skirts, hair, hems that swing (tools/cloth/)
   const hand = people.umbrellaHand[sex];
   const { base, arm } = splitActions(CLIPS, hand, mixer);
-  const umbArm = arm.umbrella;
-  let current = null, umbrellaW = 0;
-  function play(name, fade = 0.35) {
-    if (!base[name]) name = 'idle';
-    if (current === name) return;
-    const next = base[name], nextArm = arm[name];
-    // (an instant switch is a plain swap: a zero-length fade evaluated at a zero time step weighs every
-    // action at nothing, and the skeleton drops to its bind pose: arms out, legs straight)
-    if (fade > 0) {
-      next.reset().setEffectiveWeight(1).fadeIn(fade).play();
-      if (current) { base[current].fadeOut(fade); if (arm[current] !== umbArm) arm[current].fadeOut(fade); }
-    } else {
-      next.reset().setEffectiveWeight(1).play();
-      if (current) { base[current].stop(); if (arm[current] !== umbArm) arm[current].stop(); }
-    }
-    nextArm.reset().setEffectiveWeight(1).play();
-    current = name;
-  }
+  const blend = createPoseBlend(base, arm);
   // stagger so the six people never move in lockstep
   const offset = Math.random() * 10;
-  play('idle', 0); mixer.setTime(offset);
-  umbArm.setEffectiveWeight(0).play();
+  blend.play('idle', 0); mixer.setTime(offset);
+  arm.umbrella.play();
 
   const bone = (n) => root.getObjectByName(n);
   const bones = { head: bone('Bip01_Head'), neck: bone('Bip01_Neck'), chest: bone('Bip01_Spine2'), L: bone('Bip01_L_Hand'), R: bone('Bip01_R_Hand') };
@@ -1432,14 +1416,9 @@ export function createPerson(people, role) {
     // person at an exact moment of a clip (the crowd's impostor bake). (mixer.existingAction by name
     // finds nothing here: the clips aren't attached to the model)
     actions: { base, arm },
-    get state() { return current; },
-    play,
-    // umbrella: 0..1 how far the umbrella arm has taken over
-    setUmbrella(u) {
-      umbrellaW = u;
-      umbArm.setEffectiveWeight(u);
-      if (current && arm[current] !== umbArm) arm[current].setEffectiveWeight(1 - u);
-    },
+    get state() { return blend.state; },
+    play: blend.play,
+    setUmbrella: blend.setUmbrella,
     // 0..1: how far a phone is up in front of the face while walking
     // (blended by weight: the mixer averages layers by weight, so a large weight makes it dominate)
     setPhoneHold(w) {
@@ -1454,13 +1433,10 @@ export function createPerson(people, role) {
     // pose: { twist, lean } from engine/flinch.js flinchPose(), or null
     setFlinch(pose) { flinch = pose; },
     // speed (m/s) drives walk / jog playback so the stride matches the ground
-    setGait(speed) {
-      if (current === 'walk') base.walk.timeScale = arm.walk.timeScale = THREE.MathUtils.clamp(speed / speeds.walk, 0.55, 1.7);
-      if (current === 'jog') base.jog.timeScale = arm.jog.timeScale = THREE.MathUtils.clamp(speed / speeds.jog, 0.6, 1.4);
-    },
+    setGait(speed) { blend.setGait(speed, speeds); },
     // look: world [x, z] to turn the head (and a little of the neck) toward, or null
     update(dt, look = null) {
-      if (dt > 0) { mixer.update(dt); spreadArms(root, armOut); }       // (nothing moves in no time; see play)
+      if (dt > 0) { blend.update(dt); mixer.update(dt); spreadArms(root, armOut); }       // (nothing moves in no time; see play)
       if (reach.R.w > 0.001 || reach.L.w > 0.001) { root.updateMatrixWorld(true); for (const k of ['R', 'L']) { const r = reach[k]; if (r.w > 0.001) { reachArm(root, k, r.at, r.w, r.pole); if (r.hand) r.hand(bones[k], r.w); } } }
       root.updateMatrixWorld(true);
       if (flinch && (Math.abs(flinch.twist) > 1e-3 || Math.abs(flinch.lean) > 1e-3)) {
@@ -1479,7 +1455,7 @@ export function createPerson(people, role) {
         while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
         want = Math.max(-1.2, Math.min(1.2, d));
       }
-      headYaw += (want - headYaw) * Math.min(1, dt * 7);
+      headYaw += (want - headYaw) * (1 - Math.exp(-7 * dt));
       if (Math.abs(headYaw) > 0.005) {
         for (const [b, k] of [[bones.neck, 0.35], [bones.head, 0.65]]) {
           if (!b) continue;
@@ -1495,7 +1471,7 @@ export function createPerson(people, role) {
       bones[hand].getWorldPosition(anchors.umbrella.position); anchors.umbrella.quaternion.copy(yaw);
       bones.R.getWorldPosition(anchors.phone.position); bones.R.getWorldQuaternion(anchors.phone.quaternion);
       for (const a of Object.values(anchors)) a.updateMatrixWorld(true);
-      return umbrellaW;
+      return blend.umbrella;
     },
   };
   LIVE.add(entry);
