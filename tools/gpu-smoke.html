@@ -86,6 +86,22 @@ try {
     results.textures.push(r.info.memory.textures);
   }
   check(results.textures[3] < results.textures[2] && results.textures[4] === results.textures[2], 'Texture lifecycle');
+  // Inject frame timestamps independently of software GPU speed.
+  app.apply({ ...gfx, auto: true, fps: 30, scale: 0.7, lod: 'low', ssr: false, ao: false });
+  let now = 0;
+  function simulate(frames, gap, paused = false) {
+    for (let i = 0; i < frames; i++) app.tick(paused, now += gap);
+    app.composer.render(0.016);
+    const [w, h] = app.pixels;
+    check(app.composer.readBuffer.width === w && app.composer.readBuffer.height === h, 'Post-processing size');
+    check(r.getContext().getError() === 0, 'WebGL error after resize');
+    return w * h;
+  }
+  const original = simulate(1, 33), reduced = simulate(160, 50);
+  check(reduced < original && app.drop === 1, 'Sustained load should reduce resolution');
+  check(simulate(120, 125, true) === reduced, 'Pause should preserve resolution');
+  check(simulate(520, 33) === original && app.drop === 0, 'Stable frames should restore resolution');
+  results.pixels = [original, reduced, original];
   output.textContent = 'PASS\n' + JSON.stringify(results, null, 2);
 } catch (error) {
   output.textContent = 'FAIL ' + error.message;

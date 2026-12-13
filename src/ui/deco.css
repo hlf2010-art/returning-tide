@@ -371,3 +371,14 @@ html[lang="zh-CN"] #controls h3 { letter-spacing: 0.3em; }
 #controls .what { font: 400 13.5px/1.45 var(--ui); color: var(--text); }
 #controls .foot { margin-top: 6px; font: 400 12px var(--ui); color: var(--muted); }
 @media (max-width: 640px) { #controls .crow { grid-template-columns: 7.5em 1fr; } }
+
+/* Keep the selected scale and actual buffer dimensions readable in portrait. */
+@media (max-width: 540px) {
+  #settings [data-body="graphics"] .row { flex-wrap: wrap; gap: 8px; }
+  #settings [data-body="graphics"] .seg { max-width: 100%; justify-content: flex-start; }
+  #settings [data-body="graphics"] .seg button { min-height: 36px; }
+  #settings .slide { flex: 1 0 100%; flex-wrap: wrap; }
+  #settings .slide input { flex: 1 1 90px; min-width: 70px; height: 32px; }
+  #settings .slide output { margin-left: auto; }
+  #settings .ai-status { overflow-wrap: anywhere; }
+}
