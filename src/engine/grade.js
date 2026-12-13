@@ -64,9 +64,9 @@ const LensShader = {
       // a phone's noise reduction works hardest where the picture is flat: a night sky or a plain wall
       // comes out smooth (a little luminance wobble, almost no colour), while noise survives in texture
       // (stone, foliage, fabric), where it can't be told from detail. Even noise over everything reads
-      // as a filter laid on top (2026-12-13, round 2)
+      // as a filter laid on top (round 2), and none at all as rendered (round 3): a little luminance stays
       float detail = smoothstep(0.004, 0.035, max(max(abs(hp.r), abs(hp.g)), abs(hp.b)));
-      float keepL = mix(0.35, 1.0, detail), keepC = mix(0.12, 1.0, detail);
+      float keepL = mix(0.6, 1.0, detail), keepC = mix(0.2, 1.0, detail);
       c += gl * grain * k * keepL;
       c += vec3(cn.x, -0.5 * (cn.x + cn.y), cn.y) * chroma * k * 2.0 * keepC;
       // what the noise reduction leaves at high ISO: the grain smeared into soft mottling a few pixels
@@ -75,7 +75,7 @@ const LensShader = {
       vec2 mp = px / 5.5 + fr * 13.3;
       float ml = vnoise(mp) + 0.5 * vnoise(mp * 2.1 + 7.7) - 0.75;
       vec2 mc = vec2(vnoise(mp * 0.8 + 21.1), vnoise(mp * 0.8 + 43.9)) - 0.5;
-      c += ml * grain * 1.6 * k * hi * mix(0.45, 1.0, detail);
+      c += ml * grain * 1.6 * k * hi * mix(0.65, 1.0, detail);
       c += vec3(mc.x, -0.5 * (mc.x + mc.y), mc.y) * chroma * k * hi * 2.4 * keepC;
       gl_FragColor = vec4(max(c, 0.0), 1.0);
     }`,

@@ -289,8 +289,7 @@ export function buildRoom612({ group, F, H, lights }) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
       { float ndv = abs(dot(normalize(normal), normalize(vViewPosition)));
         float thick = 1.0 / max(ndv, 0.22);
-        diffuseColor.a = clamp(diffuseColor.a * (0.55 + 0.45 * thick), 0.0, 0.9);
-        outgoingLight *= 0.92 + 0.08 * min(thick, 3.0); }
+        diffuseColor.a = clamp(diffuseColor.a * (0.8 + 0.2 * min(thick, 3.0)), 0.0, 0.85); }
       #include <opaque_fragment>`);
   };
   M.sheer.customProgramCacheKey = () => 'sheer-voile';
