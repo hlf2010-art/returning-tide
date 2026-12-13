@@ -371,7 +371,10 @@ function nylon() {
 const kitOf = new WeakMap();
 export function accessoriesFor(person, avatar) {
   const proto = kitOf.get(avatar);
-  if (!proto) { const kit = makeAccessories(person); kitOf.set(avatar, kit); return kit; }
+  // fitted in the plain idle's first moment: upright, facing forward. Fitted mid-clip (a bowed head, a torso turned by
+  // a look-around: the idle variants) the scarf was cut for a neck that wasn't there, and every copy of the kit wore it
+  // across the mouth (blind judges, 2026-12-13)
+  if (!proto) { const kit = person.withRestPose ? person.withRestPose(() => makeAccessories(person)) : makeAccessories(person); kitOf.set(avatar, kit); return kit; }
   const kit = {};
   for (const [k, it] of Object.entries(proto)) {
     const bone = person.root.getObjectByName(it.obj.parent && it.obj.parent.name); if (!bone) continue;
@@ -430,7 +433,16 @@ export function makeAccessories(person) {
     kit.mask = { obj: attach(person, 'Bip01_Head', new THREE.Mesh(shell.geometry, m), shell.at), mat: m };
   }
   // a scarf: a thick band round the neck and an end hanging down the front
-  const neckY = top - 0.24, ring = body.filter((p) => Math.abs(p.y - neckY) < 0.015);
+  // the neck: 24 cm under the top of the head, or where the skeleton puts it if that's lower (a tall bun or curls
+  // lifted the top, and the scarf sat across the mouth: blind judges, 2026-12-13)
+  let neckY = top - 0.24;
+  const nb = person.root.getObjectByName('Bip01_Neck'), hb = person.root.getObjectByName('Bip01_Head');
+  if (nb && hb) {
+    const toBody = new THREE.Matrix4().compose(person.root.position, person.root.quaternion, new THREE.Vector3(1, 1, 1)).invert();
+    const ny = nb.getWorldPosition(new THREE.Vector3()).applyMatrix4(toBody).y, hy = hb.getWorldPosition(new THREE.Vector3()).applyMatrix4(toBody).y;
+    neckY = Math.min(neckY, ny + 0.55 * (hy - ny));
+  }
+  const ring = body.filter((p) => Math.abs(p.y - neckY) < 0.015);
   if (ring.length > 6) {
     const ncx = ring.reduce((a, p) => a + p.x, 0) / ring.length, ncz = ring.reduce((a, p) => a + p.z, 0) / ring.length;
     const nr = ring.reduce((a, p) => a + Math.hypot(p.x - ncx, p.z - ncz), 0) / ring.length + 0.02;

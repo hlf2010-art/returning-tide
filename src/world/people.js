@@ -1503,6 +1503,30 @@ export function createPerson(people, role) {
     actions: { base, arm },
     get state() { return current; },
     variants: pick,                                                     // (which of the clip variants this person drew)
+    // run fn with the body in the plain idle's first moment (whatever this person's own idle is), then put back
+    // what was playing: for fitting things to the body (world/crowdLooks.js accessories)
+    withRestPose(fn) {
+      const was = mixer._actions.filter((a) => a.isRunning()).map((a) => [a, a.time, a.getEffectiveWeight(), a.timeScale]);
+      const rest = [pools.base.idle, pools.arm.idle];
+      mixer.stopAllAction();
+      for (const a of rest) { a.reset(); a.setEffectiveWeight(1); a.play(); a.time = 0.5; }
+      mixer.update(0); root.updateMatrixWorld(true);
+      // and squared up to the person's own forward: the clip turns the hips a little (a scarf's "front" came out on a
+      // shoulder): the whole body turned about the vertical until the shoulders run along the person's left
+      const sL = bone('Bip01_L_UpperArm'), sR = bone('Bip01_R_UpperArm'), hip = bone('Bip01');
+      if (sL && sR && hip && hip.parent) {
+        const a = sL.getWorldPosition(new THREE.Vector3()), side = a.sub(sR.getWorldPosition(new THREE.Vector3()));
+        let d = Math.atan2(-side.z, side.x) - root.rotation.y;
+        while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+        const axis = UP.clone().applyQuaternion(hip.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+        hip.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, -d)); root.updateMatrixWorld(true);
+      }
+      try { return fn(); } finally {
+        for (const a of rest) a.stop();
+        for (const [a, t, w, ts] of was) { a.reset(); a.play(); a.time = t; a.setEffectiveWeight(w); a.timeScale = ts; }
+        mixer.update(0); root.updateMatrixWorld(true);
+      }
+    },
     play,
     // umbrella: 0..1 how far the umbrella arm has taken over
     setUmbrella(u) {
