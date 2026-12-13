@@ -14,10 +14,20 @@ function dependencies(entry, seen = new Set()) {
 }
 const title = dependencies('index.html');
 const game = dependencies('src/main.js');
+const film = dependencies('film.html');
 const files = (ids) => Array.from(ids, (id) => manifest[id].file);
 const size = (ids) => files(ids).reduce((n, file) => n + statSync('dist/' + file).size, 0);
 
 assert.ok(manifest['index.html'].dynamicImports.includes('src/main.js'));
+assert.ok(manifest['film.html'].isEntry && !title.has('film.html') && !game.has('film.html'));
+assert.ok(!film.has('src/main.js') && !files(film).some(file => /\/(engine|city)-/.test(file)), 'The film should play without building the city');
+for (const id of ['A', 'B', 'C']) {
+  assert.equal(statSync('dist/film/' + id + '.bin').size, 385 * 217);
+  assert.ok(statSync('dist/film/' + id + '.webp').size > 0);
+}
+for (const asset of ['film/pearl.jpg', 'film/run.webp', 'film/ambience.mp3', 'skyline/panels.webp', 'textures/clean_asphalt_diff_1k.jpg']) {
+  assert.ok(statSync('dist/' + asset).size > 0);
+}
 assert.ok(size(title) < 64 * 1024, 'Title JS including static dependencies should stay under 64 KiB');
 assert.ok(!files(title).some((file) => /\/(three|engine|city)-/.test(file)), 'Heavy dependency in the title');
 assert.ok(manifest['src/ui/profile.js']?.isDynamicEntry && !game.has('src/ui/profile.js'), 'Profile should load on demand');

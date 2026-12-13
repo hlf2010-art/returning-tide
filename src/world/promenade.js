@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { L, deckLamps, DECK_LAMP_X, benches, planterIslands, telescope, PIER } from './layout.js';
 import { batchSet, flush, Batch } from './geo.js';
+import { buildSteps } from './streetSurfaces.js';
 import { ARCADE } from './floodWall.js';
 
 const Y = L.deckY, FAR = 430;
@@ -63,8 +64,7 @@ export function createPromenade(M) {
   B.granite.box((st.x1 + L.deckEdgeX) / 2, Y - depth, 0, L.deckEdgeX - st.x1, depth - 0.01, hw * 2);
 
   // the stair: 20 risers of 15 cm
-  const run = (st.x1 - st.x0) / st.steps, rise = Y / st.steps;
-  for (let i = 0; i < st.steps; i++) B.deck.box(st.x0 + (i + 0.5) * run, 0, 0, run, (i + 1) * rise, hw * 2, { tile: 4.8 });
+  buildSteps(B.deck, B.steel);
   // parapets: along the road edge and down both sides of the stair
   for (const s of [-1, 1]) {
     const zc = s * (FAR + hw + 0.35) / 2, len = FAR - hw - 0.35;
@@ -159,7 +159,7 @@ export function createPromenade(M) {
 
   const std = (o) => new THREE.MeshStandardMaterial(o);
   flush(B, {
-    ...M, bark: std({ color: 0x3a3229, roughness: 0.9 }), leaf: std({ color: 0x2c4a2c, roughness: 0.8, emissive: 0x0b140a }),
+    ...M, granite: M.waterfrontStone ?? M.granite, bark: std({ color: 0x3a3229, roughness: 0.9 }), leaf: std({ color: 0x2c4a2c, roughness: 0.8, emissive: 0x0b140a }),
     topiary: std({ color: 0x3a5a2e, roughness: 0.9 }), binBlue: std({ color: 0x1c4f8f, roughness: 0.5, metalness: 0.3 }), binGrey: std({ color: 0x16171a, roughness: 0.5, metalness: 0.3 }),
   }, group, 'prom-');
   return { group };

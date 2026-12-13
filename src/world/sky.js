@@ -35,9 +35,9 @@ export function createSky() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
         // blue hour -> deep night (city glow) -> day (haze)
-        vec3 zenith = mix(mix(vec3(0.006, 0.017, 0.07), vec3(0.004, 0.007, 0.02), night), vec3(0.07, 0.25, 0.64), day);
-        vec3 mid = mix(mix(vec3(0.02, 0.058, 0.2), vec3(0.016, 0.022, 0.045), night), vec3(0.19, 0.42, 0.8), day);
-        vec3 horizon = mix(mix(vec3(0.085, 0.15, 0.32), vec3(0.075, 0.062, 0.07), night), vec3(0.44, 0.63, 0.9), day);
+        vec3 zenith = mix(mix(vec3(0.006, 0.017, 0.07), vec3(0.004, 0.007, 0.02), night), vec3(0.2, 0.33, 0.58), day);
+        vec3 mid = mix(mix(vec3(0.02, 0.058, 0.2), vec3(0.016, 0.022, 0.045), night), vec3(0.38, 0.49, 0.65), day);
+        vec3 horizon = mix(mix(vec3(0.085, 0.15, 0.32), vec3(0.075, 0.062, 0.07), night), vec3(0.62, 0.66, 0.71), day);
         vec3 col = mix(horizon, mid, smoothstep(0.0, 0.22, h));
         col = mix(col, zenith, smoothstep(0.18, 0.95, h));
         vec2 flat2 = normalize(d.xz + 1e-5);
@@ -56,12 +56,15 @@ export function createSky() {
         // cloud deck, lit pink from the west and violet from the city beneath; by night the city
         // lights it from below, by day it's a pale grey sheet
         vec2 cp = d.xz / (h + 0.12) * 0.55 + vec2(time * 0.004, time * 0.0015);
-        float c = smoothstep(0.42, 0.8, fbm(cp * vec2(1.0, 1.5))) * smoothstep(0.02, 0.16, h);
+        vec2 q = cp * vec2(1.0, 1.5) * (1.0 + day * 2.4);
+        float field = fbm(q) + 0.095 * (noise(q * 17.03) - 0.5) * day;
+        float c = smoothstep(0.42, 0.8, field) * smoothstep(0.02, 0.16, h);
         vec3 cloud = mix(vec3(0.035, 0.05, 0.11), vec3(0.75, 0.3, 0.22), pow(west, 1.5) * exp(-h * 1.6) * glow);
         cloud = mix(cloud, vec3(0.07, 0.055, 0.055) + vec3(0.04, 0.025, 0.015) * exp(-h * 2.0), night * (1.0 - glow));
         cloud += vec3(0.11, 0.07, 0.15) * east * exp(-h * 3.0) * (1.0 - day);
         cloud = mix(cloud, vec3(0.95, 0.96, 0.98) + vec3(0.25, 0.2, 0.12) * pow(sd, 8.0), day);   // a few white fair-weather clouds
-        col = mix(col, cloud, c * mix(0.8, 0.22, day) * mix(1.0, smoothstep(0.35, 0.75, c), day));
+        cloud *= 1.0 - day * 0.32 * smoothstep(0.6, 0.85, field);
+        col = mix(col, cloud, c * mix(0.8, 0.7, day));
         if (d.y < 0.0) col = mix(col, mix(vec3(0.03, 0.05, 0.09), vec3(0.55, 0.62, 0.7), day), smoothstep(0.0, -0.2, d.y));
         // drizzle: a thin grey-blue veil low on the horizon only; the zenith keeps its blue hour
         col = mix(col, mix(vec3(0.075, 0.11, 0.2), vec3(0.6, 0.62, 0.64), day), haze * 0.4 * (1.0 - smoothstep(0.0, 0.3, h)));

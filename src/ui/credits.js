@@ -20,7 +20,15 @@ export const CREDITS = [
     who: 'Made for this game (tools/voice/ambience.py, tools/voice/breath.py; the crowd bed layers the Kokoro murmur)',
     licence: B('随游戏', 'Part of the game'),
     url: null, licenceUrl: null,
-    files: ['public/ambience/beds', 'public/ambience/breath'],
+    files: ['public/ambience/beds', 'public/ambience/breath', 'public/film/ambience.mp3'],
+  },
+  {
+    id: 'first-light',
+    what: B('《外滩晨光》合成镜头与浦东幕墙材质，参考游戏画面及外滩照片', 'First Light and Pudong façade materials, synthesized from game views and a Bund photo reference'),
+    who: 'Returning Tide · OpenAI image generation · Depth Anything V2 Small · “Shanghai skyline from the bund” (Wikimedia Commons)',
+    licence: B('参考照片采用 CC0，深度模型采用 Apache-2.0', 'Reference photo under CC0, depth model under Apache-2.0'),
+    url: 'https://commons.wikimedia.org/wiki/File:Shanghai_skyline_from_the_bund.jpg', licenceUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    files: ['public/film/pearl.jpg', 'public/film/A.webp', 'public/film/B.webp', 'public/film/C.webp', 'public/film/A.bin', 'public/film/B.bin', 'public/film/C.bin', 'public/skyline/panels.webp'],
   },
   {
     id: 'byd-han',
@@ -44,7 +52,7 @@ export const CREDITS = [
     who: 'Microsoft Rocketbox avatars, Copyright (c) 2020 Microsoft',
     licence: B('MIT', 'MIT'),
     url: 'https://github.com/microsoft/Microsoft-Rocketbox', licenceUrl: './people/LICENSE-Rocketbox.md',
-    files: ['public/people/LICENSE-Rocketbox.md'],
+    files: ['public/people/LICENSE-Rocketbox.md', 'public/film/run.webp'],
   },
   {
     id: 'hunyuan',

@@ -7,7 +7,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, time: { value: 0 },
-    vignette: { value: 0.24 }, fringe: { value: 0.0016 }, grain: { value: 0.032 },
+    vignette: { value: 0.16 }, fringe: { value: 0.00056 }, grain: { value: 0.019 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;

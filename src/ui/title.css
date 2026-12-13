@@ -52,7 +52,9 @@ html body #entry#entry .gauge .read .rv { font: 400 30px/1 var(--rt-thin, var(--
 html body #entry#entry .gauge .read .ru { font: 400 11px var(--rt-serif); margin-left: 3px; color: rgba(241, 232, 212, 0.62); }
 
 /* the sky: chapter, title, the line under it, what the year is */
-html body #entry#entry .topbar { position: absolute; top: 18px; right: clamp(16px, 4vw, 56px); z-index: 5; }
+html body #entry#entry .topbar { position: absolute; top: 18px; right: clamp(16px, 4vw, 56px); z-index: 5; display:flex; gap:18px; align-items:center; }
+#entry .topbar a { font: 14px var(--rt-serif); color:var(--gold-hi); text-underline-offset:5px; text-shadow:0 1px 3px #080c14; }
+#entry .topbar a:hover { color:var(--pi); }
 html body #entry#entry .stage { position: absolute; inset: 0; z-index: 3; display: block; padding: 0; min-height: 0; text-align: center; pointer-events: none; }
 html body #entry#entry .stage > * { pointer-events: auto; }
 html body #entry#entry .hero { position: absolute; left: 50%; top: calc(var(--wl) * 0.44); transform: translate(-50%, -50%); width: min(960px, 92vw); display: flex; flex-direction: column; align-items: center; }

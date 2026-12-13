@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { L, roadLamps, ROAD_LAMP_WEST_OFFSET, taxi, sedan, bikes, stall, streetTrees, bundTrees, crossing, sideStreets } from './layout.js';
 import { batchSet, flush, Batch } from './geo.js';
 import { makeCanvas, tex, rng, FONT, glowTexture, fitText, grain } from './canvas.js';
+import { streetContacts } from './streetSurfaces.js';
 import { createRoadMarkings } from './roadMarkings.js';
 import { sharedFleet } from './fleet.js';
 const grainOver = (ctx) => grain(ctx, 256, 256, 14, 5);
@@ -463,7 +464,7 @@ export function createStreet(M) {
     humpY: std({ color: 0xd9a514, roughness: 0.6 }), humpK: std({ color: 0x1a1b1d, roughness: 0.8 }),
     kerbBlack: std({ color: 0x1c1d1f, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   }, group, 'street-');
-  group.add(createRoadMarkings());
+  group.add(createRoadMarkings(), streetContacts());
 
   return {
     group, lanterns,

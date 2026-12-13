@@ -116,12 +116,18 @@ export function facadeGlass(map, { tint = [0.78, 0.86, 0.93], f0 = 0.3, frame = 
 //  - after dark the unlit glass still mirrors the city-lit sky (Shanghai's low sky glows), so the
 //    towers read as glass and as form, not as flat black cut-outs with lights on them;
 //  - aerial haze: far and low towers drift toward the horizon colour, tops stand out clearer.
-export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid = null, haze = 1 } = {}) {
+export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid = null, haze = 1, panels, tile } = {}) {
   if (!m || m.userData.tod) return m;
   m.userData.tod = 'glass';
   const glass = { value: new THREE.Color(...dayColor) };
   if (grid && m.map) m.defines = { ...(m.defines || {}), SKY_GRID: 1 };
   const U = { fGrid: { value: new THREE.Vector2(...(grid || [1, 1])) }, fHaze: { value: haze } };
+  if (panels && tile) {
+    m.defines.OFFICE_PANELS = 1;
+    U.panelMap = panels.map;
+    U.panelWeight = panels.weight;
+    U.panelTile = { value: new THREE.Vector2(...tile) };
+  }
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, { todDay: TOD.day, todWin: TOD.windows, todAmb: TOD.amb, todGlass: glass, skDay: SKY.day, skNight: SKY.night, skGlow: SKY.glow, skSide: SKY.side, skHaze: SKY.haze, skSun: SKY.sunDir, fF0: { value: f0 } });
     sh.vertexShader = sh.vertexShader
@@ -131,13 +137,18 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
       .replace('#include <common>', `#include <common>
       varying vec3 vFW; varying vec3 vFN;
       uniform float todDay, todWin, todAmb, skDay, skNight, skGlow, skSide, skHaze, fF0, fHaze; uniform vec3 todGlass, skSun; uniform vec2 fGrid;
+      #ifdef OFFICE_PANELS
+        uniform sampler2D panelMap;
+        uniform float panelWeight;
+        uniform vec2 panelTile;
+      #endif
       ${GLSL}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       { float l = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)), 0.0, 1.0);
         vec3 V = normalize(vFW - cameraPosition), N0 = dot(vFN, vFN) > 1e-4 ? normalize(vFN) : -V, N = N0;   // (no normals: seen straight on)
         bool roof = abs(N0.y) > 0.6;
         float mullV = 0.0, mull = 0.0, span = 0.0, detail = 0.0, h1 = 0.5, h2 = 0.5;
-        float blinds = 0.5, service = 0.0;
+        float blinds = 0.5, service = 0.0, bays = 0.5, stack = 0.5;
         #if defined(SKY_GRID) && defined(USE_MAP)
         if (!roof) {
           vec2 g = vMapUv * fGrid, cell = floor(g), fu = fract(g), fw = max(fwidth(g), vec2(1e-4));
@@ -148,6 +159,10 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
           vec2 offices = g / vec2(4.0, 2.0);
           float block = 1.0 - smoothstep(0.35, 1.0, max(fw.x * 0.25, fw.y * 0.5));
           blinds = mix(0.5, fh(floor(offices) + 29.0), block);
+          // Subtle multi-storey shifts in glazing tint and shading from
+          // adjacent wings survive when the windows disappear into mipmaps.
+          bays = mix(0.5, fh(vec2(floor(g.x * 0.34), floor(g.y * 0.045))), 1.0 - smoothstep(1.2, 3.0, fw.x));
+          stack = mix(0.5, fh(vec2(floor(g.y * 0.55), 2.0)), 1.0 - smoothstep(0.6, 1.75, fw.y));
           float interval = 10.0 + floor(todGlass.b * 9.0);
           float band = abs(fract(g.y / interval) - 0.5) * interval;
           service = mix(0.08, 1.0 - smoothstep(0.48 - fw.y * 0.5, 0.48 + fw.y * 0.5, band),
@@ -173,7 +188,7 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
         // Light falls on the frame and slab edges. The glazing mostly
         // reflects cool sky above the surrounding roofs, darker streets below.
         float clear = 1.0 - 0.68 * skHaze;
-        float skyView = smoothstep(20.0, 265.0, vFW.y);
+        float skyView = smoothstep(18.0, 220.0, vFW.y + 22.0 * (bays - 0.5));
         float direct = ndl * clear;
         vec3 sunlit = vec3(0.25, 0.32, 0.43) + 1.12 * direct * sunC;
         vec3 tint = deep * (0.11 + 0.15 * blinds + 0.05 * h1) * sunlit;
@@ -186,7 +201,20 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
         vec3 spanD = deep * sunlit * 0.09 + refl * 0.12;
         vec3 frameD = mix(deep, vec3(0.62, 0.64, 0.67), 0.52) * sunlit * 0.68;
         vec3 day = roof ? frameD * 0.62 : mix(mix(glassD, spanD, max(span, service * 0.52)), frameD, mull * 0.46);
-        day *= mix(0.68, 1.0, smoothstep(0.0, 145.0, vFW.y));
+        day *= mix(0.55, 1.0, smoothstep(0.0, 145.0, vFW.y));
+        day *= 0.65 + 0.29 * bays + 0.22 * stack + 0.19 * blinds;
+        #ifdef OFFICE_PANELS
+          // Mirror-repeat each quadrant independently. Filter in the
+          // unwrapped coordinates so seams don't sample distant mip levels.
+          vec2 office = vMapUv * fGrid / vec2(19., 14.);
+          vec2 tileUv = 1.0 - abs(mod(office, 2.) - 1.0);
+          vec2 texel = 0.5 * panelTile + 0.016 + tileUv * 0.468;
+          vec3 sampleRGB = textureGrad(panelMap, texel, dFdx(office) * 0.468, dFdy(office) * 0.468).rgb;
+          float luminance = dot(sampleRGB, vec3(.2126,.7152,.0722));
+          // Modulate reflectance only. The existing atmospheric, direct
+          // sun and evening passes still respond to the simulated clock.
+          if (!roof) day *= mix(vec3(1.), clamp(0.2 + 1.12 * sampleRGB + 1.84 * luminance, 0.3, 1.85), panelWeight);
+        #endif
         // and where a pane happens to mirror the sun straight back: a glint (panels a hair off true scatter it)
         // late in the day the low sun turns a glass wall facing it into a sheet of gold (the haze lit gold, mirrored
         // at a grazing angle): strongest below 20 degrees of sun
@@ -203,9 +231,10 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
         float dist = length(vFW - cameraPosition);
         vec3 hzC = fSky(normalize(vec3(V.x, 0.04, V.z))) * mix(1.6, 1.0, todDay) + vec3(0.05, 0.036, 0.045) * (1.0 - todDay);
         float hz = (1.0 - exp(-dist / 1400.0)) * (1.0 - 0.6 * smoothstep(20.0, 420.0, vFW.y)) * mix(0.42, 0.26 * smoothstep(420.0, 1350.0, dist), todDay) * fHaze;
+        hz += (1.0 - hz) * 0.115 * smoothstep(360.0, 1080.0, dist) * todDay;
         diffuseColor.rgb = mix(c, hzC, hz); }`);
   };
-  m.customProgramCacheKey = () => 'skyline-glass-v7' + (grid ? 'g' : '');
+  m.customProgramCacheKey = () => 'skyline-glass-v8' + (grid ? 'g' : '') + (tile ? 'p' : '');
   m.needsUpdate = true;
   return m;
 }

@@ -54,11 +54,14 @@ export function createRiver() {
         vec3 V = toCam / dist;
         vec2 p = vWorld.xz;
         float e = 0.35 + dist * 0.004;
-        float fine = exp(-dist / 140.0);
+        // At grazing angles a single pixel covers metres of river. Average
+        // unresolved chop, instead of sampling a new white crest each frame.
+        float footprint = length(fwidth(p));
+        float fine = exp(-dist / 155.0 - footprint * 0.48);
         float h0 = waves(p, fine);
         vec2 grad = vec2(waves(p + vec2(e, 0.0), fine) - h0, waves(p + vec2(0.0, e), fine) - h0) / e;
-        vec3 n = normalize(vec3(-grad.x * 0.9, 1.0, -grad.y * 0.9));
-        float fres = 0.03 + 0.97 * pow(1.0 - max(dot(V, n), 0.0), 4.0);
+        vec3 n = normalize(vec3(-grad.x * 0.62, 1.0, -grad.y * 0.46));
+        float fres = 0.022 + 0.978 * pow(1.0 - max(dot(V, n), 0.0), 5.0);
         // mirrored far bank, smeared mostly downward like light on moving water
         vec2 uv = vRefl.xy / vRefl.w;
         vec2 wob = n.xz * vec2(0.035, 0.2);
@@ -67,10 +70,10 @@ export function createRiver() {
         refl += texture2D(tReflect, uv + wob * vec2(0.5, 2.1) + vec2(0.0, 0.012)).rgb * 0.3;
         refl += texture2D(tReflect, uv + wob * vec2(-0.6, 3.4) + vec2(0.0, 0.03)).rgb * 0.3;
         // the Huangpu's own colour: near black at night, a silty grey-brown by day
-        vec3 deep = mix(vec3(0.008, 0.02, 0.035), vec3(0.15, 0.145, 0.12), day);
-        vec3 col = mix(deep, refl, fres * mix(1.0, 0.8, day));
-        // crests pick up a touch of sky
-        col += mix(vec3(0.05, 0.08, 0.14), vec3(0.5, 0.54, 0.58), day) * smoothstep(1.25, 1.6, h0) * 0.35;
+        vec3 deep = mix(vec3(0.008, 0.02, 0.035), vec3(0.105, 0.109, 0.093), day);
+        float rough = smoothstep(0.4, 9.0, footprint);
+        vec3 col = mix(deep, refl, fres * mix(0.94, 0.58, day) * (1.0 - 0.35 * rough));
+        col += vec3(0.055, 0.071, 0.095) * day * (0.27 + 0.73 * rough);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -104,20 +107,41 @@ export function createRiver() {
     for (let i = 0; i < 16; i++) { const g = x.createLinearGradient(0, 8, 0, 56); g.addColorStop(0, '#fff3d8'); g.addColorStop(1, i % 5 === 2 ? '#e7a96a' : '#f6cf96'); x.fillStyle = g; x.fillRect(i * 16 + 2, 8, 12, 46); }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; return t;
   })();
-  const windowMat = new THREE.MeshBasicMaterial({ map: winTex }); windowMat.color.setScalar(1.25); asLight(windowMat, 'lamps', 0.45);
+  // Keep the dark piers and recessed windows by daylight. asLight alone
+  // would multiply a warm night atlas by a constant even in full sun.
+  const windowMat = glassByDay(new THREE.MeshBasicMaterial({ map: winTex }), [0.04, 0.084, 0.109]);
+  windowMat.color.setScalar(1.25);
   function boat({ x, z, len, speed, kind, decks = 2, line = lineMat }) {
     const g = new THREE.Group(), hull = new Batch(), lights = new Batch(), trim = new Batch();
     if (kind === 'cruise') {
-      hull.box(0, 0, 0, 10, 2.4, len);
+      // Taper both ends below the forward deck. The prow rises toward -Z.
+      const body = new THREE.BoxGeometry(10, 2.4, len, 1, 1, 12);
+      const pos = body.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const z = pos.getZ(i) / len, y = pos.getY(i);
+        const bow = THREE.MathUtils.smoothstep(-z, 0.27, 0.5);
+        pos.setXYZ(i, pos.getX(i) * (1 - 0.94 * bow - 0.22 * THREE.MathUtils.smoothstep(z, 0.35, 0.5)),
+          y + 1.2 + bow * 0.42, z * len + (1.2 - y) * bow);
+      }
+      body.computeVertexNormals();
+      hull.push(body);
       let y = 2.4;
       for (let d = 0; d < decks; d++) {
         const w = 9 - d * 0.8, l = len * (0.82 - d * 0.14), zc = -1.5 - d * 2;
         lights.box(0, y, zc, w, 2.5, l);
-        trim.box(0, y + 2.5, zc, w + 0.3, 0.22, l + 0.3); trim.box(0, y - 0.05, zc, w + 0.5, 0.18, l + 0.5);
+        trim.box(0, y + 2.32, zc, w + 0.65, 0.42, l + 0.6);
+        trim.box(0, y - 0.05, zc, w + 0.7, 0.55, l + 0.5);
+        for (const side of [-1, 1]) {
+          for (let j = -l / 2 + 3; j < l / 2; j += 3.2) trim.box(side * (w / 2 + 0.06), y, zc + j, 0.16, 2.4, 0.24);
+        }
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) trim.box(sx * (w / 2 + 0.1), y, zc + sz * (l / 2 + 0.1), 0.18, 2.6, 0.18);
         y += 2.7;
       }
-      trim.box(0, 2.3, 0, 10.3, 0.22, len + 0.3);
+      trim.box(0, 2.3, len * 0.04, 10.3, 0.35, len * 0.88);
+      trim.box(0, y, -len * 0.18, 5.5, 2.2, 5.8);
+      lights.box(0, y + 0.82, -len * 0.19, 5.7, 1.1, 6);
+      trim.cyl(0, y + 2, -len * 0.18, 0.13, 0.25, 2.7, 6);
+      trim.box(0, y + 4.3, -len * 0.18, 2.7, 0.33, 0.35);
       for (const sx of [-1, 1]) trim.box(sx * 3.2, y, -len * 0.1, 0.12, 2.2, 0.12);       // the mast for the strung lights
     } else {
       hull.box(0, 0, 0, 12, 1.5, len); hull.box(0, 1.5, 4, 11, 1.4, len * 0.7);       // laden barge
@@ -127,7 +151,9 @@ export function createRiver() {
     }
     if (kind === 'cruise') {
       // the cabins' sides: rows of windows (texture repeats along the length)
-      const cab = lights.mesh(windowMat); cab.geometry.attributes.uv && (() => { const uv = cab.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * len / 8); })();
+      const cab = lights.mesh(windowMat);
+      const uv = cab.geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2, uv.getY(i) * 0.8);
       g.add(hull.mesh(hullMat), cab, trim.mesh(line));
     } else g.add(hull.mesh(hullMat), lights.mesh(cabinMat));
     g.position.set(x, L.waterY, z);

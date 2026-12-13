@@ -5,6 +5,8 @@ one short street (Hankou Road), ~155 m of the Bund promenade with two conversing
 
 ![Pudong from the river railing](docs/arrival.png)
 
+Open **Film · First Light** on the title to watch the [three reconstructed Bund views](docs/first-light.md).
+
 ## In this build
 
 - **Time is the resource:** between the acts, weeks pass in a night, and you plan how the evenings went: making things, one person, friends and family, business, rest. A preview says what that will come to before you commit; energy and burnout; the gimbal's road to a launch (production-ready, a small batch, launched) and what a launch brings both ways (an offer, a promotion, followers; a Wanji knock-off, an HR complaint, a friend wanting equity, a big company's call). Two ending variants: "built it, but alone" and "wanted everything". See `docs/time.md`.
