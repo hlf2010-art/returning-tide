@@ -1,0 +1,96 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>GPU smoke test</title>
+<pre>Rendering isolated WebGL scenes…</pre>
+<script type="module">
+import * as THREE from 'three';
+import { createManner } from '../src/world/shops.js';
+import { createAiaLife } from '../src/world/aiaLife.js';
+import { createTrees } from '../src/world/trees.js';
+import { createRiver } from '../src/world/river.js';
+import { createLighting } from '../src/world/lighting.js';
+import { createRenderer } from '../src/engine/renderer.js';
+import { scheduleSpotShadows, viewFrustum } from '../src/engine/renderBudget.js';
+
+// Open /tools/gpu-smoke.html on the development server. No saved game or
+// full city is needed. These are single-pass counts, not whole-frame timings.
+const output = document.querySelector('pre');
+const check = (ok, message) => { if (!ok) throw new Error(message); };
+const camera = new THREE.PerspectiveCamera(65, 1.6, 0.1, 4500);
+const scene = new THREE.Scene();
+const gfx = { scale: 1, msaa: 0, shadows: 1, ao: true, ssr: true, bloom: true };
+const app = createRenderer(document.createElement('canvas'), scene, camera, { gfx });
+const r = app.renderer;
+const results = {};
+function measure(obj, key) {
+  const sample = new THREE.Scene();
+  sample.add(obj, new THREE.AmbientLight(0xffffff));
+  const centre = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
+  camera.position.copy(centre).add(new THREE.Vector3(0, 1, 10));
+  camera.lookAt(centre);
+  r.info.reset();
+  r.render(sample, camera);
+  const { calls, triangles } = r.info.render;
+  check(calls > 0 && triangles > 0, key + ' was empty');
+  results[key] = { calls, triangles };
+}
+
+try {
+  measure(createManner(0.15).group, 'shop');
+  const lobby = new THREE.Scene();
+  createAiaLife({ scene: lobby });
+  measure(lobby.getObjectByName('aia-furniture'), 'chairs');
+  check(results.shop.calls < 60 && results.chairs.calls < 40, 'Static batching regression');
+  const trees = createTrees([{ species: 'plane', seed: 1, x: 0, y: 0, z: 0, h: 8 }]);
+  trees.setQuality(1, new THREE.Vector3());
+  measure(trees.group, 'near');
+  trees.setQuality(1, new THREE.Vector3(300, 0, 0));
+  measure(trees.group, 'far');
+  check(results.far.triangles < results.near.triangles, 'Tree LOD regression');
+
+  const river = createRiver(), bank = new THREE.Scene();
+  bank.add(river.group);
+  river.setMirrorSize(128);
+  camera.position.set(0, 4, 0);
+  let mirrors = 0;
+  bank.onBeforeRender = () => mirrors++;
+  for (const x of [-1, 1]) {
+    camera.lookAt(x, 4, 0);
+    camera.updateMatrixWorld();
+    river.renderReflection(r, bank, camera);
+    check(mirrors === (x < 0 ? 0 : 1), 'River reflection visibility');
+  }
+
+  const lighting = createLighting(scene, []), lamp = lighting.slots[0].light;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  box.castShadow = box.receiveShadow = true;
+  scene.add(box);
+  camera.position.set(0, 0, 5);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  app.setReflectors([]);
+  let shadows = 0;
+  box.onBeforeShadow = () => shadows++;
+  results.textures = [];
+  for (const [enabled, intensity, expected] of [[true, 1, 1], [true, 0, 1], [true, 1, 2], [false, 0, 2], [true, 1, 3]]) {
+    if (enabled !== app.reflections) app.apply({ ...gfx, ao: enabled, ssr: enabled, bloom: enabled });
+    lighting.setShadowCount(enabled ? 1 : 0);
+    lamp.position.set(0, 3, 0);
+    lamp.intensity = intensity;
+    scheduleSpotShadows(lighting.slots, viewFrustum(camera));
+    r.shadowMap.needsUpdate = true;
+    app.composer.render(0.016);
+    check(shadows === expected && !!lamp.shadow.map === enabled, 'Shadow refresh or release');
+    check(r.getContext().getError() === 0, 'WebGL error');
+    results.textures.push(r.info.memory.textures);
+  }
+  check(results.textures[3] < results.textures[2] && results.textures[4] === results.textures[2], 'Texture lifecycle');
+  output.textContent = 'PASS\n' + JSON.stringify(results, null, 2);
+} catch (error) {
+  output.textContent = 'FAIL ' + error.message;
+  throw error;
+} finally {
+  r.dispose();
+}
+</script>

@@ -58,6 +58,13 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   let ssr = null, ssrEnabled = true;                  // created once reflectors are known (setReflectors)
   function usePasses() {
     const want = !!(ssr && ssrEnabled && Q().ssr);
+    // Detached passes no longer receive composer resizes. Shrinking their
+    // render targets drops the GPU allocations while keeping shaders reusable.
+    if (ssr && !want && composer.passes[0] === ssr) ssr.setSize(1, 1);
+    if (want && composer.passes[0] !== ssr) {
+      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+      ssr.setSize(size.x, size.y);
+    }
     composer.passes[0] = want ? ssr : renderPass;
     if (ssr) ssr.beautyRenderTarget.samples = Q().msaa;
   }
@@ -91,8 +98,11 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
     const w = window.innerWidth, h = window.innerHeight, s = dpr * Q().scale;
     renderer.setPixelRatio(s); renderer.setSize(w, h, false);
     composer.setPixelRatio(s); composer.setSize(w, h);
-    bloom.setSize(Math.round(w * s / 2), Math.round(h * s / 2));   // bloom from a half-size source: wide glow, a quarter of the cost
-    gtao.setSize(Math.round(w * s), Math.round(h * s));
+    if (!smaa.enabled) smaa.setSize(1, 1);
+    if (!bloom.enabled) bloom.setSize(2, 2);
+    else bloom.setSize(Math.round(w * s / 2), Math.round(h * s / 2));   // bloom from a half-size source: wide glow, a quarter of the cost
+    if (gtao.enabled) gtao.setSize(Math.round(w * s), Math.round(h * s));
+    else gtao.setSize(1, 1);
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   function rebuild() { composer.reset(makeTarget()); usePasses(); useLevelPasses(); resize(); }

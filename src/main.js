@@ -10,6 +10,7 @@ import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';
 import * as THREE from 'three';
+import { scheduleSpotShadows, viewFrustum } from './engine/renderBudget.js';
 import { warmVisibleShaders } from './engine/warmup.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, shouldDraw, pauseFrameDue, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
@@ -241,7 +242,7 @@ camera.layers.enable(HELD_LAYER); camera.layers.enable(RAIN_LAYER);
 const weather = createWeather();
 if (params.get('weather') === 'drizzle') weather.set('drizzle', { instant: true });
 const _metroFog = new THREE.Color(0.32, 0.33, 0.34), HAZE_FOG = new THREE.Color(0.072, 0.108, 0.2), FOG_DENSITY = scene.fog.density, HAZE_DENSITY = 0.00028;
-let weatherTime = 0, suUmbrella = 0, treeLevel = -1, midDrop = 0;
+let weatherTime = 0, suUmbrella = 0, midDrop = 0;
 // Wind in the trees: a river breeze that rises with the drizzle. Developer control F6 cycles
 // auto / calm / breeze / windy / gale; ?wind=<level> pins it.
 const wind = createWind();
@@ -407,6 +408,7 @@ export async function start(titleScreen) {
   // The deck probe is outside both lobby visibility zones. Let the usual
   // proximity checks enable these interiors on the first nearby frame.
   interiors.group.visible = jazz.group.visible = false;
+  trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
   performance.mark('tide-capture-start');
   captureEnvironment(R.renderer, scene);
   performance.mark('tide-capture-end');
@@ -1901,7 +1903,6 @@ function frame(now) {
   world.ljz.update(mode === 'pause' ? 0 : dt, player.body, { eye: camera.position, hour: hourState, playing: mode === 'play' });   // Lujiazui (only when you're there)
   world.metro.update(mode === 'pause' ? 0 : dt, { playing: mode === 'play' });         // Line 2 (only near a station or aboard)
   world.lighting.setShadowCount(params.get('shadows') === '0' ? 0 : R.quality.shadows);
-  { const tl = params.has('q') ? R.level : treeStep(gfx, R.drop); if (tl !== treeLevel) { treeLevel = tl; world.trees.setQuality(tl); } }
   // when frames run long the crowd's middle tier is the first thing thinned (half at the first step,
   // a quarter from the fourth), before resolution and shadows go (docs/living-city-architecture.md §6.8)
   if (world.crowdView && world.crowdView.setMidCount && R.drop !== midDrop) { midDrop = R.drop; world.crowdView.setMidCount(Math.round(world.crowdView.midMax * crowdMidShare() * (midDrop >= 4 ? 0.25 : midDrop >= 1 ? 0.5 : 1))); }
@@ -2019,6 +2020,9 @@ function frame(now) {
   }
 
   cullPeople(camera.position);   // people far away aren't drawn; only those near cast shadows (world/people.js)
+  camera.updateWorldMatrix(true, false);
+  world.trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
+  scheduleSpotShadows(world.lighting.slots, viewFrustum(camera));
   if (!debug.noReflect) world.river.renderReflection(R.renderer, scene, camera);
   // people mirrored in the paving under the eye (world/peopleReflect.js; Lighting: Medium and High)
   world.peopleMirror.set(R.peopleReflections && !debug.noReflect, gfx.scale >= 1 ? 0.5 : 0.42);

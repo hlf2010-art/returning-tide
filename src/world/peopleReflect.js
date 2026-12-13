@@ -38,7 +38,14 @@ export function createPeopleReflection() {
     target, camera: cam,
     get enabled() { return on; },
     // on/off (graphics settings), and the mirror's resolution as a share of the screen's
-    set(enabled, s = scale) { on = !!enabled; scale = s; if (!on) peopleMirror.peopleOn.value = 0; },
+    set(enabled, s = scale) {
+      if (on && !enabled) {
+        peopleMirror.peopleOn.value = 0;
+        peopleMirror.tPeople.value = null;
+        target.dispose();
+      }
+      on = !!enabled; scale = s;
+    },
     // mirror the people in the plane y = planeY, as seen from `camera`; before the main render
     render(renderer, scene, camera, planeY) {
       peopleMirror.peopleOn.value = 0;
@@ -61,20 +68,28 @@ export function createPeopleReflection() {
       cam.near = camera.near; cam.far = Math.min(camera.far, PEOPLE_REFLECT_FAR * 2);
       cam.updateMatrixWorld();
       cam.projectionMatrix.copy(camera.projectionMatrix);
-      cam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+      // Copy the lens shift and framing, but keep the mirror's short depth range.
+      const p = cam.projectionMatrix.elements;
+      p[10] = -(cam.far + cam.near) / (cam.far - cam.near);
+      p[14] = -2 * cam.far * cam.near / (cam.far - cam.near);
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
       const M = peopleMirror.peopleMatrix.value;
       M.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
       M.multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
       const prev = renderer.getRenderTarget(), bg = scene.background, alpha = renderer.getClearAlpha();
       renderer.getClearColor(_clear);
       scene.background = null;                                  // (people on clear: alpha says where someone is)
-      renderer.setRenderTarget(target);
-      renderer.setClearColor(0x000000, 0);
-      renderer.clear();
-      renderer.render(scene, cam);
-      renderer.setRenderTarget(prev);
-      renderer.setClearColor(_clear, alpha);
-      scene.background = bg;
+      try {
+        renderer.setRenderTarget(target);
+        renderer.setClearColor(0x000000, 0);
+        if (!renderer.autoClear) renderer.clear();
+        renderer.render(scene, cam);
+      } finally {
+        renderer.setRenderTarget(prev);
+        renderer.setClearColor(_clear, alpha);
+        scene.background = bg;
+      }
+      peopleMirror.tPeople.value = target.texture;
       peopleMirror.peopleY.value = planeY;
       peopleMirror.peopleOn.value = 1;
     },

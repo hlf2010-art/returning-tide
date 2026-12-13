@@ -67,9 +67,16 @@ export function createAiaLife({ scene, people, hud, getLife = null }) {
       leg: new THREE.CylinderGeometry(0.022, 0.014, 0.09, 10), cup: new THREE.CylinderGeometry(0.016, 0.016, 0.02, 10),
     };
   })();
+  // The six static chairs share eight parts. Keep a single geometry and
+  // draw per part, including in the shadow pass.
+  const parts = new Map();
   const chair = (x, z, ry) => {
-    const g = new THREE.Group(); g.position.set(x, Y0, z); g.rotation.y = ry; furn.add(g);
-    const put = (geo, mat, px, py, pz, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.rotation.x = rx; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    const frame = new THREE.Matrix4().makeRotationY(ry).setPosition(x, Y0, z);
+    const put = (geo, mat, px, py, pz, rx = 0) => {
+      if (!parts.has(geo)) parts.set(geo, { mat, matrices: [] });
+      const local = new THREE.Matrix4().makeRotationX(rx).setPosition(px, py, pz);
+      parts.get(geo).matrices.push(local.premultiply(frame));
+    };
     put(CH.body, hide, 0, 0.09 + 0.15, 0.0);                                         // the plinth body, on its legs
     put(CH.cushion, hide, 0, 0.39 + 0.065, 0.06);                                     // the seat cushion: top at 0.52
     put(CH.back, hide, 0, 0.39 + 0.25, -0.29, -0.12);                                  // the back, leaning a touch
@@ -86,6 +93,12 @@ export function createAiaLife({ scene, people, hud, getLife = null }) {
     contactShadow(furn, t.x, Y0, t.z, 1.1, 1.1, 0.4);
     for (const s of seats(t)) chair(s.x - Math.sin(s.yaw) * 0.08, s.z - Math.cos(s.yaw) * 0.08, s.yaw);
     for (const [dx, dz] of [[-0.24, 0.18], [0.26, 0.16]]) { add(new THREE.CylinderGeometry(0.04, 0.03, 0.07, 14), porcelain, t.x + dx, Y0 + 0.775, t.z + dz); add(new THREE.CylinderGeometry(0.035, 0.035, 0.005, 14), tea, t.x + dx, Y0 + 0.808, t.z + dz); add(new THREE.CylinderGeometry(0.07, 0.07, 0.01, 18), porcelain, t.x + dx, Y0 + 0.745, t.z + dz); }
+  }
+  for (const [geo, { mat, matrices }] of parts) {
+    const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+    matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+    mesh.castShadow = mesh.receiveShadow = true;
+    furn.add(mesh);
   }
   // the tablet with the proposal on it (a bar chart of cover by age, the premium in a box), turned to the clients
   {

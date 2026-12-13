@@ -1,6 +1,7 @@
 // The Huangpu. One big quad; the shader mirrors the far bank using a second, cheap
 // render of only the far-scenery layer, then smears it into long vertical streaks.
 import * as THREE from 'three';
+import { viewFrustum } from '../engine/renderBudget.js';
 import { L } from './layout.js';
 import { Batch } from './geo.js';
 import { REFLECT_LAYER } from './sky.js';
@@ -84,6 +85,10 @@ export function createRiver() {
   water.position.set(L.deckEdgeX + 850 - 4, L.waterY, 0);
   water.name = 'water';
   group.add(water);
+  // The default bounding sphere encloses several kilometres of dry land.
+  water.geometry.computeBoundingBox();
+  const bounds = new THREE.Box3();
+  water.intersectsFrustum = (view) => view.intersectsBox(bounds.copy(water.geometry.boundingBox).applyMatrix4(water.matrixWorld));
 
   // ---- river traffic: slow, lit, far enough away to stay simple ----
   const boats = [];
@@ -118,13 +123,13 @@ export function createRiver() {
       hull.box(0, 0, 0, 12, 1.5, len); hull.box(0, 1.5, 4, 11, 1.4, len * 0.7);       // laden barge
       hull.box(0, 1.5, -len / 2 + 5, 7, 5, 7);
       lights.box(0, 4.6, -len / 2 + 5, 7.1, 1.2, 7.1);
-      trim.box(0, 7, -len / 2 + 5, 0.3, 3, 0.3);
+      lights.box(0, 7, -len / 2 + 5, 0.3, 3, 0.3);
     }
     if (kind === 'cruise') {
       // the cabins' sides: rows of windows (texture repeats along the length)
       const cab = lights.mesh(windowMat); cab.geometry.attributes.uv && (() => { const uv = cab.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * len / 8); })();
       g.add(hull.mesh(hullMat), cab, trim.mesh(line));
-    } else g.add(hull.mesh(hullMat), lights.mesh(cabinMat), trim.mesh(cabinMat));
+    } else g.add(hull.mesh(hullMat), lights.mesh(cabinMat));
     g.position.set(x, L.waterY, z);
     if (speed > 0) g.rotation.y = Math.PI;      // bow leads
     g.traverse((o) => { o.layers.enable(REFLECT_LAYER); o.matrixAutoUpdate = o === g; });
@@ -161,7 +166,9 @@ export function createRiver() {
     // Render the mirrored far scenery. Call once per frame before the main render.
     renderReflection(renderer, scene, camera) {
       _cp.setFromMatrixPosition(camera.matrixWorld);
-      if (_cp.y < L.waterY) return;
+      if (_cp.y < L.waterY || !group.visible || !water.visible || !camera.layers.test(water.layers)) return;
+      water.updateWorldMatrix(true, false);
+      if (!water.intersectsFrustum(viewFrustum(camera))) return;
       _wp.set(_cp.x, L.waterY, _cp.z);
       _v.subVectors(_wp, _cp).reflect(_n).negate().add(_wp);
       _r.extractRotation(camera.matrixWorld);
@@ -177,12 +184,14 @@ export function createRiver() {
       texMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
       texMatrix.multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
       const prev = renderer.getRenderTarget();
-      water.visible = false;
-      renderer.setRenderTarget(target);
-      renderer.clear();
-      renderer.render(scene, mirrorCam);
-      renderer.setRenderTarget(prev);
-      water.visible = true;
+      // The mirror camera already excludes the water layer.
+      try {
+        renderer.setRenderTarget(target);
+        if (!renderer.autoClear) renderer.clear();
+        renderer.render(scene, mirrorCam);
+      } finally {
+        renderer.setRenderTarget(prev);
+      }
     },
   };
 }
