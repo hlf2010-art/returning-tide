@@ -296,7 +296,6 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
     return best;
   };
   const rolesFor = (k) => { const a = ROLE_POOL[k].filter((r) => !have || have.has(r)); return a.length ? a : (grown && grown.length ? grown : ['p1']); };
-  const obs = obstacles();
   let cars = [];                              // things that move and stop (the Strale, parked or driven): [{ x, z, r }]
   const ends = ENDS.map((e) => ({ ...e, id: (net.ends && net.ends[e.id]) || e.id })).filter((e) => net.by[e.id]);
   const stops = BUS_STOPS.map((st) => `BS:${st.id}`).filter((id) => net.by[id]);
@@ -441,23 +440,63 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
   // spatial hash for neighbours (numeric keys; the cell arrays are kept and refilled each step)
   const CELL = 4, grid = new Map(), CONTACT = 0.6 - SOCIAL.contact, TURNS = [0.45, 0.9, 1.35, 1.7];
   const key = (i, j) => i * 100003 + j;
+  const active = [];
   function rebuild() {
-    for (const c of grid.values()) c.length = 0;
-    for (const a of agents) { if (a.gone || a.out || a.inside) continue; const k = key(Math.floor(a.x / CELL), Math.floor(a.z / CELL)); let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(a); }
+    // Only reset cells occupied on the last tick, not the entire travel history.
+    for (const cell of active) cell.length = 0;
+    active.length = 0;
+    for (const a of agents) {
+      if (a.gone || a.out || a.inside) continue;
+      const k = key(Math.floor(a.x / CELL), Math.floor(a.z / CELL));
+      let cell = grid.get(k);
+      if (!cell) grid.set(k, cell = []);
+      if (!cell.length) active.push(cell);
+      cell.push(a);
+    }
+  }
+
+  // Static obstacles overlap every cell within steering reach. Insert them
+  // in source order so summing repulsion forces stays deterministic.
+  const fixed = new Map(), empty = [];
+  for (const ob of obstacles()) {
+    const [x, z, r] = ob, reach = r + 1;
+    for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++) {
+      for (let j = Math.floor((z - reach) / CELL); j <= Math.floor((z + reach) / CELL); j++) {
+        const k = key(i, j);
+        if (!fixed.has(k)) fixed.set(k, []);
+        fixed.get(k).push(ob);
+      }
+    }
   }
   // walking together (a couple, a family, a tour group): they keep close and never count as bumping
   const together = (a, o) => o === a.partner || o === a.leader || o.leader === a || (a.leader && o.leader === a.leader) || (a.group && o.group === a.group);
   // somewhere a companion can stand: not in a wall or street furniture, not on the road unless the
   // one they follow is on it (crossing)
-  const freeSpot = (x, z, onRd) => !blocked(x, z, 0.3) && (onRd || !onRoad(x, z)) && !obs.some(([ox, oz, r]) => Math.abs(x - ox) < r + 0.3 && Math.abs(z - oz) < r + 0.3 && Math.hypot(x - ox, z - oz) < r + 0.3);
+  function freeSpot(x, z, onRd) {
+    if (blocked(x, z, 0.3) || (!onRd && onRoad(x, z))) return false;
+    const nearby = fixed.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || empty;
+    for (const ob of nearby) {
+      const dx = x - ob[0], dz = z - ob[1], reach = ob[2] + 0.3;
+      if (Math.abs(dx) < reach && Math.abs(dz) < reach && Math.hypot(dx, dz) < reach) return false;
+    }
+    return true;
+  }
   // where a companion walks: `back` behind the one they follow and `side` to their left; where that
   // spot is in a wall, a planter or the road (a narrow pavement, the kerb side), the other side, then
   // single file behind them
+  const destination = [0, 0]; // callers immediately destructure the result
   function slot(boss, back, side) {
     const fx = Math.sin(boss.heading), fz = Math.cos(boss.heading), onRd = onRoad(boss.x, boss.z);
-    const at = (b, s) => [boss.x - fx * b + fz * s, boss.z - fz * b - fx * s];
-    for (const [b, s] of [[back, side], [back, -side], [Math.max(back, 0.75), 0]]) { const p = at(b, s); if (freeSpot(p[0], p[1], onRd)) return p; }
-    return [boss.x - fx * 0.5, boss.z - fz * 0.5];
+    for (let i = 0; i < 3; i++) {
+      const b = i === 2 ? Math.max(back, 0.75) : back;
+      const s = i === 2 ? 0 : i === 1 ? -side : side;
+      destination[0] = boss.x - fx * b + fz * s;
+      destination[1] = boss.z - fz * b - fx * s;
+      if (freeSpot(destination[0], destination[1], onRd)) return destination;
+    }
+    destination[0] = boss.x - fx * 0.5;
+    destination[1] = boss.z - fz * 0.5;
+    return destination;
   }
   const bumpMemo = new Map();                          // pair -> when they last touched
   let clock = 0, tick = 0, steerR = 32;
@@ -819,6 +858,7 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
             if (moving) { const lk = P.look; P.look = Math.max(lk, a.phone ? 1.8 : 3.2); predict(px, pz, player.vx || 0, player.vz || 0, PASS_YOU, 0.5, 2.2, 3); P.look = lk; }
           }
         }
+        const obs = fixed.get(key(cx0, cz0)) || empty;
         for (let q = 0; q < obs.length; q++) {
           const ob = obs[q], ox = a.x - ob[0], oz = a.z - ob[1], r = ob[2]; if (Math.abs(ox) > r + 1 || Math.abs(oz) > r + 1) continue;
           const od = Math.hypot(ox, oz); if (od < r + 0.4 && od > 1e-4) { const k = (r + 0.4 - od) * 2.2; P.sx += ox / od * k; P.sz += oz / od * k; }

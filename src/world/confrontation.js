@@ -19,7 +19,7 @@ import './confrontation.css';
 import { createPerson } from './people.js';
 import { dressPolice } from './officer.js';
 import { twoBone, turn } from './driverPose.js';
-import { groundHeight, addDynamicCollider } from './layout.js';
+import { groundHeight, acquireNpcBox, releaseNpcBox } from './layout.js';
 import { blocked, onRoad } from '../engine/crowd.js';
 import { getLang } from '../ui/i18n.js';
 import { createSceneTalk } from '../ui/sceneTalk.js';
@@ -136,15 +136,15 @@ export function createConfrontation({ scene, people, player, camera, canvas = nu
     const p = createPerson(people, roleId);
     p.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(p.root);
-    const a = { key, p, x, z, y: groundHeight(x, z, 9), h, goal: null, speed: 1.2, stopAt: 0.4, anim: 'idle', look: null, face: null, v: 0, back: false, box: addDynamicCollider('npc'), solid: true, rig: rig(p.root), pose: newPose(), want: null, t: Math.random() * 9, lying: 0 };
+    const a = { key, p, x, z, y: groundHeight(x, z, 9), h, goal: null, speed: 1.2, stopAt: 0.4, anim: 'idle', look: null, face: null, v: 0, back: false, box: acquireNpcBox(), solid: true, rig: rig(p.root), pose: newPose(), want: null, t: Math.random() * 9, lying: 0 };
     p.root.position.set(a.x, a.y, a.z); p.root.rotation.y = h; a.box.id = `confront:${key}`;
     S.A[key] = a; return a;
   }
   function drop(key) {
     const a = S.A[key]; if (!a) return;
-    scene.remove(a.p.root); if (a.extra) scene.remove(a.extra);
-    a.p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
-    a.box.minX = a.box.maxX = a.box.minZ = a.box.maxZ = 1e6; delete S.A[key];
+    if (a.extra) scene.remove(a.extra);
+    a.p.dispose();
+    releaseNpcBox(a); delete S.A[key];
   }
   const headOf = (a) => { const v = new THREE.Vector3(); if (a && a.p.bones.head) a.p.bones.head.getWorldPosition(v); else if (a) v.set(a.x, a.y + 1.6, a.z); return v; };
   const whoAt = (who) => { const a = S.A[who]; if (a) { const h = headOf(a); return [h.x, h.y, h.z]; } if (who === 'girl' && S.companion && S.companion.at) { const q = S.companion.at(); if (q) return [q.x, (q.y || 0) + 1.6, q.z]; } return null; };
