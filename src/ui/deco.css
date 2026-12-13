@@ -382,3 +382,14 @@ html[lang="zh-CN"] #controls h3 { letter-spacing: 0.3em; }
   #settings .slide output { margin-left: auto; }
   #settings .ai-status { overflow-wrap: anywhere; }
 }
+
+/* A full-screen fallback also covers browsers without native modal dialogs. */
+#recovery[open] {
+  position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center;
+  width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0;
+  border: 0; background: #0b0e16f5; color: #f2e9db; text-align: center;
+}
+#recovery section { max-width: 30rem; padding: 1rem; }
+#recovery h2 { font: 600 1.5rem var(--rt-serif); color: var(--gold-2); }
+#recovery p { margin: 1rem 0; line-height: 1.6; }
+#recovery div { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.75rem; }

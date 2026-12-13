@@ -64,7 +64,8 @@ import { createDawn } from './world/dawn.js';
 import { createMoments, MOMENT_QUESTS, MOMENT_NAMES } from './world/moments.js';
 import { createWorldMap } from './ui/worldMap.js';
 import { createGamepad } from './engine/gamepad.js';
-import { createSaves, currentSlot, readSlot, slotKey } from './ui/saves.js';
+import { guardFrames, showRecovery } from './ui/recovery.js';
+import { createSaves, currentSlot, readSlot } from './ui/saves.js';
 import { createTips } from './ui/tips.js';
 import { createControlsHelp } from './ui/controlsHelp.js';   // the Controls page (title screen and pause menu)
 import { BENCH_SECONDS, BENCH_WARMUP, BENCH_HOUR, benchAt, benchStats, HERO_SHOTS, SHOT_SETTLE, SHOT_MEASURE, frameSummary, sampleSummary, shotsReport } from './engine/bench.js';
@@ -731,7 +732,7 @@ function play() {
   hud.show('pause', false);
 }
 function begin() {
-  if (mode !== 'entry') return;
+  if (mode !== 'entry' || interrupted) return;
   audio.start(); lock(); play(); hud.begin(lifeClock(life.clock.minute));
   if (devControls) hud.show('dev', true);
   if (conversation && conversation.state === 'idle') conversation.start();
@@ -887,7 +888,10 @@ function setGfxAll(next) {
   syncSettings();
 }
 document.getElementById('g-scale')?.addEventListener('input', (e) => setGfx('scale', Number(e.target.value) / 100));
-document.getElementById('g-reload')?.addEventListener('click', () => location.reload());
+document.getElementById('g-reload')?.addEventListener('click', () => {
+  if (!inSession()) location.reload();
+  else if (saveLife() || confirm(getLang() === 'zh' ? '没能保存。仍要重新加载吗？上次保存之后的进度会丢失。' : 'Could not save. Reload anyway? Progress since the last save will be lost.')) reloadSaved();
+});
 document.getElementById('set-tabs')?.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-tab]'); if (!b) return;
   for (const x of document.querySelectorAll('#set-tabs button')) x.classList.toggle('on', x === b);
@@ -1099,7 +1103,6 @@ const _player = { x: 0, z: 0, vx: 0, vz: 0 };
 let pedBoxes = [], crowdBoxes = [], ebikeBoxes = [], bumps = null;
 // ---- the protagonist's life and phone (engine/life.js, world/agenda.js, ui/phone) ----
 const playingSlot = currentSlot();
-const LIFE_KEY = slotKey(playingSlot);   // the slot you're playing (ui/saves.js); slot 1 is the original save
 const initialSlot = params.has('fresh') ? { life: null, damaged: false } : readSlot(playingSlot, lifeLoad);
 let life = initialSlot.life;
 if (!life) { life = createLife(); setupThreads(life); initYear(life); } else addVoicemail(life, { atEnd: true });   // a new game is a year long (engine/year.js); older saves keep their six days (and get Old Zhou's voicemail)
@@ -1109,31 +1112,52 @@ if (params.has('hour')) { const [h, m] = params.get('hour').split(':').map(Numbe
 let saves = null;
 // a saved game is picked up where it was left (so its clock is its own, not the new game's 3:30 pm): the title
 // says so on the button, and offers a new game beside it
-function titleChoice() { const ng = document.getElementById('new-game'), saved = (() => { try { return !!localStorage.getItem(LIFE_KEY); } catch { return false; } })();
-  if (ng && saved && !params.has('fresh')) {
+function titleChoice() {
+  const ng = document.getElementById('new-game');
+  if (ng && initialSlot.raw != null) {   // (a ?fresh session read no slot, so it offers no choice)
     const label = () => { ng.textContent = getLang() === 'zh' ? '新的开始' : 'New game'; };
     label(); onLang(label); ng.style.display = '';
     const wait = setInterval(() => { const b = document.getElementById('begin'); if (b && !b.disabled) { clearInterval(wait); if (initialSlot.damaged) return; b.textContent = getLang() === 'zh' ? `继续 · 第 ${life.clock.day} 天 ${lifeClock(life.clock.minute)}` : `Continue · day ${life.clock.day}, ${lifeClock(life.clock.minute)}`; } }, 300);
-    ng.addEventListener('click', () => { if (!confirm(getLang() === 'zh' ? '从头开始？现在的存档会被清掉。' : 'Start over? The saved game will be cleared.')) return; try { localStorage.removeItem(LIFE_KEY); } catch { /* */ } location.reload(); });
-  } }
+    // a readable save is kept as the slot's backup (Saves: Export backup); one that couldn't be read is cleared
+    ng.addEventListener('click', () => {
+      const ask = initialSlot.damaged
+        ? (getLang() === 'zh' ? '从头开始？无法读取的存档会被清掉。' : 'Start over? The save that couldn\'t be read will be cleared.')
+        : (getLang() === 'zh' ? '从头开始？现在的存档会留作备份，可在存档菜单导出。' : 'Start over? Your current save is kept as a backup you can export from Saves.');
+      if (!confirm(ask)) return;
+      if (!saves.resetCurrent()) alert(getLang() === 'zh' ? '没能安全地重新开始。请检查浏览器存储空间，或关掉别的游戏标签页。' : 'Could not safely start over. Check browser storage, or close other tabs running the game.');
+    });
+  }
+}
 titleChoice();
-let saveFailed = false;
+let saveFailed = false, interrupted = false;
+// a life in progress: not the boot, the title or a benchmark (those never write the slot, so a New game
+// that empties it can't be undone by a late save on the way out)
+function inSession() {
+  return !BENCH_URL && mode !== 'boot' && mode !== 'entry' && mode !== 'bench';
+}
 function saveLife() {
-  if (BENCH_URL || !saves) return;
+  if (interrupted || !saves || !inSession()) return false;
   const ok = saves.autosave();
   if (!ok && !saveFailed) hud.toast(saves.damaged
     ? (getLang() === 'zh' ? '原存档无法读取，已保留不动；本局不会自动保存。详见存档菜单。' : 'Your save couldn\'t be read and was left untouched; this game won\'t autosave. See Saves.')
-    : (getLang() === 'zh' ? '自动保存失败，请在存档菜单导出当前进度。' : 'Autosave failed. Export your progress in Saves.'), 6);
+    : saves.conflict
+      ? (getLang() === 'zh' ? '这个存档在别的标签页里改动过，本局不再自动保存。请在存档菜单导出当前进度。' : 'This save was changed in another tab, so this game stopped autosaving. Export your progress in Saves.')
+      : (getLang() === 'zh' ? '自动保存失败，请在存档菜单导出当前进度。' : 'Autosave failed. Export your progress in Saves.'), 6);
   saveFailed = !ok;
+  return ok;
 }
-saves = createSaves({ playingSlot, damaged: initialSlot.damaged, getLife: () => life, serialize: (L) => lifeSave(L, phone.ringingScript), deserialize: lifeLoad,
+function reloadSaved() {
+  const url = new URL(location.href);
+  for (const key of ['fresh', 'legacy', 'hour']) url.searchParams.delete(key);
+  if (url.href === location.href) location.reload();
+  else location.replace(url.href);
+}
+saves = createSaves({ playingSlot, initialRaw: initialSlot.raw ?? null, damaged: initialSlot.damaged, getLife: () => life, serialize: (L) => lifeSave(L, phone.ringingScript), deserialize: lifeLoad,
   describe: (L) => { const c = currentStep(L, QUESTS); const q = c ? QT(c.quest.title) : ''; return `${yearDate(L, getLang())} · ${lifeClock(L.clock.minute)}${q ? ` · ${q}` : ''}`; },
-  onLoad: () => {
-    const url = new URL(location.href);
-    for (const key of ['fresh', 'legacy', 'hour']) url.searchParams.delete(key);
-    if (url.href === location.href) location.reload();
-    else location.replace(url.href);
-  } });
+  onLoad: reloadSaved });
+// leaving or hiding the tab saves too (Safari can drop a backgrounded tab without warning)
+window.addEventListener('pagehide', saveLife);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveLife(); });
 const pendingCalls = life.pendingCalls ||= [];
 let lifeSaveIn = 5, cupFor = 0, wasDusk = null;
 const phone = createPhone({
@@ -2078,7 +2102,20 @@ function frame(now) {
   if (liveliness) { liveliness.frame(frameGap, performance.now() - cpu0); liveOverlay.update(dt, () => liveliness.snapshot()); }
   lastCpu = performance.now() - cpu0;
 }
-R.renderer.setAnimationLoop(frame);
+R.renderer.setAnimationLoop(guardFrames(canvas, frame, (reason) => {
+  // A frame exception can leave the simulation mid-update. Block late saves,
+  // including pagehide, and only checkpoint a clean context interruption.
+  interrupted = true;
+  const playing = inSession();
+  R.renderer.setAnimationLoop(null);
+  if (reason === 'context') canvas.style.visibility = 'hidden';   // (a lost canvas shows the browser's broken-image mark)
+  player.enabled = false;
+  player.clearInput();
+  if (document.pointerLockElement) document.exitPointerLock();
+  showRecovery({ reason, playing, save: saves.autosave, exportProgress: saves.exportCurrent,
+    reload: playing ? reloadSaved : () => location.reload() });
+  audio.setPaused(true);
+}));
 
 // Small handle for automated checks and console poking; not used by the game itself.
 debug.workbook = workbook; debug.openWork = (w, t) => openWork(w, t); debug.goesLeft = () => goesLeft(life);

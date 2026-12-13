@@ -7,6 +7,7 @@ import { batchSet, flush, Batch } from './geo.js';
 import { makeCanvas, tex, rng, FONT } from './canvas.js';
 import { towerAtlas } from './skyline.js';
 import { DOOR_COL, RUSTIC_WIN, DOOR_TOP } from './textures.js';
+import { retryAsset } from '../engine/assetRetry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { asLight } from './dayNight.js';
 
@@ -16,7 +17,7 @@ import { asLight } from './dayNight.js';
 let KIT = null;
 export async function loadBundKit(url = './models/bund-kit.glb') {
   try {
-    const g = await new GLTFLoader().loadAsync(url), kit = {};
+    const g = await retryAsset(() => new GLTFLoader().loadAsync(url)), kit = {};
     g.scene.updateMatrixWorld(true);
     g.scene.traverse((o) => {
       if (!o.isMesh) return;
