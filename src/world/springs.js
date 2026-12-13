@@ -15,7 +15,7 @@ export function setSpringViewer(obj) { viewer = obj; }
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const _pw = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
-const GRAVITY = new THREE.Vector3(0, -1, 0);
+const GRAVITY = new THREE.Vector3(0, -1, 0), ID = new THREE.Quaternion(), MAX_SWING = 0.9;   // (rad: about 50 degrees)
 
 export function createSprings(root) {
   const chains = [];
@@ -48,6 +48,10 @@ export function createSprings(root) {
     update(dt) {
       root.getWorldPosition(_a);
       if (primed && _a.distanceTo(last) > 1.5) primed = false;                 // a teleport: no whip
+      // The body's own walk is carried, not left behind: each tail moves with the root, so only the
+      // animation and turns swing the cloth. (At a slow frame a stride is a long step; left in world
+      // space the hem trails out flat behind the walker, like a cape in the wind.)
+      if (primed) { _b.copy(_a).sub(last); for (const ch of chains) for (const j of ch.joints) { j.tail.add(_b); j.prev.add(_b); } }
       last.copy(_a);
       if (viewer) { viewer.getWorldPosition(_b); if (_a.distanceTo(_b) > SPRING_FAR) { primed = false; return; } }
       if (!primed) prime();
@@ -77,10 +81,13 @@ export function createSprings(root) {
             const closest = cp.p0.clone().addScaledVector(seg, t), d = next.clone().sub(closest), dist = d.length(), min = cp.r + cfg.radius;
             if (dist < min && dist > 1e-6) { next.copy(closest).addScaledVector(d, min / dist); next.sub(head).normalize().multiplyScalar(j.len).add(head); }
           }
-          j.prev.copy(j.tail); j.tail.copy(next);
-          // turn the bone so its axis points at the tail
+          // never further than MAX_SWING from where the animation holds it (a whipped turn, a long frame)
           const want = _s.copy(next).sub(head).normalize();
           _q2.setFromUnitVectors(restDir, want);
+          const ang = restDir.angleTo(want);
+          if (ang > MAX_SWING) { _q2.slerp(ID, 1 - MAX_SWING / ang); want.copy(restDir).applyQuaternion(_q2); next.copy(head).addScaledVector(want, j.len); }
+          j.prev.copy(j.tail); j.tail.copy(next);
+          // turn the bone so its axis points at the tail
           // world rotation = q2 * parentWorld * rest  ->  local = parentWorld^-1 * that
           const worldQ = _q.copy(_pw).multiply(j.restQ).premultiply(_q2);
           bone.quaternion.copy(_pw.clone().invert().multiply(worldQ));

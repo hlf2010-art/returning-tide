@@ -11,11 +11,15 @@ const FOG_NIGHT = new THREE.Color(0.04, 0.045, 0.065), FOG_DAY = new THREE.Color
 // the fog's colour at an hour: the blue hour's, the deep night's, the day's haze
 export function fogColorAt(s, out = new THREE.Color()) { return out.copy(FOG_COLOR).lerp(FOG_NIGHT, s.night).lerp(FOG_DAY, s.daylight); }
 export const REFLECT_LAYER = 1;   // far scenery that the river mirrors
+// By day the sky is far brighter than anything lit on the ground: a phone exposing for the street shows it
+// close to white (the reference photos sit at 200-240 near the horizon). The sky's day colours are scaled by
+// this; the aerial perspective (engine/aerial.js) uses it too so the far towers fade into the same light.
+export const SKY_DAY_GAIN = 1.55;
 
 export function createSky() {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { time: { value: 0 }, haze: SKY.haze, cover: SKY.cover, day: SKY.day, glow: SKY.glow, side: SKY.side, night: SKY.night, sunDir: SKY.sunDir },
+    uniforms: { gain: { value: SKY_DAY_GAIN }, time: { value: 0 }, haze: SKY.haze, cover: SKY.cover, day: SKY.day, glow: SKY.glow, side: SKY.side, night: SKY.night, sunDir: SKY.sunDir },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -24,7 +28,7 @@ export function createSky() {
         gl_Position = p.xyww;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float time, haze, cover, day, glow, side, night; uniform vec3 sunDir; varying vec3 vDir;
+      uniform float gain, time, haze, cover, day, glow, side, night; uniform vec3 sunDir; varying vec3 vDir;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -35,9 +39,9 @@ export function createSky() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
         // blue hour -> deep night (city glow) -> day (haze)
-        vec3 zenith = mix(mix(vec3(0.006, 0.017, 0.07), vec3(0.004, 0.007, 0.02), night), vec3(0.07, 0.25, 0.64), day);
-        vec3 mid = mix(mix(vec3(0.02, 0.058, 0.2), vec3(0.016, 0.022, 0.045), night), vec3(0.19, 0.42, 0.8), day);
-        vec3 horizon = mix(mix(vec3(0.085, 0.15, 0.32), vec3(0.075, 0.062, 0.07), night), vec3(0.44, 0.63, 0.9), day);
+        vec3 zenith = mix(mix(vec3(0.006, 0.017, 0.07), vec3(0.004, 0.007, 0.02), night), vec3(0.1, 0.27, 0.62), day);
+        vec3 mid = mix(mix(vec3(0.02, 0.058, 0.2), vec3(0.016, 0.022, 0.045), night), vec3(0.27, 0.45, 0.76), day);
+        vec3 horizon = mix(mix(vec3(0.085, 0.15, 0.32), vec3(0.075, 0.062, 0.07), night), vec3(0.62, 0.7, 0.82), day);   // (a hazy city horizon: pale, nearly white)
         vec3 col = mix(horizon, mid, smoothstep(0.0, 0.22, h));
         col = mix(col, zenith, smoothstep(0.18, 0.95, h));
         vec2 flat2 = normalize(d.xz + 1e-5);
@@ -67,9 +71,14 @@ export function createSky() {
         col = mix(col, mix(vec3(0.075, 0.11, 0.2), vec3(0.6, 0.62, 0.64), day), haze * 0.4 * (1.0 - smoothstep(0.0, 0.3, h)));
         // overcast (the day's weather: engine/climate.js): a grey deck over everything, the sun lost in it; by night
         // it holds the city's glow, warm and dull, by day it's a flat pale grey, a shade darker overhead and in rain
+        // (a real stratus deck is not a flat grey: broad brighter and darker regions where it thins and thickens,
+        // finer lumps along its base, brightest overhead and toward the hidden sun, greyer down at the horizon)
         float deck = fbm(cp * vec2(0.7, 1.1) * 1.6) - 0.5;
-        vec3 grey = mix(vec3(0.05, 0.045, 0.045) + vec3(0.05, 0.03, 0.02) * exp(-h * 2.5), vec3(0.56, 0.58, 0.61) - vec3(0.12) * h, day) * (1.0 + deck * 0.35) * (1.0 - 0.18 * haze);
+        float broad = fbm(cp * vec2(0.35, 0.5) + 3.7) - 0.5, lumps = fbm(cp * vec2(2.6, 3.4) + 11.0) - 0.5;
+        vec3 dayGrey = vec3(0.6, 0.615, 0.64) * (0.82 + 0.4 * h) * (1.0 + broad * 0.55 + lumps * 0.22) + vec3(0.2, 0.18, 0.14) * pow(sd, 3.0);
+        vec3 grey = mix((vec3(0.05, 0.045, 0.045) + vec3(0.05, 0.03, 0.02) * exp(-h * 2.5)) * (1.0 + deck * 0.35), dayGrey, day) * (1.0 - 0.18 * haze);
         col = mix(col, grey, cover * mix(0.55, 1.0, smoothstep(0.0, 0.12, h + 0.05)));
+        col *= mix(1.0, gain, day);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

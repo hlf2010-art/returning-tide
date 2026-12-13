@@ -42,6 +42,14 @@ const FRAMES = ['#141414', '#141414', '#4a3326', '#8a8f96', '#6b4a2e'];
 const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };   // (THREE.Color stores linear when colour management is on)
 const hashOf = (id, k) => { const x = Math.sin(id * 127.1 + k * 311.7 + 0.5) * 43758.5453; return x - Math.floor(x); };
 const pickOf = (arr, id, k) => arr[Math.floor(hashOf(id, k) * arr.length) % arr.length];
+// two people in the same body must not dress alike (2026-12-13, blind realism test: "the same character
+// twice, side by side"). Where the crowd says which wearer of the body this is (a.nth), the palettes are
+// walked in steps prime to their length from a start fixed per body, so its first wearers all differ;
+// otherwise (tools, NPCs) a hash as before
+const roleSeed = (role) => { let h = 7; for (const ch of String(role || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+const stepOf = (len, k) => { for (let s = 5 + k; s < 5 + k + len; s++) if (gcd(s, len) === 1) return s; return 1; };
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+const walkOf = (arr, n, seed, k) => arr[(seed + k * 3 + n * stepOf(arr.length, k)) % arr.length];
 
 // ---- one person's look: { top, bottom, hair: [r, g, b, amount], h, w, acc: {...} } (amount 0: as the body came) ----
 // a: { id, role, kind, abroad, child }; cast: people.json's entry for the role (sex, elder, teen, child)
@@ -50,17 +58,21 @@ export function makeLook(a, cast = {}) {
   const old = a.kind === 'elder' || !!cast.elder;
   const r = (k) => hashOf(id, k);
   const tops = kid ? TOPS_KID : old ? TOPS_OLD : f ? TOPS_F : TOPS_M;
-  // the schoolboy keeps his uniform; otherwise most re-dyed, some as they came
-  const keepTop = teen ? r(1) < 0.8 : r(1) < 0.16;
-  let top = [...lin(pickOf(tops, id, 2)), keepTop ? 0 : 1];
-  let bottom = [...lin(pickOf(cast.skirt ? SKIRTS : f && !old ? BOTTOMS_F : BOTTOMS, id, 3)), teen || r(4) < 0.3 ? 0 : 1];   // (a skirt's colour goes on the tights too: dark ones)
+  const n = Number.isInteger(a.nth) ? a.nth : -1, seed = roleSeed(a.role);
+  const choose = (arr, k) => (n >= 0 ? walkOf(arr, n, seed, k) : pickOf(arr, id, k));
+  // the schoolboy keeps his uniform; otherwise most re-dyed, some as they came (but only one of a body's
+  // first few wearers: the rest wear it in another colour)
+  const keepTop = teen ? r(1) < 0.8 : n >= 0 ? n % 6 === 2 : r(1) < 0.16;
+  let top = [...lin(choose(tops, 2)), keepTop ? 0 : 1];
+  const keepBottom = teen || (n >= 0 ? n % 4 === 1 : r(4) < 0.3);
+  let bottom = [...lin(choose(cast.skirt ? SKIRTS : f && !old ? BOTTOMS_F : BOTTOMS, 3)), keepBottom ? 0 : 1];   // (a skirt's colour goes on the tights too: dark ones)
   // a suit is one cloth: jacket and trousers dyed together (its jacket's tails hang where the trousers are)
-  if (cast.suit) { const c = lin(pickOf(SUITS, id, 2)), on = r(1) < 0.25 ? 0 : 1; top = [...c, on]; bottom = [...c, on]; }
+  if (cast.suit) { const c = lin(choose(SUITS, 2)), on = (n >= 0 ? n % 5 === 3 : r(1) < 0.25) ? 0 : 1; top = [...c, on]; bottom = [...c, on]; }
   // hair: visitors from abroad keep their own; the fair-haired body (n5) dyed dark for a local
   let hair;
   if (old) hair = [...lin(pickOf(HAIR_OLD, id, 5)), 1];
   else if (a.abroad) hair = [0, 0, 0, 0];
-  else hair = [...lin(pickOf(f ? HAIR : HAIR_M, id, 5)), cast.fair ? 1 : r(6) < 0.82 ? 1 : 0];
+  else hair = [...lin(choose(f ? HAIR : HAIR_M, 5)), cast.fair ? 1 : r(6) < 0.82 ? 1 : 0];
   // height and build (on top of the crowd's own 0.95-1.05 scale)
   const h = kid ? 1 : teen ? 0.93 + r(7) * 0.04 : old ? 0.94 + r(7) * 0.05 : 0.96 + r(7) * 0.08;
   const w = kid ? 1 : 0.93 + r(8) * 0.15 + (old && !f ? 0.03 : 0);

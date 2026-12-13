@@ -12,14 +12,22 @@ import { bundDoorTexture } from './surfaceDetail.js';
 export const FLOOD_COLOR = new THREE.Color(1.0, 0.5, 0.13);           // deep sodium gold, as the Bund's façade lighting reads at night (the reference photos)
 
 const archVertex = /* glsl */ `
+#ifndef HAS_NORMAL
+#define HAS_NORMAL
+#endif
 attribute float flood;
 varying vec2 vUv; varying vec3 vN; varying float vFlood; varying vec3 vW;
 #include <common>
 #include <fog_pars_vertex>
+#include <shadowmap_pars_vertex>
 void main() {
   vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vFlood = flood; vW = (modelMatrix * vec4(position, 1.0)).xyz;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
+  // the sun's shadow map (by day): cornices, trees, lamp posts and the neighbours' shadows on the stone
+  vec3 transformedNormal = normalMatrix * normal;
+  vec4 worldPosition = vec4(vW, 1.0);
+  #include <shadowmap_vertex>
   #include <fog_vertex>
 }`;
 const archFragment = /* glsl */ `
@@ -29,10 +37,58 @@ uniform vec3 skyAmbient; uniform vec3 groundAmbient;
 uniform vec3 sunDir; uniform vec3 sunColor; uniform float todFlood, todWin, todDay;
 varying vec2 vUv; varying vec3 vN; varying float vFlood; varying vec3 vW;
 #include <common>
+#include <packing>
+#include <lights_pars_begin>
+#include <shadowmap_pars_fragment>
 #include <fog_pars_fragment>
+// the sun's shadow only (lamp shadows are not the floodlights' and would cut holes in the wash)
+float archSunShadow() {
+  float sh = 1.0;
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    DirectionalLightShadow dl = directionalLightShadows[ 0 ];
+    sh = receiveShadow ? getShadow( directionalShadowMap[ 0 ], dl.shadowMapSize, dl.shadowIntensity, dl.shadowBias, dl.shadowRadius, vDirectionalShadowCoord[ 0 ] ) : 1.0;
+  #endif
+  return sh;
+}
+float aHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float aNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(aHash(i), aHash(i + vec2(1, 0)), f.x), mix(aHash(i + vec2(0, 1)), aHash(i + vec2(1, 1)), f.x), f.y); }
 void main() {
   vec3 n = normalize(vN);
-  vec3 albedo = texture2D(map, vUv).rgb * tint;
+  vec3 tex0 = texture2D(map, vUv).rgb;
+  vec3 albedo = tex0 * tint;
+  // The atlas repeats every 8 bays and 4 floors, and every pane in it is the same dark glass: "identical
+  // window modules repeated exactly" (2026-12-13 blind test). Bare glass (the atlas's blue-grey, not its
+  // blinds, curtains or stone) gets a pane of its own: its room darker or lighter, now and then a sheer or
+  // a blind, and the sky and the street mirrored in it at its own slight tilt (old glass is never flat).
+  float glassM = smoothstep(0.015, 0.06, tex0.b - tex0.r) * (1.0 - smoothstep(0.32, 0.5, dot(tex0, vec3(0.3, 0.55, 0.15))));
+  vec3 paneN = n; float paneK = 0.0;
+  if (glassM > 0.0 && abs(n.y) < 0.5) {
+    float along0 = abs(n.x) > abs(n.z) ? vW.z : vW.x;
+    vec2 cid = floor(vUv * vec2(8.0, 4.0)) + vec2(floor(along0 / 400.0) * 57.0 + sign(n.x + n.z * 2.0) * 13.0, 0.0);
+    float h1 = aHash(cid + 3.1), h2 = aHash(cid + 8.7), h3 = aHash(cid + 15.2);
+    albedo *= mix(1.0, 0.55 + 0.9 * h1, glassM);                                              // the room behind: darker or lighter
+    float sheer = step(0.82, h2), blind = step(0.86, h3) * (1.0 - sheer);
+    vec2 fc = fract(vUv * vec2(8.0, 4.0));
+    albedo = mix(albedo, vec3(0.5, 0.49, 0.46), glassM * sheer * 0.7);                        // a white sheer drawn
+    albedo = mix(albedo, vec3(0.42, 0.38, 0.32) * (0.85 + 0.15 * step(0.5, fract(fc.y * 60.0))), glassM * blind * step(1.0 - 0.15 - 0.5 * h1, fc.y) * 0.85);   // a blind let down part way
+    vec3 T = normalize(vec3(-n.z, 0.0, n.x));
+    paneN = normalize(n + T * (h1 - 0.5) * 0.06 + vec3(0.0, 1.0, 0.0) * (h2 - 0.5) * 0.05);
+    paneK = glassM * (1.0 - 0.75 * sheer);
+  }
+  // Weathering. A century of Shanghai air on the stone: broad patches where it has been cleaned more or
+  // less recently, rain-washed streaks running down from sills and cornices (lighter where washed, darker
+  // where the dirt is carried), grime along the ledges' tops, and the splash-and-soot band along the foot
+  // of the wall. World-space, so every façade weathers differently.
+  {
+    float along = abs(n.x) > abs(n.z) ? vW.z : vW.x;
+    float broad = aNoise(vec2(along, vW.y) / 7.0) * 0.6 + aNoise(vec2(along, vW.y) / 2.3 + 17.0) * 0.4;
+    float streak = aNoise(vec2(along * 1.7, vW.y * 0.09) + 5.0) * aNoise(vec2(along * 0.6, vW.y * 0.04) + 9.0);
+    float w = 1.0 - 0.13 * (broad - 0.5) * 2.0 - 0.16 * smoothstep(0.18, 0.55, streak);
+    w *= 1.0 - 0.22 * smoothstep(0.55, 0.95, n.y) * (0.6 + 0.4 * broad);              // dirty ledge tops
+    w *= 1.0 - 0.2 * (1.0 - smoothstep(0.1, 2.4, vW.y)) * (0.7 + 0.6 * broad);          // splash and soot at the foot
+    albedo *= w * mix(vec3(1.0), vec3(1.02, 0.99, 0.94), 1.0 - w);                      // (grime is a little brown)
+  }
   // real stone grain (a photographed granite, world-space, ~1.6 m tile) as a ratio to its own blurred
   // average, so it adds texture without moving the tuned brightness (photoTextures.js sets it)
   if (grainAmount > 0.0) {
@@ -55,7 +111,15 @@ void main() {
   vec3 fl = floodColor * mix(vec3(1.18, 1.06, 0.9), vec3(1.0), smoothstep(0.0, 9.0, h));
   vec3 col = albedo * (amb + fl * (min(vFlood, 1.12) * floodGain * todFlood * shape * scallop));
   // by day the sun (soft: November haze), no shadow of its own on the stone
-  col += albedo * sunColor * max(dot(n, sunDir), 0.0);
+  col += albedo * sunColor * max(dot(n, sunDir), 0.0) * archSunShadow();
+  // the panes' mirror: the sky above the line of the roofs opposite, the street and the facades below it
+  if (paneK > 0.0) {
+    vec3 V = normalize(vW - cameraPosition), R = reflect(V, paneN);
+    float ct = clamp(dot(-V, paneN), 0.0, 1.0), F = 0.045 + 0.955 * pow(1.0 - ct, 5.0);
+    float roofs = 0.12 + 0.1 * aNoise(vec2(atan(R.x, R.z) * 14.0, 0.0));
+    vec3 refl = mix(groundAmbient * 1.4 + skyAmbient * 0.5, skyAmbient * 2.8, smoothstep(roofs - 0.03, roofs + 0.03, R.y));
+    col = mix(col, refl, clamp(F * 1.6, 0.0, 0.85) * paneK);
+  }
   // lit windows: fewer late at night; by day only the odd lamp left on shows
   col += texture2D(emissiveMap, vUv).rgb * emissiveGain * todWin * (1.0 - 0.85 * todDay);
   gl_FragColor = vec4(col, 1.0);
@@ -78,23 +142,27 @@ export const ARCH_LIGHT = {
 };
 const SKY_NIGHT = new THREE.Color(0.017, 0.027, 0.056), GROUND_NIGHT = new THREE.Color(0.034, 0.027, 0.023);
 const SKY_DEEP = new THREE.Color(0.011, 0.014, 0.026), GROUND_DEEP = new THREE.Color(0.03, 0.024, 0.02);
-const SKY_DAY = new THREE.Color(0.34, 0.35, 0.37), GROUND_DAY = new THREE.Color(0.25, 0.225, 0.19);
+const SKY_DAY = new THREE.Color(0.3, 0.32, 0.36), GROUND_DAY = new THREE.Color(0.2, 0.18, 0.15);   // (shade: the sky's light, a cool third or so of the sun's)
 const SUN = new THREE.Color(1.0, 0.9, 0.76);
 // from the hour (engine/timeOfDay.js todState)
-export function setArchLight(s) {
+// cover: the day's cloud (engine/climate.js): overcast, the sun's light spreads into the sky's (as lighting.js does
+// for everything else), so the stone is lit softly from above instead of keeping a sunlit side under a grey sky
+const _overcast = new THREE.Color(0.52, 0.53, 0.55);
+export function setArchLight(s, cover = 0) {
   const A = ARCH_LIGHT;
   A.skyAmbient.value.copy(SKY_NIGHT).lerp(SKY_DEEP, s.night).lerp(SKY_DAY, s.daylight);
   A.groundAmbient.value.copy(GROUND_NIGHT).lerp(GROUND_DEEP, s.night).lerp(GROUND_DAY, s.daylight);
+  if (cover > 0) A.skyAmbient.value.lerp(_overcast, cover * s.daylight * 0.8);
   const up = Math.max(0, Math.min(1, s.sun.y / 0.25));
   A.sunDir.value.set(s.sun.x, s.sun.y, s.sun.z);
-  A.sunColor.value.copy(SUN).multiplyScalar(0.95 * up * s.daylight).lerp(new THREE.Color(1.0, 0.62, 0.36).multiplyScalar(0.5 * s.daylight), 1 - up);
+  A.sunColor.value.copy(SUN).multiplyScalar(1.25 * up * s.daylight).lerp(new THREE.Color(1.0, 0.62, 0.36).multiplyScalar(0.5 * s.daylight), 1 - up).multiplyScalar(1 - 0.85 * cover);
   A.todFlood.value = s.floods; A.todWin.value = s.windows; A.todDay.value = s.daylight;
 }
 
 export function archMaterial({ map = white, emissiveMap = black, tint = 0xffffff, floodGain = 0.86, emissiveGain = 1.2 } = {}) {
   const m = new THREE.ShaderMaterial({
-    vertexShader: archVertex, fragmentShader: archFragment, fog: true,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+    vertexShader: archVertex, fragmentShader: archFragment, fog: true, lights: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, THREE.UniformsLib.lights, {
       map: { value: null }, emissiveMap: { value: null }, grainMap: { value: null }, grainAmount: { value: 0 },
       tint: { value: new THREE.Color(tint) }, floodColor: { value: FLOOD_COLOR.clone() },
       floodGain: { value: floodGain }, emissiveGain: { value: emissiveGain },
@@ -104,9 +172,25 @@ export function archMaterial({ map = white, emissiveMap = black, tint = 0xffffff
   // shared, so the hour moves them all
   Object.assign(m.uniforms, ARCH_LIGHT);
   m.uniforms.map.value = map; m.uniforms.emissiveMap.value = emissiveMap; m.uniforms.grainMap.value = white;   // (merge() would have cloned the textures)
+  m.userData.arch = true;
   return m;
 }
 const arch = archMaterial;
+// every mesh drawn with an arch material takes the sun's shadow (and casts it, so the buildings shade the
+// street and each other), and every other lit surface takes it: called once the world is built
+export function shadeArch(root) {
+  let n = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    if (ms.some((m) => m.userData && m.userData.arch)) { o.receiveShadow = true; o.castShadow = true; n++; }
+    // and every lit surface takes it: the paving, the asphalt, the kerbs, the shopfronts (a shadow that stops
+    // at the kerb is the surest sign of a render). Free in the shader (the shadow code is compiled into every
+    // lit material already); only the lookups are added.
+    else if (ms.some((m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) o.receiveShadow = true;
+  });
+  return n;
+}
 
 // Drizzle wetness, shared by the three exposed ground materials: 0 = the approved after-rain look,
 // 1 = freshly rained on. Covered footprints (shop canopy, portico) never get the extra wetness.
@@ -144,7 +228,39 @@ export function mirrorPeople(material, { wet = '0.0', key = 'plain', sheen = 1 }
 }
 
 // Standing water lies flat: blend the paving normal away wherever roughness is very low.
+// Road paint as it ages, laid out in metres on the ground so no two stripes of a zebra wear alike (the
+// chip texture alone repeats every 2 m: "the same speckle decal on every stripe", 2026-12-13 blind test).
+// Patches worn through to the asphalt with ragged edges, paint thinned to grey around them, tyre rubber
+// and grime in soft drifts.
+function paintAged(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vPaintXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vPaintXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+      varying vec2 vPaintXZ;
+      float pwH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+      float pwN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(pwH(i), pwH(i + vec2(1.0, 0.0)), f.x), mix(pwH(i + vec2(0.0, 1.0)), pwH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec2 p = vPaintXZ;
+        float big = pwN(p * 0.55) * 0.5 + pwN(p * 1.9 + 7.1) * 0.32 + pwN(p * 7.3 + 3.3) * 0.18;
+        float edge = pwN(p * 31.0) * 0.12;
+        diffuseColor.a *= 1.0 - smoothstep(0.73, 0.77, big + edge);                // worn through
+        float thin = smoothstep(0.5, 0.75, big + edge * 0.5);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.38 + 0.05, thin * 0.6);   // thinned: the asphalt shows
+        diffuseColor.rgb *= 0.8 + 0.22 * pwN(p * 1.3 + 11.0);                       // grime, tyre rubber
+      }`);
+  };
+  material.customProgramCacheKey = () => 'paintAged';
+  return material;
+}
+
 function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = false) {
+  const perTile = slabs === true ? [5, 5] : slabs || null;   // (slabs: true for the sidewalk photo's five to a tile, or [across, along] a tile)
+  const pt = perTile ? `vec2(${perTile[0].toFixed(1)}, ${perTile[1].toFixed(1)})` : '';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wetBoost = weatherUniforms.wetBoost;
     shader.uniforms.groundDamp = weatherUniforms.groundDamp;
@@ -295,19 +411,21 @@ function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = fa
       float slabShade, slabNew, feetHere;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
-        vec2 sid = floor(vMapUv * 5.0 + 1e-3);
+        vec2 sid = floor(vMapUv * ${pt} + 1e-3);
         float h = sHash(sid), h2 = sHash(sid + 17.7);
         slabNew = step(0.975, h2);                                          // one in forty relaid
-        slabShade = mix(0.88 + 0.24 * h, 1.16 + 0.05 * h, slabNew);
+        slabShade = mix(0.85 + 0.3 * h, 1.16 + 0.05 * h, slabNew);
         diffuseColor.rgb *= slabShade * vec3(1.0 + 0.03 * (h - 0.5), 1.0, 1.0 - 0.04 * (h - 0.5));
         // old spills and grime: big soft blotches, darker; less of it on a new slab
         float blot = sNoise(vWetXZ * 0.55) * 0.6 + sNoise(vWetXZ * 1.9) * 0.4;
-        diffuseColor.rgb *= 1.0 - (1.0 - 0.6 * slabNew) * 0.16 * smoothstep(0.55, 0.85, blot);
+        diffuseColor.rgb *= 1.0 - (1.0 - 0.6 * slabNew) * 0.24 * smoothstep(0.5, 0.85, blot);
+        // water stains and tyre-black near kerbs and drains: faint large rings and smears
+        diffuseColor.rgb *= 1.0 - 0.07 * smoothstep(0.62, 0.7, sNoise(vWetXZ * 0.23 + 3.7)) * (1.0 - smoothstep(0.7, 0.8, sNoise(vWetXZ * 0.23 + 3.7)));
         // gum: little dark discs on a 12 cm grid, a few per square metre, more where people walk
         feetHere = njFeet(vWetXZ);
         vec2 gq = vWetXZ / 0.12, gc = floor(gq);
         float gh = sHash(gc + 3.3);
-        if (gh < 0.02 + 0.05 * feetHere) {
+        if (gh < 0.03 + 0.05 * feetHere) {
           vec2 gp = fract(gq) - (0.3 + 0.4 * vec2(sHash(gc + 5.1), sHash(gc + 8.9)));
           float gr = (0.11 + 0.12 * sHash(gc + 1.9));
           diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(gr * 0.6, gr, length(gp)));
@@ -316,10 +434,10 @@ function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = fa
         diffuseColor.rgb *= 1.0 - 0.07 * feetHere;
       }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      roughnessFactor *= mix(0.92 + 0.16 * sHash(floor(vMapUv * 5.0 + 1e-3) + 4.4), 0.86, slabNew);
+      roughnessFactor *= mix(0.92 + 0.16 * sHash(floor(vMapUv * ${pt} + 1e-3) + 4.4), 0.86, slabNew);
       roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.62, feetHere);`);
   };
-  return mirrorPeople(material, { wet: 'max(puddle, 0.5 * wetW)', key: `puddles${slabs ? '-slabs' : ''}${wear ? '-wear' : ''}-${lift.join('-')}`, sheen });
+  return mirrorPeople(material, { wet: 'max(puddle, 0.5 * wetW)', key: `puddles${perTile ? `-slabs${perTile.join('x')}` : ''}${wear ? '-wear' : ''}-${lift.join('-')}`, sheen });
 }
 
 // Reflection strength for screen-space reflections, per pixel: standing water (low roughness in the
@@ -363,7 +481,7 @@ export function createMaterials() {
   const wetDeck = wetnessTexture(401, { puddle: 0.36, dry: 0.62, wet: 0.12 }), wetRoad = wetnessTexture(402, { puddle: 0.3, dry: 0.56, wet: 0.12 });
   wetDeck.repeat.set(1 / 2.2, 1 / 2.2); wetRoad.repeat.set(1 / 1.7, 1 / 1.7); // relative to each map's own metre scale: puddles a metre or two across, not whole lanes
   const std = (o) => new THREE.MeshStandardMaterial(o);
-  M.deck = puddles(std({ map: pave.map, normalMap: pave.normalMap, roughnessMap: wetDeck, roughness: 1, metalness: 0, envMapIntensity: 1.0 }), 1, false, [2.4, 2.35, 2.3]);
+  M.deck = puddles(std({ map: pave.map, normalMap: pave.normalMap, roughnessMap: wetDeck, roughness: 1, metalness: 0, envMapIntensity: 1.0 }), 1, [3, 2], [2.4, 2.35, 2.3]);   // ([3, 2]: the promenade photo's slabs to a tile, granite_tile_03)
   M.sidewalk = puddles(std({ map: walk.map, normalMap: walk.normalMap, roughnessMap: wetnessTexture(403, { puddle: 0.32, dry: 0.7, wet: 0.12 }), roughness: 1, metalness: 0 }), 1, true, [4.4, 4.4, 4.2]);
   M.sidewalk.roughnessMap.repeat.set(1 / 3, 1 / 3);
   M.asphalt = puddles(std({ map: asph.map, normalMap: asph.normalMap, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: wetRoad, roughness: 1, metalness: 0 }), 0.35, false, [4.6, 4.2, 3.8], true);
@@ -388,8 +506,8 @@ export function createMaterials() {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     return t;
   })();
-  M.paint = std({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xd8d6cf, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  M.paintYellow = std({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xc79a1e, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  M.paint = paintAged(std({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xd8d6cf, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  M.paintYellow = paintAged(std({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xc79a1e, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   M.hedge = std({ color: 0x1c2e1a, roughness: 0.95 });
   M.wood = std({ color: 0x5a4030, roughness: 0.6 });
   M.rubber = std({ color: 0x0b0b0c, roughness: 0.8 });

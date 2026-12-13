@@ -654,6 +654,16 @@ export function createSkyline() {
   // atlas; metreTower(): 16 bays across, 256 storeys up)
   const GRID = { 'towers-a': [64, 64], 'towers-b': [64, 64], 'towers-gold': [16, 256], 'towers-white': [16, 256], 'towers-violet': [16, 256], 'towers-green': [16, 256] };
   asLight(led.material, 'screens', 0.12);   // a big screen: on all day (7 am - 11 pm), not with the LED façades' evening show
+  // by day a screen is no lamp: its picture is a fraction of the daylight on the tower round it, and its
+  // dark glass mirrors the sky like the curtain wall does (at full night strength it hung in the haze like
+  // a card pasted on the view: 2026-12-13 blind test)
+  led.material.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { todDay: TOD.day, todAmb: TOD.amb });
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float todDay, todAmb;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.32 + vec3(0.2, 0.25, 0.32) * todAmb, todDay);`);
+  };
+  led.material.customProgramCacheKey = () => 'led-by-day';
   group.traverse((o) => {
     if (!o.material || o.material.userData.tod) return;
     const m = o.material;

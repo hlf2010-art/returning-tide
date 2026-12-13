@@ -4,6 +4,7 @@ import { L, roadLamps, ROAD_LAMP_WEST_OFFSET, taxi, sedan, bikes, stall, streetT
 import { batchSet, flush, Batch } from './geo.js';
 import { makeCanvas, tex, rng, FONT, glowTexture, fitText, grain } from './canvas.js';
 import { createRoadMarkings } from './roadMarkings.js';
+import { hoardingMaterial, leafMaterial, leafQuad, LEAF_PLANE, LEAF_GINKGO } from './streetDetail.js';
 import { sharedFleet } from './fleet.js';
 const grainOver = (ctx) => grain(ctx, 256, 256, 14, 5);
 import { T } from './text.js';
@@ -247,13 +248,13 @@ export function createStreet(M) {
   for (const st of sideStreets) {
     if (st.pedestrian) continue;
     const sx = st.xEnd - 0.5, w = st.z1 - st.z0;
-    B.hoarding.box(sx, 0, st.zc, 0.12, 2.5, w);
+    B.hoarding.box(sx, 0, st.zc, 0.12, 2.5, w, { tile: 2.5 });
     for (let z = st.z0; z <= st.z1; z += 1.85) B.steel.box(sx + 0.08, 0, z, 0.06, 2.6, 0.06);
     B.humpY.box(sx + 0.07, 2.3, st.zc, 0.02, 0.2, w);
   }
   // Hankou Road ends at a construction hoarding
   const hx = S.xEnd - 0.5;
-  B.hoarding.box(hx, 0, 0, 0.12, 2.5, S.halfW * 2);
+  B.hoarding.box(hx, 0, 0, 0.12, 2.5, S.halfW * 2, { tile: 2.5 });
   for (let z = -S.halfW; z <= S.halfW; z += 1.85) B.steel.box(hx + 0.08, 0, z, 0.06, 2.6, 0.06);
   B.humpY.box(hx + 0.07, 2.3, 0, 0.02, 0.2, S.halfW * 2);
   place(group, sign(7.2, 1.25, (c, w, h) => {
@@ -409,26 +410,26 @@ export function createStreet(M) {
   streetTrees.forEach((t, i) => {
     // (the tree itself comes from trees.js)
     B.iron.box(t.x, CH, t.z, 1.2, 0.012, 1.2);
-    for (let k = 0; k < 70; k++) {
-      const a = lr() * 6.283, d = 0.4 + lr() * lr() * 6, lx = t.x + Math.cos(a) * d, lz = t.z + Math.sin(a) * d * 0.7;
+    for (let k = 0; k < 110; k++) {
+      const a = lr() * 6.283, d = 0.4 + lr() * lr() * 6; let lx = t.x + Math.cos(a) * d, lz = t.z + Math.sin(a) * d * 0.7;
       if (Math.abs(lz) > S.halfW - 0.1) continue;
-      const y = (Math.abs(lz) > S.roadHalfW ? CH : 0) + 0.014, s = 0.07 + lr() * 0.06;
-      const g = new THREE.CircleGeometry(s, 5); g.rotateX(-Math.PI / 2); g.rotateY(lr() * 6.283);
-      B.leafLitter.add(g, { x: lx, y, z: lz, sx: 1.5 });
+      // the wind and the sweepers' brooms leave them against the kerbs: a third end up in the gutter or along the kerb's foot
+      if (lr() < 0.33) { const side = Math.sign(lz) || 1; lz = side * (lr() < 0.5 ? S.roadHalfW - 0.05 - lr() * 0.35 : S.roadHalfW + 0.05 + lr() * 0.25); }
+      const y = (Math.abs(lz) > S.roadHalfW ? CH : 0) + 0.006, s = 0.15 + lr() * 0.1;
+      B.leafLitter.add(leafQuad(LEAF_PLANE[Math.floor(lr() * LEAF_PLANE.length)], s, lr), { x: lx, y, z: lz, ry: lr() * 6.283, rx: (lr() - 0.5) * 0.15, rz: (lr() - 0.5) * 0.15 });
     }
   });
 
   // under the Bund's kerb trees: plane leaves and ginkgo fans on the paving, a drift of them in the gutter
   bundTrees.forEach((t) => {
-    const batch = t.species === 'ginkgo' ? B.leafGold : B.leafLitter;
     for (let k = 0; k < 46; k++) {
       const a = lr() * 6.283, d = 0.5 + lr() * lr() * 5, lz = t.z + Math.sin(a) * d * 1.3;
       let lx = t.x + Math.cos(a) * d * 0.6;
       if (lx < L.eastCurbX - 0.5 || lx > L.wallX - 0.2) continue;
       if (lx < L.eastCurbX && lx > L.eastCurbX - 0.12) lx -= 0.15;
-      const y = (lx < L.eastCurbX ? 0 : CH) + 0.014, sz = (t.species === 'ginkgo' ? 0.045 : 0.07) + lr() * 0.05;
-      const g = new THREE.CircleGeometry(sz, 5); g.rotateX(-Math.PI / 2); g.rotateY(lr() * 6.283);
-      batch.add(g, { x: lx, y, z: lz, sx: 1.4 });
+      const gk = t.species === 'ginkgo', y = (lx < L.eastCurbX ? 0 : CH) + 0.006, sz = (gk ? 0.07 : 0.15) + lr() * (gk ? 0.03 : 0.1);
+      const cells = gk ? LEAF_GINKGO : LEAF_PLANE;
+      B.leafLitter.add(leafQuad(cells[Math.floor(lr() * cells.length)], sz, lr), { x: lx, y, z: lz, ry: lr() * 6.283, rx: (lr() - 0.5) * 0.15, rz: (lr() - 0.5) * 0.15 });
     }
   });
 
@@ -451,11 +452,11 @@ export function createStreet(M) {
     return tex(c);
   })();
   flush(B, {
-    ...M, hoarding: std({ color: 0x1b4c9c, roughness: 0.45, metalness: 0.3 }),
+    ...M, hoarding: hoardingMaterial('#1d4f9e'),
     red: std({ color: 0xb3261c, roughness: 0.5 }), white: std({ color: 0xcfcfc8, roughness: 0.5 }),
     bikeY: std({ color: 0xe9bd12, roughness: 0.4, metalness: 0.2 }), bikeB: std({ color: 0x1778d6, roughness: 0.4, metalness: 0.2 }),
     bark: std({ color: 0x77705e, roughness: 0.9 }), leafAutumn: std({ color: 0xa88a2c, roughness: 0.8, emissive: 0x2a1d06 }),
-    leafLitter: std({ color: 0x9a7a1e, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    leafLitter: leafMaterial(),
     canvas: std({ color: 0x24406a, roughness: 0.9 }), glassDark2: std({ color: 0x0b1014, roughness: 0.08, metalness: 0.8 }),
     shutter: std({ map: shutterTex, roughness: 0.5, metalness: 0.5 }),
     leafGold: std({ color: 0xd9a92a, roughness: 0.7, emissive: 0x231806, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),

@@ -20,7 +20,7 @@ import { L, NJ, npcs as npcLayout } from './world/layout.js';
 import { FONT, loadFonts } from './world/canvas.js';
 import { T, ALL_TEXT } from './world/text.js';
 import { createMaterials } from './world/materials.js';
-import { createSky, FOG_COLOR, fogColorAt } from './world/sky.js';
+import { createSky, FOG_COLOR, fogColorAt, SKY_DAY_GAIN } from './world/sky.js';
 import { createSkyline } from './world/skyline.js';
 import { createRiver } from './world/river.js';
 import { createBridges } from './world/bridges.js';
@@ -56,7 +56,7 @@ import { createSnow } from './world/snow.js';
 import { createSharedBikes } from './world/sharedBikes.js';
 import { createPeaceStreet, STREET_NAMES } from './world/peaceStreet.js';
 import { plan as climatePlan, at as climateAt } from './engine/climate.js';
-import { weatherUniforms, ssrMask, setArchLight } from './world/materials.js';
+import { weatherUniforms, ssrMask, setArchLight, shadeArch } from './world/materials.js';
 import { todState, passedLateNight } from './engine/timeOfDay.js';
 import { applyDayNight, autoLights } from './world/dayNight.js';
 import { setCrowdLight } from './world/crowdView.js';
@@ -100,6 +100,7 @@ import { createCarSale } from './world/carSale.js';
 import { createInteriors, PEACE, AIA } from './world/interiors.js';
 import { createAiaLife } from './world/aiaLife.js';
 import { regionalInterior } from './world/regions.js';
+import { makeIndoor, INDOOR } from './world/indoor.js';
 import { createHotelUpper, SIX } from './world/hotelUpper.js';
 import { createJazzBar } from './world/jazzBar.js';
 import { createHailers } from './world/hailers.js';
@@ -179,6 +180,8 @@ import { flatLive } from './engine/live.js';
 import { createLiveOverlay, createBenchPanel } from './ui/liveOverlay.js';
 
 const params = new URLSearchParams(location.search);
+const indoorRooms = { lobbies: null, upper: null };   // rooms lit as rooms (world/indoor.js)
+let probeKey = '', probeWait = 0;
 // ?bench: the hero-shot benchmark (engine/bench.js HERO_SHOTS), run from a URL with its result on screen:
 // nobody gets in touch, nothing is saved, the Mac M4 preset unless ?gfx= says otherwise
 const BENCH_URL = params.has('bench');
@@ -370,7 +373,9 @@ export async function start(titleScreen) {
   // up the lifts: the sixth floor and room 612 (world/hotelUpper.js)
   performance.mark('tide-lobbies');
   const upper = regionalInterior(() => createHotelUpper({ scene, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, getWorld: () => world }),
-    (lights) => lighting.addLights(lights), { near: (b) => b.y > SIX.y - 6 && b.y < SIX.y + 6 });
+    (lights) => lighting.addLights(lights), { near: (b) => b.y > SIX.y - 6 && b.y < SIX.y + 6, onBuilt: (room) => { indoorRooms.upper = makeIndoor(room.group, scene); } });
+  // the lobbies' and the sixth floor's surfaces take only their share of the daylight; each has its own reflection probe (world/indoor.js)
+  indoorRooms.lobbies = makeIndoor(interiors.group, scene);
   // the Jazz Bar off the hall: the trio, Momo's night (world/jazzBar.js)
   // places a DiDi takes you that you can walk into (the North Bund flat, IFC 32F)
   const dests = createDestinations({ scene, people, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, voice });
@@ -410,6 +415,7 @@ export async function start(titleScreen) {
   interiors.group.visible = jazz.group.visible = false;
   trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
   performance.mark('tide-capture-start');
+  debug.archShaded = shadeArch(scene);   // the buildings take and cast the sun's shadow (world/materials.js)
   captureEnvironment(R.renderer, scene);
   performance.mark('tide-capture-end');
   // what you buy: the courier at the kerb, parcels, the umbrella, headphones (world/belongings.js)
@@ -1728,12 +1734,17 @@ function applyHour(dt, { force = false } = {}) {
   const prev = lastHourMin; lastHourMin = minute;
   if (jump && world) hourJumped = true;
   const s = hourState = todState(minute);
-  w.sky.setTime(s); w.skyline.setTime(s); w.river.setTime(s); setArchLight(s); applyDayNight(s); setCrowdLight(s);
+  w.sky.setTime(s); w.skyline.setTime(s); w.river.setTime(s); setArchLight(s, weather.cover); applyDayNight(s); setCrowdLight(s);
   const b = player.body, inR = (r) => b.x > r.x0 && b.x < r.x1 && b.z > r.z0 && b.z < r.z1;
   const under = world && world.metro ? world.metro.under : 0;                         // down in the metro: its own light, not the sky's
   const inside = Math.max(under, world && (world.upper.here || world.dest.here || world.makerspace.here) ? 1 : inR(PEACE) || inR(AIA) ? 0.8 : 0);
-  w.lighting.setCover(weather.cover); w.lighting.setTime(s, inside, under);
-  R.renderer.toneMappingExposure = THREE.MathUtils.lerp(s.exposure * (1 + 0.25 * inside * s.daylight), 0.92, under);
+  // rooms lit as rooms (world/indoor.js: the lobbies, the sixth floor) keep the daylight outside at full and
+  // the camera exposes for the room, so the windows burn out as they do in a photo; other places as before
+  const roomLit = world && ((world.upper.here && indoorRooms.upper) || ((inR(PEACE) || inR(AIA)) && indoorRooms.lobbies)) ? 1 : 0;
+  const dim = roomLit ? Math.max(under, 0) : inside;
+  w.lighting.setCover(weather.cover); w.lighting.setTime(s, inside, under, dim);
+  INDOOR.amb.value = 0.2; INDOOR.sun.value = 0.0;
+  R.renderer.toneMappingExposure = THREE.MathUtils.lerp(s.exposure * (roomLit ? 1 + 1.15 * s.daylight + 0.2 * (1 - s.daylight) : 1 + 0.25 * inside * s.daylight), 0.92, under);
   weatherUniforms.dayGround.value = s.daylight;
   R.bloom.strength = s.bloom;
   if (world) {
@@ -1753,6 +1764,33 @@ function applyHour(dt, { force = false } = {}) {
     envAt = want; envWait = 4; envCaptures++;
     const old = scene.environment; scene.updateMatrixWorld(true); captureEnvironment(R.renderer, scene); if (old && old !== scene.environment) old.dispose();
   }
+}
+// The air and the camera's sensor, every frame: how hazy the distance is (engine/aerial.js: Shanghai's
+// ordinary November visibility is under 10 km, less when it's grey or wet; the haze is bright toward the sun),
+// and how a phone would expose the scene (engine/grade.js: more sensor noise in the dark and indoors,
+// the floor of the picture lifted by stray light).
+const _camFwd = new THREE.Vector3(), _probeAt = new THREE.Vector3();
+const _airClear = new THREE.Color(0.66, 0.74, 0.86), _airGrey = new THREE.Color(0.7, 0.71, 0.72), _sunAir = new THREE.Color(1.0, 0.82, 0.6);
+function updateAirAndSensor() {
+  const s = hourState, d = s.daylight, cov = weather.cover, under = world.metro ? world.metro.under : 0;
+  const b = player.body, inR = (r) => b.x > r.x0 && b.x < r.x1 && b.z > r.z0 && b.z < r.z1;
+  const inside = Math.max(under, world.upper.here || world.dest.here || world.makerspace.here ? 1 : inR(PEACE) || inR(AIA) ? 0.8 : 0);
+  const vis = THREE.MathUtils.lerp(16000, 11000, cov) / (1 + 1.5 * weather.haze + 8 * weather.fog);
+  const sigma = d * (1 - under) * 3.9 / vis, u = R.aerial.uniforms;
+  u.sigma.value = sigma; R.aerial.enabled = sigma > 1e-7;
+  const up = Math.max(0, Math.min(1, s.sun.y / 0.3));
+  u.airColor.value.copy(_airClear).lerp(_airGrey, cov).multiplyScalar(SKY_DAY_GAIN * 0.85 * (0.55 + 0.45 * up));
+  u.sunColor.value.copy(_sunAir).multiplyScalar((1 - 0.85 * cov) * Math.max(0, Math.min(1, s.sun.y / 0.08)) * 1.4);
+  u.sunDir.value.set(s.sun.x, s.sun.y, s.sun.z);
+  // the room's reflection probe (world/indoor.js): taken once you're in, again when the light has changed
+  const room = world.upper.here && indoorRooms.upper ? indoorRooms.upper : (inR(PEACE) || inR(AIA)) && indoorRooms.lobbies ? indoorRooms.lobbies : null;
+  if (room && (probeWait -= 1) <= 0) {
+    const key = `${room === indoorRooms.upper ? 'u' : inR(PEACE) ? 'p' : 'a'}:${Math.round(d * 5)}:${Math.round(s.lamps * 2)}`;
+    if (key !== probeKey || !room.env) { probeKey = key; probeWait = 30; room.capture(R.renderer, _probeAt.set(b.x, b.y + L.eye * 0.9, b.z)); }
+  }
+  const g = R.grade.uniforms;
+  g.iso.value = 1 + 3.0 * (1 - d) + 1.1 * inside;   // (a phone at night runs ISO in the thousands: the dark sky mottles)
+  g.lift.value = THREE.MathUtils.lerp(0.022, 0.05, d * (1 - 0.5 * inside));
 }
 // 10 pm: the Bund goes over to its late-night lighting. If you're out by the river you see it, and
 // so do the people round you
@@ -1898,6 +1936,7 @@ function frame(now) {
   scene.fog.density = FOG_DENSITY * hourState.fog + HAZE_DENSITY * weather.haze + FOG_WX_DENSITY * weather.fog;   // (a morning fog: thick, grey)
   fogColorAt(hourState, scene.fog.color).lerp(_hazeFog.copy(HAZE_FOG).lerp(DAY_HAZE_FOG, hourState.daylight), Math.min(1, weather.haze + weather.fog));
   if (world.metro.under > 0) { const u = world.metro.under; scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.0026, u); scene.fog.color.lerp(_metroFog, u); }   // a long platform's own haze
+  updateAirAndSensor();
   audio.setRain(Math.min(1.5, weather.rain * (1 + 0.5 * weather.heavy)), underCover(player.body.x, player.body.z, player.body.y + L.eye) || world.belongings.umbrellaUp);
   // the light shows (the Pearl's colours, LED façades, boats' strips, screens); debug.freezeShow holds them for tools
   const showT = debug.freezeShow ? 0 : t;
@@ -1909,7 +1948,7 @@ function frame(now) {
   // a quarter from the fourth), before resolution and shadows go (docs/living-city-architecture.md §6.8)
   if (world.crowdView && world.crowdView.setMidCount && R.drop !== midDrop) { midDrop = R.drop; world.crowdView.setMidCount(Math.round(world.crowdView.midMax * crowdMidShare() * (midDrop >= 4 ? 0.25 : midDrop >= 1 ? 0.5 : 1))); }
   if (world.playerBody) world.playerBody.shadow.visible = world.lighting.shadowCount > 0;   // the shadow copy only matters with shadows
-  world.lighting.update(camera.position, dt);
+  { const f = camera.getWorldDirection(_camFwd); f.y = 0; f.normalize(); world.lighting.update(camera.position, dt, f); }
   // environment yields to NPC speech: fully while in conversation, by audibility otherwise
   let speech = 0;
   if (conversation && conversation.isSpeaking) speech = mode === 'dialogue' ? 1 : computeDistanceGain(_pairPos.distanceTo(camera.position), npcLayout.audibility.refDistance, npcLayout.audibility.maxDistance);
@@ -2044,6 +2083,7 @@ R.renderer.setAnimationLoop(frame);
 // Small handle for automated checks and console poking; not used by the game itself.
 debug.workbook = workbook; debug.openWork = (w, t) => openWork(w, t); debug.goesLeft = () => goesLeft(life);
 debug.mapTrail = mapTrail; debug.setLang = setLang; debug.getLang = getLang; debug.voice = voice; debug.llm = llm; debug.talk = talk; debug.journal = journal; debug.profile = profilePage; debug.season = season; debug.openSeason = openSeason; debug.seasonState = () => ({ pending: pendingSeason, mode, inCall: phone.inCall }); debug.QUESTS = QUESTS; debug.updateStory = () => updateStory();
+debug.THREE = THREE;   // (tools: build probes in the page)
 window.__bund = debug;
 Object.defineProperties(debug, Object.getOwnPropertyDescriptors({
   player, camera, scene, R, audio, wind,

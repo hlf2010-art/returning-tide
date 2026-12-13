@@ -6,7 +6,7 @@
 // simulated crowd takes over, and at the ends of each stretch of street.
 import * as THREE from 'three';
 import { PEOPLE_LAYER } from './peopleReflect.js';
-import { THRONG, buildThrong } from '../engine/throng.js';
+import { THRONG, buildThrong, FADE_W } from '../engine/throng.js';
 import { COLS, ROWS, CW, CH, FRAME_W, FRAME_H, coatOf, lightAt, crowdDaylight } from './crowdView.js';
 
 const Y = 0.15;   // the pedestrian street's paving (world/layout.js groundHeight)
@@ -22,19 +22,22 @@ const PLACE = /* glsl */ `
   float sm(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
   // where person is now, which way they face, which step, and how much of them is drawn
   void throngPlace(out vec3 wp, out float heading, out float pose, out float fade) {
-    float len = iTrack.x - iTrack.y, v = iTrack.w;
+    float len = iTrack.x - iTrack.y, v = iTrack.w, fh = fract(iPhase.w * 7.31 + 0.17);
     fade = clamp((uActive - iPhase.w) * 25.0, 0.0, 1.0);
     heading = iLook.w; pose = iLook.z;
     if (v == 0.0) { wp = vec3(iPhase.x, ${Y.toFixed(2)}, iTrack.z); }
     else {
       float av = abs(v), s = mod(iPhase.x + av * uTime, len);
       wp = vec3(v < 0.0 ? iTrack.x - s : iTrack.y + s, ${Y.toFixed(2)}, iTrack.z + 0.22 * sin(0.35 * uTime + iPhase.y));
-      fade *= sm(0.0, ${THRONG.endFade.toFixed(1)}, s) * sm(0.0, ${THRONG.endFade.toFixed(1)}, len - s);
+      float e0 = 1.0 + (${THRONG.endFade.toFixed(1)} - 1.0 - ${FADE_W.end.toFixed(2)}) * fh;
+      fade *= sm(e0, e0 + ${FADE_W.end.toFixed(2)}, s) * sm(e0, e0 + ${FADE_W.end.toFixed(2)}, len - s);
       heading = v < 0.0 ? -PI / 2.0 : PI / 2.0;
       pose = mod(floor(fract(iPhase.z + av * uTime / ${THRONG.stride.toFixed(2)}) * 8.0), 8.0);
     }
     float d = distance(cameraPosition.xz, wp.xz);
-    fade *= sm(uFade.x, uFade.y, d) * (1.0 - sm(uFade.z, uFade.w, d));
+    // (each person over a short stretch of the band, at their own distance: engine/throng.js FADE_W)
+    float n0 = uFade.x + (uFade.y - uFade.x - ${FADE_W.near.toFixed(2)}) * fh, f0 = uFade.z + (uFade.w - uFade.z - ${FADE_W.far.toFixed(2)}) * fh;
+    fade *= sm(n0, n0 + ${FADE_W.near.toFixed(2)}, d) * (1.0 - sm(f0, f0 + ${FADE_W.far.toFixed(2)}, d));
   }
 `;
 const VERT = /* glsl */ `

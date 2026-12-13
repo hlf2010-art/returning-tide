@@ -13,7 +13,7 @@
 // On first run the preset is picked from the GPU the browser reports; after that it's yours.
 export const PRESETS = {
   low:   { scale: 0.7, fps: 30, msaa: 0, shadows: 0, ao: false, ssr: false, refl: false, bloom: true, mirror: 512, lod: 'low', auto: true },
-  mac:   { scale: 0.9, fps: 60, msaa: 0, shadows: 1, ao: false, ssr: false, refl: true, bloom: true, mirror: 768, lod: 'medium', auto: true },
+  mac:   { scale: 0.9, fps: 60, msaa: 0, shadows: 1, ao: true, ssr: false, refl: true, bloom: true, mirror: 768, lod: 'medium', auto: true },
   high:  { scale: 1.0, fps: 60, msaa: 2, shadows: 2, ao: true, ssr: true, refl: true, bloom: true, mirror: 1024, lod: 'high', auto: true },
   ultra: { scale: 1.25, fps: 0, msaa: 4, shadows: 2, ao: true, ssr: true, refl: true, bloom: true, mirror: 2048, lod: 'ultra', auto: false },
 };
@@ -149,11 +149,11 @@ export function crowdCounts(lod, level = 'medium') {
 // that can't keep up. The same switches as the advanced rows below it (so choosing one makes the preset
 // "custom" unless a preset already matches); none is lit when they've been set by hand to something else.
 //   low     no lamp shadows, no reflections, no ambient occlusion: the cheapest
-//   medium  one lamp's shadows, people's reflections in the paving
+//   medium  one lamp's shadows, people's reflections in the paving, contact shading (half-resolution AO)
 //   high    two lamps' shadows, people's reflections, wet-ground reflections (SSR) and ambient occlusion
 export const LIGHTING = {
   low:    { shadows: 0, ao: false, ssr: false, refl: false },
-  medium: { shadows: 1, ao: false, ssr: false, refl: true },
+  medium: { shadows: 1, ao: true, ssr: false, refl: true },
   high:   { shadows: 2, ao: true, ssr: true, refl: true },
 };
 export function lightingOf(g) {
