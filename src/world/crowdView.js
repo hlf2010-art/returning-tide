@@ -78,6 +78,9 @@ export function bakeImpostors(renderer, people, roles) {
       });
       const x = (bx * COLS + col) * CW, y = by * ROWS * CH;
       rt.viewport.set(x, y, CW, CH * ROWS); rt.scissor.set(x, y, CW, CH * ROWS);
+      // The initial bind allocated every mip level. Rebuild the whole
+      // atlas only once, after its last scissored column has been drawn.
+      rt.texture.generateMipmaps = ri === roles.length - 1 && col === poses.length - 1;
       renderer.setRenderTarget(rt);
       renderer.render(scene, cam);
     });

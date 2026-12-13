@@ -294,7 +294,8 @@ function buildShanghaiTower(group, x, z) {
     pts.push(x + Math.cos(a) * rad * lobe * 1.02, t * H, z + Math.sin(a) * rad * lobe * 1.02);
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  group.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(2.6, 2.5, 2.3), size: 2.2, sizeAttenuation: false })));
+  group.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(2.6, 2.5, 2.3), size: 2.2,
+    sizeAttenuation: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
   // the crown's message band, facing the Bund, scrolling
   const tk = tickerTexture('WELCOME TO SHANGHAI   ·   欢迎来到上海   ·   ');
   const arc = 1.9, rad = 31.5, bandH = 22;
@@ -371,7 +372,7 @@ function buildJinMao(group, x, z) {
 }
 
 function ledTexture() {
-  // a building-sized LED screen, 56 m x 72 m: the image drawn small in the screen's own proportions,
+  // a building-sized LED screen: the image drawn small in the screen's own proportions,
   // then shown as a grid of round pixels with dark gaps between, a slight brightness falloff at the
   // edges, so it reads as a screen in the façade (and the letters aren't stretched)
   const SW = 112, SH = 144;
@@ -541,7 +542,7 @@ export function createSkyline() {
   const A = new Batch(), B = new Batch(), dark = new Batch(), accents = new Batch();
 
   // (each landmark's meshes are remembered: up close, world/lujiazui.js puts the three supertalls where they really stand)
-  const landmarks = {}, HOME = { jinmao: [800, 205], swfc: [935, 285], tower: [860, 395] };
+  const landmarks = {}, HOME = { jinmao: [800, 167], swfc: [935, 285], tower: [860, 395] };
   const part = (name, fn) => { const n = group.children.length, out = fn(); landmarks[name] = group.children.slice(n); return out; };
   const pearlMat = part('pearl', () => buildPearl(group));
   part('jinmao', () => buildJinMao(group, ...HOME.jinmao));
@@ -623,8 +624,9 @@ export function createSkyline() {
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   group.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(2.2, 1.7, 1.0), size: 3.2, sizeAttenuation: false })));
   // the big LED wall on a riverfront tower
-  const led = new THREE.Mesh(new THREE.PlaneGeometry(56, 72), basic(ledTexture(), 1.5));
-  led.position.set(545 - 25.4, 140, 70); led.rotation.y = -Math.PI / 2;
+  const led = new THREE.Mesh(new THREE.PlaneGeometry(30, 40), basic(ledTexture(), 1.0));
+  led.material.transparent = true; led.material.depthWrite = false;
+  led.position.set(545 - 25.4, 125, 70); led.rotation.y = -Math.PI / 2;
   group.add(led);
 
   group.add(A.mesh(cool, 'towers-a'), B.mesh(warm, 'towers-b'));
@@ -680,7 +682,11 @@ export function createSkyline() {
       }
     },
     // the hour: the Pearl's show runs with the LED walls; late at night it holds a dim glow
-    setTime(st) { PEARL_LIGHT.value = Math.max(st.media, 0.35 * st.outline); },
+    setTime(st) {
+      PEARL_LIGHT.value = Math.max(st.media, 0.35 * st.outline);
+      // Daylight reflected by the glass washes out the LED pixels.
+      led.material.opacity = 1 - 0.55 * st.daylight;
+    },
     update(t) {
       const k = t / 24, i = Math.floor(k) % palette.length, f = THREE.MathUtils.smoothstep(k - Math.floor(k), 0.75, 1);
       pearlMat.emissive.lerpColors(palette[i], palette[(i + 1) % palette.length], f).multiplyScalar(PEARL_LIGHT.value);

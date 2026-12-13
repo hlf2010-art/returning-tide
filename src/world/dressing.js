@@ -1,8 +1,9 @@
 // Street dressing (docs/living-city-architecture.md §6.5): the shared bikes in their bays, bins,
 // bollards, utility cabinets, hydrants, street-name posts, enforcement cameras and a police post,
-// from world/dressingData.js. One InstancedMesh per kind with one shared vertex-coloured material:
-// eight draw calls for all of it, matrices written once. The bikes take their operator's colour per
+// from world/dressingData.js. Static instances share one vertex-coloured material.
+// Split the three heaviest kinds by street section. The bikes take their operator's colour per
 // instance. The cameras and the police post's lamp are where world/pulse.js flashes.
+import { intersectsStaticBox } from '../engine/renderBudget.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { L, groundHeight } from './layout.js';
@@ -226,18 +227,29 @@ export function createDressing({ scene, addCollider = null }) {
   for (const [kind, build] of Object.entries(KINDS)) {
     const list = props.filter((p) => p.kind === kind); if (!list.length) continue;
     const geo = mergeGeometries(build(), false); geo.computeBoundingSphere();
-    const im = new THREE.InstancedMesh(geo, mat, list.length); im.name = `dressing-${kind}`;
-    im.castShadow = kind !== 'bollard'; im.receiveShadow = true;
-    list.forEach((p, i) => {
-      const y = groundHeight(p.x, p.z, p.x > L.wallX ? 4 : 0.5);
-      _p.set(p.x, y, p.z); _q.setFromAxisAngle(_up, p.yaw || 0);
-      im.setMatrixAt(i, _m.compose(_p, _q, _s));
-      if (p.colour != null) im.setColorAt(i, new THREE.Color(p.colour));
-      if (spots[kind]) spots[kind].push({ x: p.x, y, z: p.z, yaw: p.yaw || 0 });
-    });
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.computeBoundingSphere();                            // (so a kind out of view is skipped)
-    group.add(im); meshes[kind] = im;
+    const split = kind === 'bike' || kind === 'planter' || kind === 'planterEnd';
+    const cells = new Map();
+    for (const p of list) {
+      const key = split ? Math.round(p.x / 80) + ',' + Math.round(p.z / 80) : '';
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(p);
+    }
+    meshes[kind] = [];
+    for (const items of cells.values()) {
+      const im = new THREE.InstancedMesh(geo, mat, items.length); im.name = `dressing-${kind}`;
+      im.castShadow = kind !== 'bollard'; im.receiveShadow = true;
+      items.forEach((p, i) => {
+        const y = groundHeight(p.x, p.z, p.x > L.wallX ? 4 : 0.5);
+        _p.set(p.x, y, p.z); _q.setFromAxisAngle(_up, p.yaw || 0);
+        im.setMatrixAt(i, _m.compose(_p, _q, _s));
+        if (p.colour != null) im.setColorAt(i, new THREE.Color(p.colour));
+        if (spots[kind]) spots[kind].push({ x: p.x, y, z: p.z, yaw: p.yaw || 0 });
+      });
+      im.computeBoundingBox();
+      im.intersectsFrustum = intersectsStaticBox;
+      group.add(im);
+      meshes[kind].push(im);
+    }
   }
   if (addCollider) {
     for (const b of dressingBoxes()) Object.assign(addCollider('bikes'), b);          // (the crowd walks round these too)

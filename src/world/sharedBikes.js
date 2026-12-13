@@ -6,6 +6,7 @@
 //   - no riding on Nanjing Road's pedestrian street, on the Bund (its road and the promenade) or indoors: there you
 //     walk it beside you
 // The bays: Jiujiang Road and Hankou Road just off the Bund, and Henan Road by the metro on Nanjing Road.
+import { refreshInstanceBounds } from '../engine/renderBudget.js';
 import * as THREE from 'three';
 import { buildBike, wheelGeo, crankGeo, BIKE_MATERIALS, REAR, FRONT, BB, R } from './bikeModel.js';
 import { L, NJ, sideStreets, underCover } from './layout.js';
@@ -43,7 +44,7 @@ export function createSharedBikes({ scene, player, hud, audio, getLife, save }) 
   const mats = BIKE_MATERIALS(OPERATORS);
   // the parked bikes: per operator a detailed mesh for the ones near you and a plain one for the rest; each bike
   // { op, x, z, yaw, bay } (bay null: left outside a bay, where the operator will come for it)
-  const MAXN = 64, NEAR = 26, mk = (g) => { const m = new THREE.InstancedMesh(g, mats, MAXN); m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; group.add(m); return m; };
+  const MAXN = 64, NEAR = 26, mk = (g) => { const m = new THREE.InstancedMesh(g, mats, MAXN); m.count = 0; m.castShadow = true; m.receiveShadow = true; group.add(m); return m; };
   const near = OPERATORS.map((o) => mk(buildBike(o, OPERATORS)));
   const far = OPERATORS.map((o) => mk(buildBike(o, OPERATORS, { lod: true })));
   const bikes = [];
@@ -70,8 +71,8 @@ export function createSharedBikes({ scene, player, hud, audio, getLife, save }) 
       const close = at && Math.hypot(b.x - at.x, b.z - at.z) < NEAR;
       if (close) near[b.op].setMatrixAt(nN[b.op]++, _m); else far[b.op].setMatrixAt(nF[b.op]++, _m);
     }
-    near.forEach((m, i) => { m.count = nN[i]; m.instanceMatrix.needsUpdate = true; });
-    far.forEach((m, i) => { m.count = nF[i]; m.instanceMatrix.needsUpdate = true; });
+    near.forEach((m, i) => { m.count = nN[i]; m.instanceMatrix.needsUpdate = true; refreshInstanceBounds(m); });
+    far.forEach((m, i) => { m.count = nF[i]; m.instanceMatrix.needsUpdate = true; refreshInstanceBounds(m); });
   }
   rebuild();
 

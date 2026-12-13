@@ -432,6 +432,7 @@ export function createBund(M) {
     { h: 17, style: 'classic', floors: 4, bay: 4, f0: 0.8, f1: 0.45, cornice: { out: 0.6, h: 0.7 } },
   ], 'E', 3);
 
+  B.stone.addCells(group, M.stone, 'bund-stone', 96);
   flush(B, M, group, 'bund-');
   backdrop(group);
 

@@ -408,7 +408,17 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   };
   const TILED = new Set([walnut, plaster, brass]);
   const add = (geo, mat, x, y, z, ry = 0, rx = 0) => { if (TILED.has(mat)) metricUV(geo, mat === plaster ? 2 : mat === brass ? 0.5 : 1); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); m.receiveShadow = true; group.add(m); return m; };
-  const box = (w, h, d, mat, x, y, z, ry = 0) => add(new THREE.BoxGeometry(w, h, d), mat, x, y + h / 2, z, ry);
+  // Only the fixed architectural boxes share draws. Keep each lobby
+  // separate for culling, and leave glass and moving fittings independent.
+  const peaceBoxes = new Map(), aiaBoxes = new Map();
+  function box(w, h, d, mat, x, y, z, ry = 0) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (mat.transparent) return add(geo, mat, x, y + h / 2, z, ry);
+    if (TILED.has(mat)) metricUV(geo, mat === plaster ? 2 : mat === brass ? 0.5 : 1);
+    const boxes = z < -180 ? peaceBoxes : aiaBoxes;
+    if (!boxes.has(mat)) boxes.set(mat, []);
+    boxes.get(mat).push(geo.rotateY(ry).translate(x, y + h / 2, z));
+  }
   const rbox = (w, h, d, r, mat, x, y, z) => add(new RoundedBoxGeometry(w, h, d, 3, r), mat, x, y + h / 2, z);
   // an inward-facing wall from (ax, az) to (bx, bz), y0..y1, facing the point (cx, cz)
   function wall(ax, az, bx, bz, y0, y1, mat, cx, cz) {
@@ -1096,6 +1106,12 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   }
   for (const [x, z] of [[-44.5, -145.5], [-38, -150.2], [-38, -140.8]]) lights.push({ x, y: Y0 + A.h - 0.4, z, intensity: 11, distance: 9, color: new THREE.Color(1.0, 0.88, 0.7) });
 
+  for (const boxes of [peaceBoxes, aiaBoxes]) {
+    for (const [mat, parts] of boxes) {
+      group.add(new THREE.Mesh(parts.length === 1 ? parts[0] : mergeGeometries(parts), mat));
+    }
+    boxes.clear();
+  }
   group.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
 
   // ================= people =================
