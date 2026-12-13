@@ -1019,10 +1019,19 @@ reflection, the densest crowds and traffic). Chosen from the GPU the browser rep
 change any one thing and it becomes Custom; saved per browser. Individually: render resolution
 (50–150%), frame-rate cap (30 / 60 / 120 / none, held on the beat so 60 on a 120 Hz screen averages
 60), level of detail and density, anti-aliasing, lamp shadows, ambient occlusion, wet-ground
-reflections, bloom, river reflection resolution, and auto resolution (steps down by itself when frames
-run long: MSAA, then AO and reflections, then resolution). Rendering settings apply at once; crowd and
-traffic sizes on the next load (the panel offers the reload). The panel shows the GPU, live fps and the
+reflections, bloom, river reflection resolution and adaptive quality. Rendering settings apply at once.
+Larger crowds and traffic populations may require a reload. The panel shows the GPU, live fps and the
 pixels being drawn. `?gfx=low|mac|high|ultra` and `?lod=` override for a session.
+
+**Adaptive quality.** Phones and tablets default to Low graphics and Low crowds. Saved choices
+take precedence. With automatic adjustment enabled, mobile devices start with at most 1280 × 720
+pixels in total and a device pixel ratio capped at 1.25. Low-detail desktops start with at most
+1600 × 900 pixels in total. The image follows the viewport aspect ratio.
+
+Two consecutive slow two-second windows lower quality. The renderer skips effects that were already
+off, then reduces resolution. At least twelve seconds of stable performance are needed to regain a
+step. A failed recovery increases the wait. Changes are temporary and never overwrite saved settings.
+Disable adaptive quality to use a fixed scale within the browser's rendering limits.
 
 **The crowd** (`src/engine/crowd.js` simulation, pure and tested; `src/world/crowdView.js` drawing).
 About 380 people at medium detail (≈170 low, ≈610 high, ≈910 ultra): tourists from across China and
@@ -1092,7 +1101,7 @@ two or three decks of warm windows traced in LED strips drifting through colours
 these numbers say nothing about a real machine. Not measured on the Mac mini M4 or the RTX 4080 SUPER.
 The presets are set from what the costs are expected to be: the far crowd is one instanced draw;
 near people are skinned and cost the most, so their number is what the detail level mainly limits;
-SSR and AO are off on Mac M4; auto resolution steps down if frames run long. If the Mac drops below
+SSR and AO are off on Mac M4. Adaptive quality can lower resolution during sustained load. If the Mac drops below
 60, try Low or set the resolution to 80%.
 
 ## The story: quests, three acts, six endings (phase 4.1: `src/engine/quests.js`, `src/world/story.js`)

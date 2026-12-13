@@ -10,9 +10,10 @@ import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';
 import * as THREE from 'three';
+import { scheduleSpotShadows, viewFrustum } from './engine/renderBudget.js';
 import { warmVisibleShaders } from './engine/warmup.js';
 import { createRenderer } from './engine/renderer.js';
-import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, shouldDraw, pauseFrameDue, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
+import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, createFramePacer, pauseFrameDue, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
 import { createPlayer } from './engine/player.js';
 import { createAudio } from './engine/audio.js';
 import { L, NJ, npcs as npcLayout } from './world/layout.js';
@@ -244,7 +245,7 @@ camera.layers.enable(HELD_LAYER); camera.layers.enable(RAIN_LAYER);
 const weather = createWeather();
 if (params.get('weather') === 'drizzle') weather.set('drizzle', { instant: true });
 const _metroFog = new THREE.Color(0.32, 0.33, 0.34), HAZE_FOG = new THREE.Color(0.072, 0.108, 0.2), FOG_DENSITY = scene.fog.density, HAZE_DENSITY = 0.00028;
-let weatherTime = 0, suUmbrella = 0, treeLevel = -1, midDrop = 0;
+let weatherTime = 0, suUmbrella = 0, midDrop = 0;
 // Wind in the trees: a river breeze that rises with the drizzle. Developer control F6 cycles
 // auto / calm / breeze / windy / gale; ?wind=<level> pins it.
 const wind = createWind();
@@ -412,6 +413,7 @@ export async function start(titleScreen) {
   // The deck probe is outside both lobby visibility zones. Let the usual
   // proximity checks enable these interiors on the first nearby frame.
   interiors.group.visible = jazz.group.visible = false;
+  trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
   performance.mark('tide-capture-start');
   debug.archShaded = shadeArch(scene);   // the buildings take and cast the sun's shadow (world/materials.js)
   captureEnvironment(R.renderer, scene);
@@ -854,7 +856,8 @@ function syncGfx() {
   const sl = document.getElementById('g-scale'), out = document.getElementById('g-scale-v');
   if (!sl) return;
   if (document.activeElement !== sl) sl.value = Math.round(gfx.scale * 100);
-  const [w, h] = R.pixels; out.textContent = `${Math.round(gfx.scale * 100)}% · ${w}×${h}`;
+  const [w, h] = R.pixels, scale = Math.round(gfx.scale * 100), actual = Math.round(R.quality.scale * 100);
+  out.textContent = `${scale}%${actual !== scale ? ' → ' + actual + '%' : ''} · ${w}×${h}`;
   document.querySelector('#settings .g-reload').hidden = gfx.lod === bootLod && crowdCounts(bootLod, crowdLevel).people <= crowdCounts(bootLod, bootCrowd).people;
   const st = document.getElementById('g-status');
   if (st) st.textContent = tx('gStatus', (gpuName.replace(/^ANGLE \(|\)$/g, '').replace(/\s*\(0x[0-9a-f]+\)|Direct3D.*|ANGLE Metal Renderer: |, Unspecified Version/gi, '').split(',').slice(-1)[0] || '?').trim().slice(0, 40), Math.round(1000 / R.frameMs), R.frameMs.toFixed(1), w, h, R.drop);
@@ -1812,13 +1815,12 @@ debug.envInfo = () => ({ envAt, envWait, uuid: scene.environment && scene.enviro
 
 const talkOptions = { shared: { reach: 4, cone: 0.82 } };
 let lastPauseDraw = -Infinity;
-let lastDraw = 0, lastFrameAt = performance.now(), lastCpu = 0;
+const drawDue = createFramePacer();
+let lastFrameAt = performance.now(), lastCpu = 0;
 function frame(now) {
   // the frame-rate cap (settings): skip this display refresh if it comes too soon
-  if (!params.has('q') && gfx.fps && !(shotRun && shotRun.uncapped)) {          // (a hero-shot run measures uncapped)
-    if (!shouldDraw(now - lastDraw, gfx.fps)) return;
-    const iv = 1000 / gfx.fps; lastDraw = now - lastDraw > 2 * iv ? now : lastDraw + iv;   // on the beat, so 60 on a 144 Hz screen averages 60
-  }
+  const uncapped = params.has('q') || shotRun?.uncapped;
+  if (!drawDue(now, uncapped ? 0 : gfx.fps)) return;
   const cpu0 = performance.now(), frameGap = now - lastFrameAt; lastFrameAt = now;     // (the liveliness numbers: frame time, main-thread time)
   const dt = Math.min(debug.dtMax || 0.05, Math.max(0, (now - last) / 1000)); last = now;   // dtMax: tools only (slow software GL)
   pad.update(dt);
@@ -1828,6 +1830,8 @@ function frame(now) {
   } else lastPauseDraw = -Infinity;
   t += dt;
   if (!world) return;
+  // Adjust the drawing buffer before drawing. Resizing after render clears the frame.
+  R.tick(mode === 'pause' || mode === 'bench', now);
   if (mode === 'bench') { if (shotRun) shotsFrame(now); else benchFrame(now); }
 
   if (mode === 'entry') {             // a slow breath of camera movement behind the title
@@ -1940,7 +1944,6 @@ function frame(now) {
   world.ljz.update(mode === 'pause' ? 0 : dt, player.body, { eye: camera.position, hour: hourState, playing: mode === 'play' });   // Lujiazui (only when you're there)
   world.metro.update(mode === 'pause' ? 0 : dt, { playing: mode === 'play' });         // Line 2 (only near a station or aboard)
   world.lighting.setShadowCount(params.get('shadows') === '0' ? 0 : R.quality.shadows);
-  { const tl = params.has('q') ? R.level : treeStep(gfx, R.drop); if (tl !== treeLevel) { treeLevel = tl; world.trees.setQuality(tl); } }
   // when frames run long the crowd's middle tier is the first thing thinned (half at the first step,
   // a quarter from the fourth), before resolution and shadows go (docs/living-city-architecture.md §6.8)
   if (world.crowdView && world.crowdView.setMidCount && R.drop !== midDrop) { midDrop = R.drop; world.crowdView.setMidCount(Math.round(world.crowdView.midMax * crowdMidShare() * (midDrop >= 4 ? 0.25 : midDrop >= 1 ? 0.5 : 1))); }
@@ -2058,9 +2061,12 @@ function frame(now) {
   }
 
   cullPeople(camera.position);   // people far away aren't drawn; only those near cast shadows (world/people.js)
+  camera.updateWorldMatrix(true, false);
+  world.trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
+  scheduleSpotShadows(world.lighting.slots, viewFrustum(camera));
   if (!debug.noReflect) world.river.renderReflection(R.renderer, scene, camera);
   // people mirrored in the paving under the eye (world/peopleReflect.js; Lighting: Medium and High)
-  world.peopleMirror.set(R.peopleReflections && !debug.noReflect, gfx.scale >= 1 ? 0.5 : 0.42);
+  world.peopleMirror.set(R.peopleReflections && !debug.noReflect, R.quality.scale >= 1 ? 0.5 : 0.42);
   world.peopleMirror.render(R.renderer, scene, camera, groundHeight(camera.position.x, camera.position.z, camera.position.y - 1.6));
   R.renderer.info.reset();
   R.renderer.shadowMap.needsUpdate = true;
@@ -2068,7 +2074,6 @@ function frame(now) {
   R.composer.render(dt);
   world.photo.afterRender();                                                          // a photo is read off the frame just drawn
   world.moments.afterRender();
-  if (mode !== 'bench') R.tick(mode === 'pause');                                                    // (the benchmark measures your settings as they are)
   updateTips(dt);
   if (liveliness) { liveliness.frame(frameGap, performance.now() - cpu0); liveOverlay.update(dt, () => liveliness.snapshot()); }
   lastCpu = performance.now() - cpu0;

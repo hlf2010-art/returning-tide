@@ -9,7 +9,7 @@
 //   bloom      glow round lights                        mirror   river reflection resolution (px)
 //   refl       people's reflections in the paving (world/peopleReflect.js)
 //   lod        level of detail and density: low | medium | high | ultra (people, cars, distant detail)
-//   auto       step the resolution down by itself when frames run long
+//   auto       adapt effects and resolution to sustained load
 // On first run the preset is picked from the GPU the browser reports; after that it's yours.
 export const PRESETS = {
   low:   { scale: 0.7, fps: 30, msaa: 0, shadows: 0, ao: false, ssr: false, refl: false, bloom: true, mirror: 512, lod: 'low', auto: true },
@@ -32,6 +32,13 @@ export const LOD = {
 };
 export const FPS_CAPS = [30, 60, 120, 0];
 
+// iPadOS can request desktop sites and identify as a Mac. Touch alone
+// also matches Windows laptops, so don't use it as the only signal.
+export function mobileDevice(nav = globalThis.navigator) {
+  return !!(nav?.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(nav?.userAgent) ||
+    (nav?.platform === 'MacIntel' && nav.maxTouchPoints > 1));
+}
+
 // a preset for the GPU the browser names (WEBGL_debug_renderer_info)
 export function presetForGpu(name = '') {
   const n = name.toLowerCase();
@@ -40,7 +47,7 @@ export function presetForGpu(name = '') {
   if (/apple m[1-9]( pro| max| ultra)/.test(n)) return 'high';
   if (/apple/.test(n)) return 'mac';
   if (/swiftshader|llvmpipe|software|microsoft basic/.test(n)) return 'low';
-  if (/intel|uhd|iris|mali|adreno/.test(n)) return 'low';
+  if (/intel|uhd|iris|mali|adreno|powervr|xclipse|tegra/.test(n)) return 'low';
   return 'mac';
 }
 
@@ -69,6 +76,23 @@ export function shouldDraw(sinceLast, fps) {
   return sinceLast >= 1000 / fps - 1.5;            // a little slack so 60 on a 60 Hz screen never skips
 }
 
+// Keep a deadline across refreshes so non-integer ratios (144 Hz to
+// 60 fps) do not drift. Discard accumulated debt after a missed frame.
+export function createFramePacer() {
+  let beat = -Infinity, cap = 0;
+  return (now, fps) => {
+    if (!fps || fps !== cap) {
+      cap = fps;
+      beat = now;
+      return true;
+    }
+    const interval = 1000 / fps;
+    if (!shouldDraw(now - beat, fps)) return false;
+    beat = now - beat >= 2 * interval - 0.01 ? now : beat + interval;
+    return true;
+  };
+}
+
 // Poll input normally, but refresh the 3D background at most eight times a second.
 export function pauseFrameDue(now, lastPauseDraw) {
   return now - lastPauseDraw >= 125;
@@ -77,14 +101,22 @@ export function pauseFrameDue(now, lastPauseDraw) {
 // the tree detail step (world/trees.js setQuality: 0 full .. 5 trunks only) for a level of detail
 export const treeStep = (g, drop = 0) => Math.min(5, ({ ultra: 0, high: 0, medium: 1, low: 4 }[g.lod] ?? 1) + (drop >= 4 ? 2 : 0));
 
+// Some private browsing modes throw when reading the storage property itself.
+function graphicsStore() {
+  try { return globalThis.localStorage; } catch { return null; }
+}
 const KEY = 'bund.gfx';
-export function loadGfx(gpuName, store = globalThis.localStorage) {
+export function loadGfx(gpuName, store = graphicsStore(), nav = globalThis.navigator) {
   let saved = null;
   try { saved = JSON.parse(store.getItem(KEY) || 'null'); } catch { saved = null; }
-  if (!saved || !saved.preset) return { ...resolve({ preset: presetForGpu(gpuName) }), detected: true };
+  if (!saved || !saved.preset) {
+    const preset = presetForGpu(gpuName);
+    const limited = mobileDevice(nav) || (preset === 'mac' && nav?.deviceMemory > 0 && nav.deviceMemory <= 4);
+    return { ...resolve({ preset: limited ? 'low' : preset }), detected: true };
+  }
   return resolve(saved);
 }
-export function saveGfx(g, store = globalThis.localStorage) {
+export function saveGfx(g, store = graphicsStore()) {
   try { store.setItem(KEY, JSON.stringify(g.preset === 'custom' ? { ...g, detected: undefined } : { preset: g.preset })); } catch { /* private mode */ }
 }
 
@@ -98,10 +130,11 @@ export const CROWD_LEVELS = {
   high:   { people: 1.3, throng: 1.5, near: 1.34, mid: 1.4 },
 };
 const CROWD_KEY = 'bund.crowd';
-export function loadCrowd(store = globalThis.localStorage) {
-  try { const v = store.getItem(CROWD_KEY); return CROWD_LEVELS[v] ? v : 'medium'; } catch { return 'medium'; }
+export function loadCrowd(store = graphicsStore(), nav = globalThis.navigator) {
+  const fallback = mobileDevice(nav) ? 'low' : 'medium';
+  try { const v = store.getItem(CROWD_KEY); return CROWD_LEVELS[v] ? v : fallback; } catch { return fallback; }
 }
-export function saveCrowd(level, store = globalThis.localStorage) {
+export function saveCrowd(level, store = graphicsStore()) {
   if (!CROWD_LEVELS[level]) return false;
   try { store.setItem(CROWD_KEY, level); } catch { /* private mode */ }
   return true;

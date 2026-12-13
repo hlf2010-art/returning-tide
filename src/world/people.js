@@ -1408,8 +1408,21 @@ export function createPerson(people, role) {
   const phoneLayer = phoneClip ? mixer.clipAction(new THREE.AnimationClip('phone:hold', phoneClip.duration, phoneClip.tracks.filter((t) => PHONE_LAYER.test(boneOf(t))))) : null;
   if (phoneLayer) { phoneLayer.play(); phoneLayer.setEffectiveWeight(0); phoneLayer.time = phoneClip.duration * (0.15 + Math.random() * 0.6); }
   const reach = { R: { at: null, w: 0, pole: null, hand: null }, L: { at: null, w: 0, pole: null, hand: null } };
+  const entry = { root, meshes, acc: [] };
+  let disposed = false;
   const person = {
-    springs, accessories: [],
+    springs, accessories: entry.acc,
+    // Permanent removal only. Pooled actors can still be hidden or reparented.
+    // Geometry, materials and clips are shared with the rest of the cast.
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      LIVE.delete(entry);
+      root.removeFromParent();
+      mixer.stopAllAction();
+      mixer.uncacheRoot(root);
+      root.traverse(o => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
+    },
     root, mixer, role, sex, speeds, anchors, bones, umbrellaHand: hand, child: !!kid, size: kid ? kid.k : 1,
     // the actions themselves (base: whole body but the umbrella arm; arm: that arm), for posing a
     // person at an exact moment of a clip (the crowd's impostor bake). (mixer.existingAction by name
@@ -1481,6 +1494,6 @@ export function createPerson(people, role) {
       return umbrellaW;
     },
   };
-  LIVE.add({ root, meshes, acc: person.accessories });
+  LIVE.add(entry);
   return person;
 }

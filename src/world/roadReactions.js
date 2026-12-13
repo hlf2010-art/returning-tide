@@ -225,8 +225,8 @@ export function createRoadReactions({ scene, people, hud, audio, traffic, player
   }
   function dropActor(a) {
     if (!a) return;
-    scene.remove(a.p.root); if (a.extra) scene.remove(a.extra);
-    a.p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
+    if (a.extra) scene.remove(a.extra);
+    a.p.dispose();
   }
   function stepActor(a, dt) {
     if (!a) return;

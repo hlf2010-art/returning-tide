@@ -14,6 +14,12 @@ const POOL = 6;
 export const SHADOW_SLOTS = 2;
 const SUN_BOX = 110;
 
+function releaseShadow(shadow) {
+  shadow.dispose();
+  shadow.map = shadow.mapPass = null;
+  shadow.needsUpdate = true;
+}
+
 export function createLighting(scene, lanterns, extra = []) {
   const group = new THREE.Group(); group.name = 'lighting';
   const hemi = new THREE.HemisphereLight(0x5578c8, 0x2a221c, 0.55);
@@ -150,6 +156,12 @@ export function createLighting(scene, lanterns, extra = []) {
       n = Math.max(0, Math.min(SHADOW_SLOTS, n));
       const sun = n > 0 && T.day > 0.35 && T.sun.y > 0.05 && T.inside < 0.5;
       if (n === shadowCount && sun === sunShadow) return;
+      // Release maps removed by a quality change. Keep them through ordinary
+      // day/night transitions so entering a building doesn't churn allocations.
+      if (n < shadowCount) {
+        if (!n) releaseShadow(sky.shadow);
+        for (let i = n; i < shadowCount; i++) releaseShadow(slots[i].light.shadow);
+      }
       shadowCount = n; sunShadow = sun;
       sky.castShadow = sun;
       slots.forEach((sl, i) => { sl.light.castShadow = !sun && i < n; });

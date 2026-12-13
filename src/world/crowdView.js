@@ -81,7 +81,7 @@ export function bakeImpostors(renderer, people, roles) {
       renderer.setRenderTarget(rt);
       renderer.render(scene, cam);
     });
-    for (const p of views) { scene.remove(p.root); p.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); }
+    for (const p of views) p.dispose();
     for (const ph of phones) scene.remove(ph);
   });
   console.info(`crowd impostors: ${roles.length} avatars baked in ${Math.round(performance.now() - t0)} ms`);
