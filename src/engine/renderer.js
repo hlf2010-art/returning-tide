@@ -8,6 +8,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { createFrameMonitor, maxDrop, qualityAt, renderRatio } from './adaptive.js';
+import { mobileDevice } from './gfx.js';
 import { createGradePass } from './grade.js';
 
 // Each step is cheaper than the one before: anti-aliasing goes first, then resolution.
@@ -21,19 +23,6 @@ const LADDER = [
   { msaa: 0, scale: 0.8, shadows: 1 }, { msaa: 0, scale: 0.65, shadows: 0 }, { msaa: 0, scale: 0.5, shadows: 0 },
 ];
 
-// With graphics settings (engine/gfx.js) the player's choices are the base, and when frames run long
-// (and 'auto' is on) the renderer steps down from there: MSAA first, then AO and SSR, then resolution.
-// `?q=<n>` (tools) still pins one LADDER step exactly.
-function effective(g, drop) {
-  const q = { msaa: g.msaa, scale: g.scale, ssr: g.ssr, shadows: g.shadows, ao: g.ao, bloom: g.bloom, refl: g.refl };
-  if (drop >= 1) q.msaa = 0;
-  if (drop >= 2) { q.ao = false; q.ssr = false; }
-  if (drop >= 3) q.refl = false;
-  if (drop >= 3) { q.scale = Math.max(0.5, g.scale * 0.85 ** (drop - 2)); q.shadows = Math.min(q.shadows, drop >= 5 ? 0 : 1); }
-  return q;
-}
-const MAX_DROP = 7;
-
 export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx = null } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -45,11 +34,24 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   renderer.shadowMap.type = THREE.PCFShadowMap;            // (r187: PCFSoft is gone; softness comes from shadow.radius)
   renderer.shadowMap.autoUpdate = false;
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  let level = fixedLevel ?? (dpr > 1.2 ? 1 : 0);            // hi-dpi screens need less MSAA
-  let G = gfx, drop = 0;                                     // settings, and how far auto has stepped down from them
-  const Q = () => (fixedLevel == null && G ? effective(G, drop) : { bloom: true, ...LADDER[level] });
-  const makeTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Q().msaa });
+  const gl = renderer.getContext();
+  const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  const edge = Math.min(renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  const mobile = mobileDevice(), monitor = createFrameMonitor();
+  let level = fixedLevel ?? (gfx ? 0 : window.devicePixelRatio > 1.2 ? 1 : 0);
+  let G = gfx, drop = 0;
+  function selectedQuality() {
+    const q = fixedLevel == null && G ? qualityAt(G, drop) : { bloom: true, ...LADDER[level] };
+    q.msaa = Math.min(q.msaa, renderer.capabilities.maxSamples);
+    return q;
+  }
+  function limitForSettings() {
+    if (fixedLevel != null) return 0;
+    if (!G) return LADDER.length - 1;
+    return G.auto ? maxDrop(G) : 0;
+  }
+  let quality = selectedQuality(), limit = limitForSettings();
+  const makeTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: quality.msaa });
   const composer = new EffectComposer(renderer, makeTarget());
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
@@ -57,7 +59,7 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.24, 0.45, 1.0);
   let ssr = null, ssrEnabled = true;                  // created once reflectors are known (setReflectors)
   function usePasses() {
-    const want = !!(ssr && ssrEnabled && Q().ssr);
+    const want = !!(ssr && ssrEnabled && quality.ssr);
     // Detached passes no longer receive composer resizes. Shrinking their
     // render targets drops the GPU allocations while keeping shaders reusable.
     if (ssr && !want && composer.passes[0] === ssr) ssr.setSize(1, 1);
@@ -66,7 +68,10 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
       ssr.setSize(size.x, size.y);
     }
     composer.passes[0] = want ? ssr : renderPass;
-    if (ssr) ssr.beautyRenderTarget.samples = Q().msaa;
+    if (ssr && ssr.beautyRenderTarget.samples !== quality.msaa) {
+      ssr.beautyRenderTarget.dispose();
+      ssr.beautyRenderTarget.samples = quality.msaa;
+    }
   }
   // ambient occlusion from a twin of the camera that leaves out layer 2 (rain streaks, the held pouch)
   const aoCam = camera.clone();
@@ -91,58 +96,64 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   composer.addPass(smaa);
   const grade = createGradePass();                    // vignette, a trace of lens fringing, film grain (engine/grade.js)
   composer.addPass(grade);
-  function useLevelPasses() { const q = Q(); gtao.enabled = !!q.ao; smaa.enabled = !q.msaa; bloom.enabled = q.bloom !== false; }
+  function useLevelPasses() { const q = quality; gtao.enabled = !!q.ao; smaa.enabled = !q.msaa; bloom.enabled = q.bloom !== false; }
   useLevelPasses();
 
-  function resize() {
-    const w = window.innerWidth, h = window.innerHeight, s = dpr * Q().scale;
-    renderer.setPixelRatio(s); renderer.setSize(w, h, false);
-    composer.setPixelRatio(s); composer.setSize(w, h);
+  let lastWidth, lastHeight, lastRatio;
+  function resize(force = false) {
+    const w = Math.max(2, window.innerWidth), h = Math.max(2, window.innerHeight);
+    const ratio = renderRatio(w, h, window.devicePixelRatio, quality.scale, {
+      mobile, low: G?.lod === 'low', auto: fixedLevel == null && G?.auto,
+      baseScale: G?.scale, maxWidth: Math.min(edge, viewport[0]), maxHeight: Math.min(edge, viewport[1]),
+    });
+    if (w !== lastWidth || h !== lastHeight || ratio !== lastRatio) {
+      lastWidth = w; lastHeight = h; lastRatio = ratio;
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      renderer.setDrawingBufferSize(w, h, ratio);
+    } else if (!force) return;
+    // Composer starts at pixel ratio 1. Give every pass the same integer
+    // dimensions as the canvas, even at fractional mobile display scales.
+    const pw = canvas.width, ph = canvas.height;
+    composer.setSize(pw, ph);
     if (!smaa.enabled) smaa.setSize(1, 1);
     if (!bloom.enabled) bloom.setSize(2, 2);
-    else bloom.setSize(Math.round(w * s / 2), Math.round(h * s / 2));   // bloom from a half-size source: wide glow, a quarter of the cost
-    if (gtao.enabled) gtao.setSize(Math.round(w * s), Math.round(h * s));
-    else gtao.setSize(1, 1);
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+    else bloom.setSize(Math.round(pw / 2), Math.round(ph / 2));
+    if (!gtao.enabled) gtao.setSize(1, 1);
   }
-  function rebuild() { composer.reset(makeTarget()); usePasses(); useLevelPasses(); resize(); }
+  function rebuild() {
+    const previous = quality;
+    quality = selectedQuality();
+    // A change of dimensions can reuse the composer and its targets.
+    if (previous.msaa !== quality.msaa) composer.reset(makeTarget());
+    usePasses(); useLevelPasses(); resize(true);
+  }
   function setLevel(n) {
-    if (G && fixedLevel == null) { drop = Math.max(0, Math.min(MAX_DROP, n)); level = drop; }
+    if (G && fixedLevel == null) { drop = Math.max(0, Math.min(maxDrop(G), n)); level = drop; }
     else level = Math.max(0, Math.min(LADDER.length - 1, n));
     rebuild();
   }
-  if (G && fixedLevel == null) level = 0;
-  window.addEventListener('resize', resize);
+  // Resize at the start of the next drawn frame (tick runs before the render). A separate
+  // requestAnimationFrame would run after the game's frame callback, and setting the canvas
+  // size after the frame is drawn clears it, so every resize would show one blank frame.
+  let pending = false;
+  window.addEventListener('resize', () => { pending = true; });
   resize();
 
-  // Measured in real time (not the clamped simulation step).
-  let acc = 0, frames = 0, ms = 16.7, warmup = 4, slowWindows = 0, lastT = performance.now();
-  function tick(paused = false) {
-    const now = performance.now(), real = (now - lastT) / 1000; lastT = now;
-    if (paused) return; // intentional background throttling must not lower quality
-    if (real > 1) return;                                   // tab was hidden or a one-off hitch: ignore
-    if (warmup > 0) { warmup -= real; return; }
-    acc += real; frames++;
-    if (acc < 2) return;
-    ms = (acc / frames) * 1000; acc = 0; frames = 0;
-    // below ~40 fps twice running (or well under the frame cap the player chose)
-    const budget = G && G.fps ? Math.max(25, 1000 / G.fps * 1.35) : 25;
-    slowWindows = ms > budget ? slowWindows + 1 : 0;
-    if (fixedLevel != null || slowWindows < 2) return;
-    slowWindows = 0;
-    if (G) { if (G.auto && drop < MAX_DROP) setLevel(drop + 1); }
-    else if (level < LADDER.length - 1) setLevel(level + 1);
+  function tick(paused = false, now = performance.now()) {
+    if (pending) { pending = false; resize(); }
+    const next = monitor.sample(now, paused || document.hidden, G?.fps, level, limit);
+    if (next !== level) setLevel(next);
   }
   return {
     renderer, composer, bloom, gtao, grade, resize, tick, setLevel,
     // new graphics settings: applied at once (auto starts again from the top)
-    apply(g) { G = g; drop = 0; level = 0; slowWindows = 0; warmup = 3; rebuild(); },
-    get gfx() { return G; }, get drop() { return drop; }, get dpr() { return dpr; },
-    get pixels() { const s = dpr * Q().scale; return [Math.round(window.innerWidth * s), Math.round(window.innerHeight * s)]; },
+    apply(g) { G = g; limit = limitForSettings(); drop = 0; level = fixedLevel ?? 0; monitor.reset(); rebuild(); },
+    get gfx() { return G; }, get drop() { return drop; }, get dpr() { return lastRatio / quality.scale; },
+    get pixels() { return [canvas.width, canvas.height]; },
     frame(t) { grade.uniforms.time.value = t; },
     get ssr() { return ssr; },
     get reflections() { return composer.passes[0] === ssr; },
-    get peopleReflections() { return !!Q().refl; },     // (world/peopleReflect.js: drawn by main before the frame)
+    get peopleReflections() { return !!quality.refl; },     // (world/peopleReflect.js: drawn by main before the frame)
     setReflections(on) { ssrEnabled = !!on; usePasses(); },
     // Wet-ground reflections: `selects` are the ground meshes; each may carry userData.ssrMask, a
     // material that writes the per-pixel reflection strength (puddles strong, damp stone faint).
@@ -180,6 +191,6 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
       };
       usePasses(); resize();
     },
-    get frameMs() { return ms; }, get level() { return level; }, get quality() { return Q(); },
+    get frameMs() { return monitor.frameMs; }, get level() { return level; }, get quality() { return quality; },
   };
 }
