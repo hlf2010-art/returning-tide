@@ -212,7 +212,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       console.info('crowd middle tier: lighter meshes', { avatars: lodStats.done, tris: Math.round(lodStats.tris), from: Math.round(lodStats.from), ms: Math.round(lodStats.ms) });
     }).catch((err) => console.warn('crowd lod unavailable', err));
   }
-  const MID_FAR = 30, MID_FADE = 0.35, midMax = midCount;
+  const MID_FAR = 30, MID_FADE = 0.35, MID_SNAP = 16, midMax = midCount;
   // the far crowd: one instanced card per person
   const N = crowd.agents.length;
   const base = new THREE.PlaneGeometry(FRAME_W, FRAME_H); base.translate(0, FRAME_H / 2, 0);
@@ -388,7 +388,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           midSet = next;
         }
         for (const [id, b] of live) if (!nearSet.has(id)) demote(id, b);
-        for (const id of pendNear) if (!nearSet.has(id)) { pendNear.delete(id); if (midFade[id] > 0) fading.add(id); }
+        for (const id of pendNear) if (!nearSet.has(id)) { pendNear.delete(id); if (midFade[id] > 0 && !midSet.has(id)) fading.add(id); }   // (still in the middle tier: not faded out and in at once)
         for (const id of nearSet) if (!live.has(id)) {
           const a = crowd.agents[id];
           if (mid && mid.has(a.role) && midFade[id] < 1 && camera) {
@@ -464,7 +464,11 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         const drawMid = (id, inTier) => {
           const a = crowd.agents[id];
           if (!a || a.gone || a.out || a.inside || live.has(id)) { midFade[id] = 0; return false; }
-          midFade[id] = Math.max(0, Math.min(1, midFade[id] + (inTier ? dt : -dt) / MID_FADE));
+          // (close by, a card dissolving into a person shows the street through them: the card's flat
+          // figure doesn't cover what the person gives up. Within MID_SNAP someone who has to become
+          // the middle tier does so at once; a card has no business that close anyway)
+          const snap = inTier && (a.x - eye.x) ** 2 + (a.z - eye.z) ** 2 < MID_SNAP * MID_SNAP;
+          midFade[id] = snap ? 1 : Math.max(0, Math.min(1, midFade[id] + (inTier ? dt : -dt) / MID_FADE));
           if (midFade[id] <= 0) return false;
           const bk = mid.clipsOf(a.role);
           let yaw = midYaw[id]; if (Number.isNaN(yaw)) yaw = a.heading;

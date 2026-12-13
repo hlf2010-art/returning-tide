@@ -8,6 +8,7 @@ import { makeCanvas, tex, rng, FONT } from './canvas.js';
 import { towerAtlas } from './skyline.js';
 import { DOOR_COL, RUSTIC_WIN, DOOR_TOP } from './textures.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { asLight } from './dayNight.js';
 
 // ---- the classical kit, modelled in Blender (tools/blender/bund_kit.py, public/models/bund-kit.glb): an Attic
 // base, a fluted shaft, a Roman Doric capital, a moulded cornice, a vase baluster. Loaded before the Bund is built
@@ -390,10 +391,22 @@ function backdrop(group) {
   add(-280, -260, 46, 170); add(-200, 30, 36, 96); add(-340, 220, 50, 150);
   const mat = new THREE.MeshBasicMaterial({ map: towerAtlas(14, 0.5) }); mat.color.setScalar(0.8);
   group.add(b.mesh(mat, 'backdrop'));
-  // crown on the tallest (a nod to the Bund Center's lotus)
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(30, 20, 14, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 0.55, 0.3), side: THREE.DoubleSide }));
-  crown.position.set(-250, 197, 150); group.add(crown);
+  // crown on the tallest (a nod to the Bund Center's lotus): an open crown of ribs, floodlit gold at night and dull
+  // metal by day, the sky showing between them (as one flat, evenly lit cream band it hung over the Customs House
+  // clock like a disc pasted on the sky: 2026-12-13 blind test)
+  const ribs = (() => {
+    const [c, x] = makeCanvas(512, 64);
+    x.clearRect(0, 0, 512, 64);
+    for (let i = 0; i < 32; i++) {
+      const g = x.createLinearGradient(0, 64, 0, 0); g.addColorStop(0, '#fff0cc'); g.addColorStop(0.6, '#e9b874'); g.addColorStop(1, '#a8743a');
+      x.fillStyle = g; x.fillRect(i * 16 + 4, 0, 7, 64);
+    }
+    x.fillStyle = '#d9a866'; x.fillRect(0, 56, 512, 8);                        // the ring the ribs stand on
+    return tex(c, { repeat: false, aniso: 4 });
+  })();
+  const crownMat = asLight(new THREE.MeshBasicMaterial({ map: ribs, alphaTest: 0.5, side: THREE.DoubleSide, color: new THREE.Color(1.05, 0.95, 0.8) }), 'floods', 0.3);
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(24, 19, 16, 32, 1, true), crownMat);
+  crown.position.set(-250, 198, 150); group.add(crown);
 }
 
 export function createBund(M) {

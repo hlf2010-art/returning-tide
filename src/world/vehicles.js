@@ -166,7 +166,10 @@ function buildLookalike(spec, plateText) {
 // the two is one instanced draw per part (paint, glass, rubber, lamps, the taxi's roof sign), paint and
 // brake lights per car. Their wheels still turn, through the wheel instancer. Taxis come in the
 // companies' colours (Dazhong's turquoise most of all).
-const TAXI_LIVERIES = [0x0c8f8a, 0x0c8f8a, 0x0c8f8a, 0xd9b52a, 0x2f64a8, 0xeeeeea, 0x3f8a43];
+const TAXI_LIVERIES = [0x0c8f8a, 0x0c8f8a, 0x0c8f8a, 0xd9b52a, 0xd9b52a, 0x2f64a8, 0xeeeeea, 0x3f8a43];
+// which company's car the i-th is: hashed, so taxis next to each other in the spec list don't all come
+// out turquoise (they did: four Dazhong cars in a row, "the same car model copied", 2026-12-13)
+const taxiLivery = (i) => { const x = Math.sin(i * 91.7 + 13.1) * 43758.5453; return TAXI_LIVERIES[Math.floor((x - Math.floor(x)) * TAXI_LIVERIES.length)]; };
 function genericTemplate(fleet, taxi) {
   const id = taxi ? 'gen-taxi' : 'gen-sedan';
   if (fleet.ready(id)) return id;
@@ -187,7 +190,7 @@ function genericTemplate(fleet, taxi) {
 }
 function buildInstancedGeneric(spec, fleet, i) {
   const taxi = spec.model === 'taxi', id = genericTemplate(fleet, taxi);
-  const paint = taxi ? TAXI_LIVERIES[(i * 5 + 3) % TAXI_LIVERIES.length] : spec.paint ?? 0x101216;
+  const paint = taxi ? taxiLivery(i) : spec.paint ?? 0x101216;
   const g = new THREE.Group(), wl = [];
   for (const sx of [-1, 1]) for (const sz of [-1.42, 1.4]) { const w = wheelPivot(0.66)(); w.position.set(sx * 0.8, 0.33, sz); w.rotation.y = sx < 0 ? Math.PI : 0; g.add(w); wl.push(w); }
   const car = fleet.add(id, { paint });
@@ -242,7 +245,7 @@ const FLEET_PAINT = [0xf1f1ef, 0x16181c, 0xb9bdc2, 0x22324a, 0xf1f1ef, 0x6b6f75]
 // the model has loaded, the street's generic car stands in
 function buildFleetCar(spec, fleet, i) {
   const id = FLEET_MODELS[spec.model] ? spec.model : FLEET_FOR[spec.model];
-  const paint = spec.model === 'taxi' ? TAXI_LIVERIES[(i * 5 + 3) % TAXI_LIVERIES.length] : spec.paint ?? FLEET_PAINT[i % FLEET_PAINT.length];
+  const paint = spec.model === 'taxi' ? taxiLivery(i) : spec.paint ?? FLEET_PAINT[i % FLEET_PAINT.length];
   const stand = buildGeneric({ ...spec, paint });
   const car = fleet.add(id, { paint });
   return { g: stand.g, wheels: stand.wheels, wheelRadius: 0.34, fleetCar: car, fleetId: id, standIn: stand, setBraking(b) { car.braking = !!b; stand.setBraking(b); } };

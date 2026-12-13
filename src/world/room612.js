@@ -198,7 +198,7 @@ const letterTex = () => once('letter', () => {
 // the band (0.95 m), flaring a little below; anchored at its outer edge, so it gathers toward the side
 // drawn (0..1): 0 tied back as above, 1 let down and drawn across to closedW
 function curtain(W, Hh, s) {
-  const g = new THREE.PlaneGeometry(1, 1, 28, 24);
+  const g = new THREE.PlaneGeometry(1, 1, 112, 28);   // (ten or more columns to a fold: at 3 the folds were faceted and the hem a sawtooth)
   g.userData.uv0 = Float32Array.from(g.attributes.position.array);
   shapeCurtain(g, W, Hh, s, 0, W);
   return g;
@@ -209,7 +209,10 @@ function shapeCurtain(g, W, Hh, s, drawn, closedW) {
     const u = src[i * 3] + 0.5, y = (src[i * 3 + 1] + 0.5) * Hh;                                    // u 0 (outer edge) .. 1
     const band = 0.95, k = y > band ? 0.28 + 0.72 * Math.min(1, (y - band) / 0.9) : 0.28 + 0.3 * Math.min(1, (band - y) / 0.9);
     const kk = k + (1 - k) * drawn, width = W * kk + (closedW - W) * drawn;
-    const depth = Math.sin(u * Math.PI * 9) * 0.045 * (0.6 + 0.6 * (1 - kk)) * (1 - 0.35 * drawn) + 0.02 * (1 - kk);
+    // folds of cloth are never a regular sine: each a little deeper or shallower, a little wider, the hem swinging
+    const ph = u * Math.PI * 9 + 0.55 * Math.sin(u * Math.PI * 2.3 + 0.7) + 0.25 * Math.sin(u * 31.0);
+    const amp = 0.045 * (0.78 + 0.32 * Math.sin(u * 13.7 + 1.1) * Math.sin(u * 5.3));
+    const depth = Math.sin(ph) * amp * (0.6 + 0.6 * (1 - kk)) * (1 - 0.35 * drawn) + 0.02 * (1 - kk);
     p.setXYZ(i, depth, y, -s * u * width);
   }
   p.needsUpdate = true; g.computeVertexNormals();
@@ -217,8 +220,8 @@ function shapeCurtain(g, W, Hh, s, drawn, closedW) {
 
 // a sheer: fine, even folds, hanging straight (its top at y = height, its first edge at z = 0, running toward +z)
 function sheer(W, Hh) {
-  const g = new THREE.PlaneGeometry(1, 1, 40, 2), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const u = p.getX(i) + 0.5, y = (p.getY(i) + 0.5) * Hh; p.setXYZ(i, Math.sin(u * Math.PI * 16) * 0.018, y, u * W); }
+  const g = new THREE.PlaneGeometry(1, 1, 192, 2), p = g.attributes.position;   // (12 columns a fold: the hem a soft wave, not a sawtooth)
+  for (let i = 0; i < p.count; i++) { const u = p.getX(i) + 0.5, y = (p.getY(i) + 0.5) * Hh; p.setXYZ(i, Math.sin(u * Math.PI * 16 + 0.4 * Math.sin(u * 9.1)) * 0.018 * (0.8 + 0.3 * Math.sin(u * 23.0)), y, u * W); }
   g.computeVertexNormals();
   return g;
 }

@@ -1,11 +1,12 @@
 // Remote interiors have always-on floor and collision data. Only construct
 // their visual scene, local actors and controls on the first visit.
-export function regionalInterior(build, registerLights, { near, destination } = {}) {
+export function regionalInterior(build, registerLights, { near, destination, onBuilt } = {}) {
   let room;
   const enter = () => {
     if (!room) {
       room = build();
       registerLights(room.lights);
+      if (onBuilt) onBuilt(room);
     }
     return room;
   };

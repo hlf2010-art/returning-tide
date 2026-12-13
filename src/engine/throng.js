@@ -100,23 +100,29 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 
 // person i at time t (s): { x, z, heading, pose (0-9), fade (0..1, before the camera's distance), moving }
 // active: the share of the evening throng that's out (engine/timeOfDay.js crowd, as the simulated crowd)
+// Fades are per person: each one comes and goes over a short stretch (FADE_W metres) placed at random within
+// the fade band, so only a few people are ever part-drawn at once. A whole band of half-dissolved, stippled
+// figures (the screen-door dither) was the plainest giveaway of a rendered crowd in a still frame.
+export const FADE_W = { near: 0.6, far: 3, end: 0.8 };
+export const fadeHash = (hash) => (((hash * 7.31 + 0.17) % 1) + 1) % 1;
+const bandFade = (a, b, w, h, x) => { const a0 = a + (b - a - w) * h; return smooth(a0, a0 + w, x); };
 export function throngAt(T, i, t, active = 1) {
   const o = i * 4, [x0, x1, z0, v] = T.track.subarray(o, o + 4), [s0, wv, sp, hash] = T.phase.subarray(o, o + 4), pose0 = T.look[o + 2];
-  const len = x0 - x1, tt = t % THRONG.wrap;
+  const len = x0 - x1, tt = t % THRONG.wrap, h = fadeHash(hash);
   let out = Math.min(1, Math.max(0, (active - hash) * 25));          // (out or not by the hour, eased over a few % of the crowd)
-  if (v === 0) return { x: s0, z: z0, heading: T.look[o + 3], pose: pose0, fade: out, moving: false };
+  if (v === 0) return { x: s0, z: z0, heading: T.look[o + 3], pose: pose0, fade: out, moving: false, hash };
   const s = (((s0 + Math.abs(v) * tt) % len) + len) % len;
   const x = v < 0 ? x0 - s : x1 + s;
   const z = z0 + 0.22 * Math.sin(0.35 * tt + wv);
-  out *= smooth(0, THRONG.endFade, s) * smooth(0, THRONG.endFade, len - s);
+  out *= bandFade(1, THRONG.endFade, FADE_W.end, h, s) * bandFade(1, THRONG.endFade, FADE_W.end, h, len - s);   // (from 1 m in: the wrap round happens unseen)
   const step = Math.floor((((sp + Math.abs(v) * tt / THRONG.stride) % 1) + 1) % 1 * 8) % 8;
-  return { x, z, heading: v < 0 ? -Math.PI / 2 : Math.PI / 2, pose: step, fade: out, moving: true, together: pose0 === -2 };
+  return { x, z, heading: v < 0 ? -Math.PI / 2 : Math.PI / 2, pose: step, fade: out, moving: true, together: pose0 === -2, hash };
 }
 
 // how much of person p the camera at (ex, ez) sees for distance alone (the near and far fades)
 export function throngDistanceFade(p, ex, ez) {
-  const d = Math.hypot(p.x - ex, p.z - ez);
-  return smooth(THRONG.near[0], THRONG.near[1], d) * (1 - smooth(THRONG.far[0], THRONG.far[1], d));
+  const d = Math.hypot(p.x - ex, p.z - ez), h = fadeHash(p.hash ?? 0.5);
+  return bandFade(THRONG.near[0], THRONG.near[1], FADE_W.near, h, d) * (1 - bandFade(THRONG.far[0], THRONG.far[1], FADE_W.far, h, d));
 }
 
 // everyone drawn at all from (ex, ez) at time t, for the liveliness numbers: [{ x, z, activity }]

@@ -9,6 +9,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { createGradePass } from './grade.js';
+import { createAerialPass } from './aerial.js';
 
 // Each step is cheaper than the one before: anti-aliasing goes first, then resolution.
 // ssr: screen-space reflections on the wet ground (about 2.5 scene renders), top two steps only
@@ -49,10 +50,16 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   let level = fixedLevel ?? (dpr > 1.2 ? 1 : 0);            // hi-dpi screens need less MSAA
   let G = gfx, drop = 0;                                     // settings, and how far auto has stepped down from them
   const Q = () => (fixedLevel == null && G ? effective(G, drop) : { bloom: true, ...LADDER[level] });
-  const makeTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Q().msaa });
+  // (each target keeps its depth: the ambient occlusion reads the scene's own depth instead of drawing
+  // the whole scene a second time for it)
+  const makeTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Q().msaa, depthTexture: new THREE.DepthTexture(1, 1) });
   const composer = new EffectComposer(renderer, makeTarget());
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
+  // the depth the scene pass wrote this frame (ambient occlusion and the aerial perspective read it)
+  let sceneDepth = null;
+  const renderPassRender = renderPass.render.bind(renderPass);
+  renderPass.render = (r, w, read, ...a) => { sceneDepth = read.depthTexture; renderPassRender(r, w, read, ...a); };
   // bloom a little tighter than before: lamps glow, they don't fog the frame
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.24, 0.45, 1.0);
   let ssr = null, ssrEnabled = true;                  // created once reflectors are known (setReflectors)
@@ -61,38 +68,53 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
     composer.passes[0] = want ? ssr : renderPass;
     if (ssr) ssr.beautyRenderTarget.samples = Q().msaa;
   }
-  // ambient occlusion from a twin of the camera that leaves out layer 2 (rain streaks, the held pouch)
+  // Ambient occlusion: the darkening where things meet (kerbs, wall feet, under cars and benches, round
+  // people's feet), the contact shading a photograph always has. It works from the depth the scene pass
+  // already wrote (normals rebuilt from depth), at half resolution, so it costs a couple of screen
+  // passes rather than a second render of the whole scene.
   const aoCam = camera.clone();
   const gtao = new GTAOPass(scene, aoCam, 512, 512);
-  gtao.blendIntensity = 0.7;
-  gtao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12 });
-  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  gtao.blendIntensity = 0.85;
+  gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.6, thickness: 1.4, scale: 1, samples: 10, distanceFallOff: 1 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 10 });
+  gtao.setGBuffer(new THREE.DepthTexture(1, 1));
   const gtaoRender = gtao.render.bind(gtao);
-  // (the sky is a 1 m sphere round the eye drawn behind everything; the AO pass's own depth/normal render
-  // ignores its depthWrite:false, so it is hidden for that render or it smears the sky with dark streaks)
-  let sky = null;
-  gtao.render = (...a) => {
-    aoCam.copy(camera, false); aoCam.layers.mask = camera.layers.mask & ~(1 << 2);
-    if (!sky || !sky.parent) sky = scene.getObjectByName('sky');
-    const was = sky ? sky.visible : false; if (sky) sky.visible = false;
-    try { gtaoRender(...a); } finally { if (sky) sky.visible = was; }
+  gtao.render = (renderer, writeBuffer, readBuffer, ...a) => {
+    aoCam.copy(camera, false);
+    const depth = composer.passes[0] === ssr && ssr ? ssr.beautyRenderTarget.depthTexture : sceneDepth || readBuffer.depthTexture;
+    gtao.depthTexture = depth; gtao.gtaoMaterial.uniforms.tDepth.value = depth; gtao.pdMaterial.uniforms.tDepth.value = depth;
+    gtaoRender(renderer, writeBuffer, readBuffer, ...a);
   };
+  // (the aerial pass goes first: a pass that samples the scene's depth must not draw into the target that
+  // holds that depth, and the composer's ping-pong puts the second pass's output there)
+  // the air between the eye and the far city (engine/aerial.js); main.js sets its strength from the hour and weather
+  const aerial = createAerialPass();
+  const aerialRender = aerial.render.bind(aerial);
+  aerial.render = (r, w, read, ...a) => {
+    aerial.setCamera(camera);
+    aerial.uniforms.tDepth.value = composer.passes[0] === ssr && ssr ? ssr.beautyRenderTarget.depthTexture : sceneDepth || read.depthTexture;
+    aerialRender(r, w, read, ...a);
+  };
+  composer.addPass(aerial);
   composer.addPass(gtao);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const smaa = new SMAAPass();
   composer.addPass(smaa);
-  const grade = createGradePass();                    // vignette, a trace of lens fringing, film grain (engine/grade.js)
+  const grade = createGradePass();                    // the camera: upscale + sharpening, lens, sensor noise (engine/grade.js)
   composer.addPass(grade);
   function useLevelPasses() { const q = Q(); gtao.enabled = !!q.ao; smaa.enabled = !q.msaa; bloom.enabled = q.bloom !== false; }
   useLevelPasses();
 
   function resize() {
     const w = window.innerWidth, h = window.innerHeight, s = dpr * Q().scale;
-    renderer.setPixelRatio(s); renderer.setSize(w, h, false);
+    // the canvas is always the screen's own resolution; the scene is drawn at the chosen scale and the
+    // last pass (engine/grade.js) upscales and sharpens it, adding the grain at full resolution
+    renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
     composer.setPixelRatio(s); composer.setSize(w, h);
     bloom.setSize(Math.round(w * s / 2), Math.round(h * s / 2));   // bloom from a half-size source: wide glow, a quarter of the cost
-    gtao.setSize(Math.round(w * s), Math.round(h * s));
+    gtao.setSize(Math.round(w * s / 2), Math.round(h * s / 2));
+    grade.uniforms.texel.value.set(1 / Math.max(1, Math.round(w * s)), 1 / Math.max(1, Math.round(h * s))); grade.uniforms.aspect.value = w / h;
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   function rebuild() { composer.reset(makeTarget()); usePasses(); useLevelPasses(); resize(); }
@@ -124,7 +146,7 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
     else if (level < LADDER.length - 1) setLevel(level + 1);
   }
   return {
-    renderer, composer, bloom, gtao, grade, resize, tick, setLevel,
+    renderer, composer, bloom, gtao, grade, aerial, resize, tick, setLevel,
     // new graphics settings: applied at once (auto starts again from the top)
     apply(g) { G = g; drop = 0; level = 0; slowWindows = 0; warmup = 3; rebuild(); },
     get gfx() { return G; }, get drop() { return drop; }, get dpr() { return dpr; },

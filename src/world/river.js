@@ -88,6 +88,11 @@ export function createRiver() {
   // ---- river traffic: slow, lit, far enough away to stay simple ----
   const boats = [];
   const hullMat = glassByDay(new THREE.MeshBasicMaterial({ color: 0x0b1018 }), [0.3, 0.31, 0.32]);
+  // the barges are lit by the day like anything else on the water (not self-lit slabs)
+  const bargeMat = new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.62, metalness: 0.25 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x5c2a22, roughness: 0.8 });
+  const houseMat = new THREE.MeshStandardMaterial({ color: 0xc9ccca, roughness: 0.55 });
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0x8c7658, roughness: 1 });
   const cabinMat = asLight(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.8, 0.5) }), 'lamps', 0.35);
   // Huangpu River cruise boats (浦江游览) at night: two or three decks of big warm windows, every edge
   // traced in LED strips that drift through colours, the top deck open with lights strung over it
@@ -101,7 +106,7 @@ export function createRiver() {
   })();
   const windowMat = new THREE.MeshBasicMaterial({ map: winTex }); windowMat.color.setScalar(1.25); asLight(windowMat, 'lamps', 0.45);
   function boat({ x, z, len, speed, kind, decks = 2, line = lineMat }) {
-    const g = new THREE.Group(), hull = new Batch(), lights = new Batch(), trim = new Batch();
+    const g = new THREE.Group(), hull = new Batch(), lights = new Batch(), trim = new Batch(), boot = new Batch(), sand = new Batch(), white = new Batch();
     if (kind === 'cruise') {
       hull.box(0, 0, 0, 10, 2.4, len);
       let y = 2.4;
@@ -115,16 +120,24 @@ export function createRiver() {
       trim.box(0, 2.3, 0, 10.3, 0.22, len + 0.3);
       for (const sx of [-1, 1]) trim.box(sx * 3.2, y, -len * 0.1, 0.12, 2.2, 0.12);       // the mast for the strung lights
     } else {
-      hull.box(0, 0, 0, 12, 1.5, len); hull.box(0, 1.5, 4, 11, 1.4, len * 0.7);       // laden barge
-      hull.box(0, 1.5, -len / 2 + 5, 7, 5, 7);
-      lights.box(0, 4.6, -len / 2 + 5, 7.1, 1.2, 7.1);
-      trim.box(0, 7, -len / 2 + 5, 0.3, 3, 0.3);
+      // a laden sand barge as they run up and down the Huangpu all day: low black hull riding deep, a rust-red
+      // boot-top at the waterline, the hold heaped with sand behind a coaming, a white wheelhouse at the
+      // stern with its window band, a mast and a stack (it was one flat dark slab: 2026-12-13 blind test)
+      hull.box(0, 0, 0.6, 11.6, 1.7, len - 1.2); hull.box(0, 0, len / 2 - 1.6, 8, 1.7, 2); hull.box(0, 0, len / 2 - 0.4, 4.5, 1.6, 1.2);   // hull, the bow narrowing
+      boot.box(0, -0.05, 0.6, 11.75, 0.42, len - 1.0);
+      hull.box(-5.6, 1.7, 2, 0.35, 0.7, len * 0.72); hull.box(5.6, 1.7, 2, 0.35, 0.7, len * 0.72);                  // the hold's coaming
+      sand.add(new THREE.CylinderGeometry(5.1, 5.1, len * 0.7, 14), { x: 0, y: 1.7, z: 2, rx: Math.PI / 2, sz: 0.3 });                 // the heap
+      white.box(0, 1.7, -len / 2 + 4.5, 8, 3.2, 6); white.box(0, 4.9, -len / 2 + 4.2, 6.2, 2.3, 4.6);            // wheelhouse, two storeys
+      lights.box(0, 5.5, -len / 2 + 4.2, 6.3, 0.9, 4.7);
+      trim.box(0, 7.2, -len / 2 + 4.2, 0.2, 3.2, 0.2); hull.box(1.8, 7.2, -len / 2 + 2.4, 0.9, 1.6, 0.9);       // mast, stack
     }
     if (kind === 'cruise') {
       // the cabins' sides: rows of windows (texture repeats along the length)
       const cab = lights.mesh(windowMat); cab.geometry.attributes.uv && (() => { const uv = cab.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * len / 8); })();
       g.add(hull.mesh(hullMat), cab, trim.mesh(line));
-    } else g.add(hull.mesh(hullMat), lights.mesh(cabinMat), trim.mesh(cabinMat));
+    } else {
+      g.add(hull.mesh(bargeMat), boot.mesh(bootMat), white.mesh(houseMat), sand.mesh(sandMat), lights.mesh(cabinMat), trim.mesh(bargeMat));
+    }
     g.position.set(x, L.waterY, z);
     if (speed > 0) g.rotation.y = Math.PI;      // bow leads
     g.traverse((o) => { o.layers.enable(REFLECT_LAYER); o.matrixAutoUpdate = o === g; });

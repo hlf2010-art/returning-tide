@@ -12,6 +12,7 @@ const POOL = 6;
 // crossfaded against their PointLight so handing a lamp's shadow to another lamp never pops.
 // Night shadows come from the lamps, so they fan out from under each one, soft-edged.
 export const SHADOW_SLOTS = 2;
+const SUN_BOX = 110;
 
 export function createLighting(scene, lanterns, extra = []) {
   const group = new THREE.Group(); group.name = 'lighting';
@@ -20,14 +21,20 @@ export function createLighting(scene, lanterns, extra = []) {
   const sky = new THREE.DirectionalLight(0x6f8fd8, 0.35);      // the last of the sky, from over the river; by day, the sun
   sky.position.set(0.6, 1, -0.2); group.add(sky, sky.target);
   // by day the sun casts the shadows (the lamps' shadow slots stand down): a box round the eye
-  sky.shadow.mapSize.set(2048, 2048); sky.shadow.bias = -0.0005; sky.shadow.normalBias = 0.04; sky.shadow.radius = 2;
-  Object.assign(sky.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 500 });
+  // (the buildings cast and take it too: world/materials.js shadeArch. The box reaches ~110 m and sits a little
+  // ahead of the eye, so a street's façades are shaded as far down as you can make out their cornices.)
+  sky.shadow.mapSize.set(4096, 4096); sky.shadow.bias = -0.0004; sky.shadow.normalBias = 0.05; sky.shadow.radius = 2.5;
+  Object.assign(sky.shadow.camera, { left: -SUN_BOX, right: SUN_BOX, top: SUN_BOX, bottom: -SUN_BOX, near: 1, far: 700 });
   const NIGHT = { sky: new THREE.Color(0x5578c8), ground: new THREE.Color(0x2a221c), hemi: 0.55, dir: new THREE.Color(0x6f8fd8), dirI: 0.35 };
   const DEEP = { sky: new THREE.Color(0x34466e), ground: new THREE.Color(0x2a221c), hemi: 0.42 };
   const _grey = new THREE.Color(0xc4c8cc);
   const _shade = new THREE.Color(0xecdfd0);
   const _bounce = new THREE.Color(0xb39a80);   // and from below, the sunlit stone fronts and paving throwing warm light back   // a low sun's shade light (see below)
-  const DAY = { sky: new THREE.Color(0xa9c6ea), ground: new THREE.Color(0x857462), hemi: 1.9, sun: new THREE.Color(1.0, 0.95, 0.86), low: new THREE.Color(1.0, 0.66, 0.38), sunI: 2.7 };   // a clear, sunny day
+  // a clear, sunny day. The sun is what lights a sunny street; the sky only fills the shade. With the sky
+  // too strong (it was 1.9 against the sun's 2.7) a shadow on the paving was a faint grey smudge and a
+  // façade in shade looked as lit as one in the sun: the flat, everywhere-lit look of a render. On a real
+  // clear day the sunlit side reads three or four times brighter than the shade.
+  const DAY = { sky: new THREE.Color(0xa9c6ea), ground: new THREE.Color(0x857462), hemi: 1.0, sun: new THREE.Color(1.0, 0.95, 0.86), low: new THREE.Color(1.0, 0.66, 0.38), sunI: 4.2 };
   const T = { day: 0, lamps: 1, sun: { x: 0, y: -1, z: 0 }, inside: 0 };
   let sunShadow = false, cover = 0;   // cover: the day's cloud (engine/climate.js); overcast, the sun's light spreads into the sky's
 
@@ -96,11 +103,12 @@ export function createLighting(scene, lanterns, extra = []) {
     group, sources, addLights,
     // Hand the real lights to the lamps nearest the camera. Each light's strength also
     // falls to zero as it approaches the cut-off rank, so swaps never pop.
-    update(cam, dt = 1 / 60) {
-      // the sun's shadow box follows the eye, snapped to its texels so edges don't crawl
+    update(cam, dt = 1 / 60, fwd = null) {
+      // the sun's shadow box follows the eye (pushed ahead along the view), snapped to its texels so edges don't crawl
       if (sunShadow) {
-        const step = 120 / 2048, sx = Math.round(cam.x / step) * step, sz = Math.round(cam.z / step) * step;
-        sky.target.position.set(sx, 0, sz); sky.position.set(sx + T.sun.x * 250, Math.max(20, T.sun.y * 250), sz + T.sun.z * 250);
+        const ax = fwd ? cam.x + fwd.x * SUN_BOX * 0.55 : cam.x, az = fwd ? cam.z + fwd.z * SUN_BOX * 0.55 : cam.z;
+        const step = (2 * SUN_BOX) / 4096, sx = Math.round(ax / step) * step, sz = Math.round(az / step) * step;
+        sky.target.position.set(sx, 0, sz); sky.position.set(sx + T.sun.x * 350, Math.max(30, T.sun.y * 350), sz + T.sun.z * 350);
         sky.target.updateMatrixWorld();
       }
       // (lamps that are off by day give their real lights to the rooms)
@@ -149,9 +157,11 @@ export function createLighting(scene, lanterns, extra = []) {
     get sunShadow() { return sunShadow; },
     // the hour (engine/timeOfDay.js todState); inside: 0..1 how far indoors the player is (rooms keep
     // their own light, not the sky's)
-    setTime(st, inside = 0, under = 0) {
+    // dim: how much the sky's light itself is turned down for where you are (rooms whose surfaces take only their
+    // share of it themselves, world/indoor.js, leave it at full so the street outside their windows stays bright)
+    setTime(st, inside = 0, under = 0, dim = inside) {
       T.day = st.daylight; T.lamps = st.lamps; T.sun = st.sun; T.inside = inside;
-      const d = st.daylight * (1 - 0.75 * inside), up = Math.max(0, Math.min(1, st.sun.y / 0.25));
+      const d = st.daylight * (1 - 0.75 * dim), up = Math.max(0, Math.min(1, st.sun.y / 0.25));
       hemi.color.copy(NIGHT.sky).lerp(DEEP.sky, st.night).lerp(DAY.sky, d);
       hemi.groundColor.copy(NIGHT.ground).lerp(DAY.ground, d);
       hemi.intensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(NIGHT.hemi, DEEP.hemi, st.night), DAY.hemi, d);
@@ -166,13 +176,14 @@ export function createLighting(scene, lanterns, extra = []) {
       } else { sky.color.copy(NIGHT.dir); sky.intensity = NIGHT.dirI * (1 - 0.4 * st.night); sky.position.set(0.6, 1, -0.2); sky.target.position.set(0, 0, 0); }
       // the captured surroundings are mostly blue sky: by day they'd tint every shadow blue, so they give way to the hemisphere's paler light
       scene.environmentIntensity = THREE.MathUtils.lerp(0.9, 0.3, d);
-      if (cover > 0 && d > 0.001) { sky.intensity *= 1 - 0.82 * cover; hemi.intensity *= 1 + 0.22 * cover; hemi.color.lerp(_grey, cover * 0.6 * d); }   // overcast: hardly a shadow, a flat bright sky
+      if (cover > 0 && d > 0.001) { sky.intensity *= 1 - 0.82 * cover; hemi.intensity *= 1 + 0.9 * cover; hemi.color.lerp(_grey, cover * 0.6 * d); }   // overcast: hardly a shadow, a flat bright sky
       if (under > 0) { hemi.intensity *= 1 - under; sky.intensity *= 1 - under; }   // underground (the metro): none of the sky's light
       sky.target.updateMatrixWorld();
       hp.material.color.copy(haloColor).multiplyScalar(st.lamps); hp.visible = st.lamps > 0.01;
       poolMat.color.copy(poolColor).multiplyScalar(st.lamps); poolMesh.visible = st.lamps > 0.01;
     },
     setCover(c) { cover = c; },
+    DAY,                       // (tools: the day's light, to tune live)
     get shadowCount() { return shadowCount; },
     slots,
   };

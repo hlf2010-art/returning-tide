@@ -316,13 +316,14 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
     const abroad = kind === 'tourist' && rnd() < 0.22;
     const role = extra.role || (kind === 'elder' ? pickRole(rolesFor('elder'), rnd) : pickRole(rolesFor(abroad ? 'abroad' : kind === 'local' || kind === 'commuter' ? 'local' : 'domestic'), rnd));
     if (extra.role) rnd();                                                    // (the same draws either way: the rest of the crowd unchanged)
-    used.set(role, (used.get(role) || 0) + 1); recent.push(role); if (recent.length > 5) recent.shift();
+    const nth = used.get(role) || 0;                                          // (the how-manyth to wear this body: their clothes follow from it, world/crowdLooks.js)
+    used.set(role, nth + 1); recent.push(role); if (recent.length > 5) recent.shift();
     const speed = kind === 'local' || kind === 'commuter' ? 1.25 + rnd() * 0.3 : kind === 'elder' ? 0.72 + rnd() * 0.12 : kind === 'follower' || kind === 'guide' ? 0.88 : 0.95 + rnd() * 0.25;
     const a = {
       id: nextId++, kind, role, abroad, speed, v: 0, x: 0, z: 0, y: CURB, heading: 0, vx: 0, vz: 0,
       path: null, i: 0, off: (rnd() - 0.5) * 2, state: 'walk', act: null, wait: 0, stops: 0, phase: rnd(),
       group: null, slot: null, phone: kind === 'local' && rnd() < 0.45, persona: abroad ? 'visitor' : kind === 'elder' ? 'elder' : kind === 'local' ? (rnd() < 0.5 ? 'office' : 'youngMan') : (rnd() < 0.5 ? 'student' : 'youngMan'),
-      gone: false, hold: 0, scale: 0.95 + rnd() * 0.1, rank: rnd(), shot: pick(SHOTS, rnd), ...extra,
+      gone: false, hold: 0, scale: 0.95 + rnd() * 0.1, rank: rnd(), shot: pick(SHOTS, rnd), nth, ...extra,
     };
     a.persona = personaFor(a.persona, roleSex(a.role));                     // a man's voice for a man
     agents.push(a);
@@ -453,6 +454,9 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
   // where a companion walks: `back` behind the one they follow and `side` to their left; where that
   // spot is in a wall, a planter or the road (a narrow pavement, the kerb side), the other side, then
   // single file behind them
+  // side by side: shoulders a hand apart, so the arms swinging between two people miss each other
+  // (closer than this the inner arms went through the other's coat: 2026-12-13, blind realism test)
+  const SIDE_BY = 0.72;
   function slot(boss, back, side) {
     const fx = Math.sin(boss.heading), fz = Math.cos(boss.heading), onRd = onRoad(boss.x, boss.z);
     const at = (b, s) => [boss.x - fx * b + fz * s, boss.z - fz * b - fx * s];
@@ -655,8 +659,8 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
         } else if (a.leader) {
           const l = a.leader, sd = a.side || 1, wasAct = a.state === 'act'; a.state = l.state;
           const ready = l.state === 'act' && (!l.spot || l.spot.done);
-          if (l.state !== 'act') { a.act = l.act; a.spot = null; [tx, tz] = slot(l, 0, 0.62 * sd); }
-          else if (!ready) { a.act = 'look'; [tx, tz] = slot(l, 0, 0.62 * sd); }
+          if (l.state !== 'act') { a.act = l.act; a.spot = null; [tx, tz] = slot(l, 0, SIDE_BY * sd); }
+          else if (!ready) { a.act = 'look'; [tx, tz] = slot(l, 0, SIDE_BY * sd); }
           else {
             // their own part of the scene the leader chose (railSpot), worked out once
             if (!wasAct || !a.spot) {
@@ -798,7 +802,7 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
             const px = o.x - a.x, pz = o.z - a.z, dd2 = px * px + pz * pz;
             if (dd2 > 36) continue;
             const mine = together(a, o), dd = Math.sqrt(dd2);
-            const rr = mine ? 0.55 : 0.8;
+            const rr = mine ? 0.66 : 0.8;
             if (dd < rr && dd > 1e-4) {
               const k = (rr - dd) / rr * 1.6; P.sx -= px / dd * k; P.sz -= pz / dd * k;
               if (!mine && o.id > a.id && dd < CONTACT) touch(a, o, px / dd, pz / dd);
