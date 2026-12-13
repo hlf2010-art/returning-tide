@@ -123,7 +123,16 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0.12em 0.45em; border: 1
 #pause { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; gap: 10px; background: rgba(3,5,10,0.6); backdrop-filter: blur(4px); font: 500 14px var(--sans); letter-spacing: 0.2em; text-transform: uppercase; cursor: pointer; }
 #pause .zh { font: 900 46px var(--serif); letter-spacing: 0.3em; margin-right: -0.3em; }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01s !important; animation-duration: 0.01s !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
 /* ---- HUD v2: contemporary, quiet, legible; glass panels, one warm accent, motion that informs ---- */
 :root {
   --ui: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
@@ -256,14 +265,14 @@ html[lang="zh-CN"] .mbtn { letter-spacing: 0.3em; font-size: 14px; }
 
 /* pause */
 #pause { display: block; place-content: initial; background: linear-gradient(90deg, rgba(4,6,11,0.88) 0%, rgba(4,6,11,0.55) 45%, rgba(4,6,11,0.25) 100%); backdrop-filter: blur(6px); text-transform: none; letter-spacing: normal; cursor: default; }
-#pause .menu-col { position: absolute; left: clamp(22px, 7vw, 120px); top: 50%; transform: translateY(-50%); display: grid; gap: 12px; justify-items: start; animation: rise 0.4s ease forwards; }
+#pause .menu-col { position: absolute; left: clamp(22px, 7vw, 120px); top: 50%; transform: translateY(-50%); display: grid; gap: 12px; justify-items: start; max-height: 100%; overflow-y: auto; }
 #pause h1 { margin: 6px 0 14px; font: 800 clamp(40px, 6vw, 76px)/1 var(--ui); letter-spacing: -0.01em; text-transform: uppercase; color: var(--ink); }
 html[lang="zh-CN"] #pause h1 { font: 900 clamp(48px, 7vw, 88px)/1 var(--serif); letter-spacing: 0.2em; }
 #pause .mbtn { min-width: 240px; text-align: left; }
 
 /* settings */
 #settings { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(3,5,10,0.5); backdrop-filter: blur(6px); font-family: var(--ui); }
-#settings .panel { width: min(440px, 92vw); padding: 22px 24px 18px; border-radius: 10px; background: rgba(16,18,26,0.92); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 30px 80px rgba(0,0,0,0.5); animation: rise 0.3s ease forwards; }
+#settings .panel { width: min(440px, 92vw); padding: 22px 24px 18px; border-radius: 10px; background: rgba(16,18,26,0.92); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 30px 80px rgba(0,0,0,0.5); }
 #settings .ph { display: flex; justify-content: space-between; align-items: center; font: 700 13px var(--ui); letter-spacing: 0.24em; text-transform: uppercase; color: var(--gold); margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
 #settings .x { appearance: none; border: 0; background: none; color: rgba(244,241,234,0.7); font-size: 16px; cursor: pointer; }
 #settings .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; font: 500 14px var(--ui); color: var(--ink); }
@@ -526,7 +535,7 @@ html[lang="zh-CN"] #ride-card .place { font-family: var(--serif); font-weight: 9
 /* saves (ui/saves.js) */
 #saves { position: fixed; inset: 0; z-index: 31; display: grid; place-items: center; background: rgba(3,5,10,0.5); backdrop-filter: blur(6px); font-family: var(--ui); }
 #saves.hidden { display: none; }
-#saves .panel { width: min(560px, 94vw); padding: 22px 24px 18px; border-radius: 10px; background: rgba(16,18,26,0.94); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 30px 80px rgba(0,0,0,0.5); color: #ece6d8; }
+#saves .panel { max-height: 88vh; overflow-y: auto; width: min(560px, 94vw); padding: 22px 24px 18px; border-radius: 10px; background: rgba(16,18,26,0.94); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 30px 80px rgba(0,0,0,0.5); color: #ece6d8; }
 #saves .ph { display: flex; justify-content: space-between; align-items: center; font: 700 17px var(--ui); margin-bottom: 12px; }
 #saves .ph .x { background: none; border: 0; color: #ccc; font-size: 16px; cursor: pointer; }
 #saves .slot { border: 1px solid rgba(255,255,255,0.09); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }

@@ -64,6 +64,7 @@ import { createDawn } from './world/dawn.js';
 import { createMoments, MOMENT_QUESTS, MOMENT_NAMES } from './world/moments.js';
 import { createWorldMap } from './ui/worldMap.js';
 import { createGamepad } from './engine/gamepad.js';
+import { bindMenu, menuOpen } from './ui/menu.js';
 import { guardFrames, showRecovery } from './ui/recovery.js';
 import { createSaves, currentSlot, readSlot } from './ui/saves.js';
 import { createTips } from './ui/tips.js';
@@ -619,7 +620,13 @@ let places = [];   // modules with candidates / prompt / owns / interact (the ho
 function travel(during, opts) {
   if (veil.busy) return;
   const from = mode; mode = 'travel'; player.enabled = false; player.clearInput(); hud.prompt(false); target = null;
-  veil.cover(during, opts).then(() => { if (mode === 'travel') { mode = opts && opts.to ? opts.to : from === 'travel' ? 'play' : from; player.enabled = mode === 'play'; if (mode === 'play') player.lookOnly = false; player.clearInput(); } });
+  veil.cover(during, opts).catch((error) => console.error('Travel fade failed', error)).finally(() => {
+    if (mode !== 'travel') return;
+    mode = opts?.to || (from === 'travel' ? 'play' : from);
+    player.enabled = mode === 'play';
+    if (player.enabled) player.lookOnly = false;
+    player.clearInput();
+  });
 }
 function closeInfoCard() { const c = document.getElementById('ride-card'); if (c && c.dataset.info) { c.classList.remove('on'); delete c.dataset.info; const k = c.querySelector('.kicker [data-t]'); if (k) k.textContent = tx('rideArrived'); return true; } return false; }
 // talking with Vivian at the car (1-4), or sat in it (the car sale has the camera)
@@ -719,6 +726,8 @@ function rideMode(m) {
   }
 }
 function play() {
+  if (menuOpen()) return;
+  player.clearInput();
   const back = pausedFrom === 'ride' && world && world.rideFlow && (world.rideFlow.inCar || world.rideFlow.card);
   const seat = pausedFrom === 'seat' || pausedFrom === 'drive';
   mode = back ? 'ride' : seat ? pausedFrom : 'play'; player.enabled = !back && !seat; pausedFrom = 'play'; audio.resume();
@@ -726,7 +735,7 @@ function play() {
   hud.show('pause', false);
 }
 function begin() {
-  if (mode !== 'entry' || interrupted) return;
+  if (mode !== 'entry' || interrupted || menuOpen()) return;
   audio.start(); lock(); play(); hud.begin(lifeClock(life.clock.minute));
   if (devControls) hud.show('dev', true);
   if (conversation && conversation.state === 'idle') conversation.start();
@@ -748,9 +757,9 @@ function pause() {
   if (mode === 'photo') world.photo.toggle();                                        // pausing lowers the camera
   if (mode !== 'play' && mode !== 'ride' && mode !== 'seat' && mode !== 'drive') return;
   pausedFrom = mode;
-  mode = 'pause'; player.enabled = false; audio.setPaused(true);
+  mode = 'pause'; player.enabled = false; player.clearInput(); audio.setPaused(true);
   if (conversation) conversation.setPaused(true);
-  hud.show('pause', true); hud.prompt(false); hud.subtitle(false);
+  hud.show('pause', true); document.getElementById('resume').focus({ preventScroll: true }); hud.prompt(false); hud.subtitle(false);
 }
 // Every interaction enters and leaves through these two, so controls always come back the same
 // way: movement re-enabled, held keys forgotten, the camera left exactly where it is (no snap).
@@ -824,6 +833,7 @@ document.getElementById('resume').addEventListener('click', () => { lock(); if (
 // ---- settings: language, subtitles, sound (title screen and pause menu) ----
 // first-play tips (ui/tips.js): once each, when you're free; off for measurement tools unless ?tips
 const controlsHelp = createControlsHelp();
+const settingsMenu = bindMenu(document.getElementById('settings'));
 const tips = createTips({ isFree: () => mode === 'play' && !(phone && phone.isOpen) && !talk.open && !(world && world.sceneTalk.active) });
 if ((params.has('q') || BENCH_URL) && !params.has('tips')) tips.setOn(false, false);
 function syncSettings() {
@@ -913,10 +923,11 @@ document.addEventListener('click', (e) => {
     if (k === 'ai') llm.configure({ ai: v === 'browser' ? 'browser' : v, aiBrowser: v === 'browser' ? 1 : 0 }).then(syncSettings);
     syncSettings(); return;
   }
-  if (e.target.closest('[data-open-settings]')) { document.getElementById('settings').classList.remove('hidden'); syncSettings(); return; }
-  if (e.target.closest('[data-open-controls]')) { controlsHelp.open(); return; }
-  if (e.target.closest('[data-open-saves]')) { saveLife(); saves.open(); return; }
-  if (e.target.closest('[data-close-settings]') || e.target.id === 'settings') document.getElementById('settings').classList.add('hidden');
+  const trigger = e.target.closest('[data-open-settings], [data-open-controls], [data-open-saves]');
+  if (trigger?.hasAttribute('data-open-settings')) { settingsMenu.open(trigger); syncSettings(); return; }
+  if (trigger?.hasAttribute('data-open-controls')) { controlsHelp.open(trigger); return; }
+  if (trigger?.hasAttribute('data-open-saves')) { saveLife(); saves.open(trigger); return; }
+  if (e.target.closest('[data-close-settings]') || e.target.id === 'settings') settingsMenu.close();
 });
 onLang(() => syncSettings());
 syncSettings();
@@ -964,8 +975,7 @@ window.addEventListener('keydown', (e) => {
     hud.toast(weather.toggle() === 'drizzle' ? tx('devDrizzle') : tx('devClear'), 2.4);
     return;
   }
-  if (controlsHelp.isOpen) { if (k === 'Escape') { e.preventDefault(); controlsHelp.close(); } return; }   // the Controls page takes the keys while it's open
-  if (mode === 'entry') { if (k === 'Enter') begin(); return; }
+  if (mode === 'entry') { if (k === 'Enter' && !e.target.closest?.('button')) begin(); return; }
   if (mode === 'pause') { if (k === 'Escape' && noLock) play(); return; }
   if (mode === 'inspect') { if (k === 'KeyE' || (k === 'Escape' && noLock)) closeInspect(); return; }
   if (mode === 'dialogue') {
@@ -1173,7 +1183,7 @@ const phone = createPhone({
 });
 Object.assign(CALLS, ROMANCE_CALLS);   // their calls ring through the same phone (world/romance.js)
 window.addEventListener('keydown', (e) => {
-  if (mode !== 'play') return;
+  if (mode !== 'play' || menuOpen() || interrupted) return;
   if (phone.key(e)) { e.stopImmediatePropagation(); return; }
   if (e.code === 'KeyP' && !e.repeat) { phone.toggle(); e.stopImmediatePropagation(); }
 }, true);
@@ -1226,7 +1236,7 @@ function updateTips(dt) {
 let bench = null;
 function startBench() {
   if (!world || bench) return;
-  document.getElementById('settings').classList.add('hidden'); hud.show('pause', false);
+  settingsMenu.close(); hud.show('pause', false);
   const b = player.body;
   bench = { t: 0, ms: [], last: performance.now(), from: mode, saved: { x: b.x, z: b.z, y: b.y, yaw: player.yaw, pitch: player.pitch, minute: life.clock.minute, sec: life.clock.sec } };
   mode = 'bench'; player.enabled = false; player.clearInput(); hud.prompt(false);
@@ -1252,7 +1262,7 @@ function finishBench() {
   const [w, h] = R.pixels, res = st ? { avg: +st.avgFps.toFixed(1), low1: +st.low1.toFixed(1), frames: st.frames, w, h, preset: gfx.preset, cap: gfx.fps || 0, gpu, at: Date.now() } : null;
   try { localStorage.setItem('bund-bench', JSON.stringify(res)); } catch { /* */ }
   showBench(res);
-  document.getElementById('settings').classList.remove('hidden'); syncSettings();
+  settingsMenu.open(); syncSettings();
   debug.lastBench = res;
 }
 function showBench(r) {
@@ -1375,7 +1385,7 @@ const benchPanel = BENCH_URL ? createBenchPanel({ getLang, onStart: () => { noLo
 if (benchPanel) { benchPanel.el.style.zIndex = '9999'; benchPanel.el.style.display = 'none'; }
 // a gamepad, if one's plugged in (engine/gamepad.js): sticks walk and look, buttons are keys; Menu pauses
 const pad = createGamepad({ player, getMode: () => mode, hud, t: tx,
-  onPause: () => { if (mode === 'pause') play(); else if (['play', 'ride', 'seat', 'drive'].includes(mode)) pause(); } });
+  onPause: () => { if (menuOpen()) return; if (mode === 'pause') play(); else if (['play', 'ride', 'seat', 'drive'].includes(mode)) pause(); } });
 // the map (M): the mouse is yours while it's open
 const worldMap = createWorldMap({
   getState: () => {
@@ -1508,7 +1518,7 @@ function updateCarSale(events) {
 // minimap: shown when it helps (engine/minimapLogic.js); hold Tab to keep it up
 const minimap = createMinimap(document.getElementById('minimap')), mapState = createMinimapState();
 let mapHeld = false, mapFrame = 0;
-window.addEventListener('keydown', (e) => { if (e.code === 'Tab') { e.preventDefault(); mapHeld = true; } });
+window.addEventListener('keydown', (e) => { if (e.code === 'Tab' && mode === 'play' && !phone.isOpen && !menuOpen()) { e.preventDefault(); mapHeld = true; } });
 window.addEventListener('keyup', (e) => { if (e.code === 'Tab') mapHeld = false; });
 window.addEventListener('blur', () => { mapHeld = false; });
 function mapObjective() {
@@ -1811,8 +1821,9 @@ function frame(now) {
   if (mode === 'bench') { if (shotRun) shotsFrame(now); else benchFrame(now); }
 
   if (mode === 'entry') {             // a slow breath of camera movement behind the title
-    player.yaw = L.spawn.yaw + Math.sin(t * 0.13) * 0.035;
-    player.pitch = 0.1 + Math.sin(t * 0.09) * 0.02;
+    const drift = player.reducedMotion ? 0 : t;
+    player.yaw = L.spawn.yaw + Math.sin(drift * 0.13) * 0.035;
+    player.pitch = 0.1 + Math.sin(drift * 0.09) * 0.02;
   } else if (mode === 'dialogue') {
     const targetPos = world.npcs.getSpeakerPosition('lin');
     const dx = targetPos.x - player.body.x;
@@ -1820,7 +1831,7 @@ function frame(now) {
     const horiz = Math.hypot(dx, dz) || 1;
     const targetYaw = Math.atan2(-dx, -dz);
     const targetPitch = Math.max(-0.4, Math.min(0.4, Math.atan2(targetPos.y - (player.body.y + L.eye), horiz)));
-    const lk = Math.min(1, dt * 4.5);
+    const lk = 1 - Math.exp(-4.5 * dt);
     player.yaw += wrapAngle(targetYaw - player.yaw) * lk;
     player.pitch += (targetPitch - player.pitch) * lk;
   }
@@ -2072,7 +2083,7 @@ debug.workbook = workbook; debug.openWork = (w, t) => openWork(w, t); debug.goes
 debug.mapTrail = mapTrail; debug.setLang = setLang; debug.getLang = getLang; debug.voice = voice; debug.llm = llm; debug.talk = talk; debug.journal = journal; debug.profile = profilePage; debug.season = season; debug.openSeason = openSeason; debug.seasonState = () => ({ pending: pendingSeason, mode, inCall: phone.inCall }); debug.QUESTS = QUESTS; debug.updateStory = () => updateStory();
 window.__bund = debug;
 Object.defineProperties(debug, Object.getOwnPropertyDescriptors({
-  player, camera, scene, R, audio, wind,
+  player, camera, scene, R, audio, wind, travel,
   get mode() { return mode; }, get lastCpu() { return lastCpu; }, get target() { return target; }, get talkTarget() { return talkTarget; }, talkables: () => talkables(),
   talkProbe: () => talkables().map((q) => { const c = camera.position, v = { x: q.x - c.x, y: q.y - c.y, z: q.z - c.z }, d = Math.hypot(v.x, v.y, v.z); camera.getWorldDirection(_d); return { key: q.key, d: +d.toFixed(2), vy: +v.y.toFixed(2), cos: +((v.x * _d.x + v.y * _d.y + v.z * _d.z) / d).toFixed(3), block: colliders.filter((b) => BLOCKING_TAGS.has(b.tag) && segmentHitsBox(c.x, c.z, q.x, q.z, b)).map((b) => b.tag) }; }).filter((r) => r.d < 6),
   get nearClue() { return !!target && target.id === 'notice'; }, get nearNpc() { return !!target && target.id === 'lin'; },

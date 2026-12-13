@@ -1,3 +1,4 @@
+import { bindMenu } from './menu.js';
 // Saves (the pause menu): three slots. Your life autosaves to the slot you're playing; here you can
 // copy it into another slot, load a slot (the game restarts in it), export a slot to a file and
 // import one back (any slot). Stored in this browser's localStorage, as before (slot 1 is the old save).
@@ -147,10 +148,11 @@ export function createSaves({ playingSlot = currentSlot(), damaged = false, init
     catch { warn(T('无法读取文件。', 'Could not read file.')); return; }
     importText(n, text);
   });
+  const menu = bindMenu(root);
   const api = {
     get isOpen() { return !root.classList.contains('hidden'); },
-    open() { note = ''; render(); root.classList.remove('hidden'); },
-    close() { root.classList.add('hidden'); },
+    open(trigger) { note = ''; render(); menu.open(trigger); },
+    close: menu.close,
     autosave, importText, resetCurrent, exportCurrent: () => download(playingSlot),
   };
   return api;

@@ -1,3 +1,4 @@
+import { bindMenu } from './menu.js';
 // The Controls page: every key and mouse action in one place, opened from the title screen and from
 // the pause menu (Esc). Keyboard and mouse only for now; DEVICES is a list so a controller tab can be
 // added later as another entry with its own sections, without touching the page.
@@ -72,14 +73,15 @@ export function createControlsHelp({ onClose } = {}) {
   }
   el.addEventListener('click', (e) => {
     const t = e.target.closest('[data-device]');
-    if (t) { device = t.dataset.device; render(); return; }
+    if (t) { device = t.dataset.device; render(); el.querySelector('[data-device].on')?.focus(); return; }
     if (e.target.closest('[data-close-controls]') || e.target === el) api.close();
   });
   onLang(() => { if (!el.classList.contains('hidden')) render(); });
+  const menu = bindMenu(el, onClose);
   const api = {
     get isOpen() { return !el.classList.contains('hidden'); },
-    open() { render(); el.classList.remove('hidden'); },
-    close() { if (el.classList.contains('hidden')) return; el.classList.add('hidden'); if (onClose) onClose(); },
+    open(trigger) { render(); menu.open(trigger); },
+    close: menu.close,
   };
   return api;
 }
