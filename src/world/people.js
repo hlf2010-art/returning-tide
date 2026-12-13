@@ -111,7 +111,7 @@ function matteHairShell(m) {
     const hair = 1 - THREE.MathUtils.smoothstep(l, 0.36, 0.55);
     out[i * 4 + 1] = Math.round(255 * (0.55 + 0.37 * hair));   // roughness (G)
     out[i * 4 + 3] = Math.round(255 * (1 - 0.85 * hair));      // specular intensity (A)
-    out[i * 4] = out[i * 4 + 2] = 255;
+    out[i * 4] = 255; out[i * 4 + 2] = Math.round(255 * (1 - hair));   // (B: skin, for the light through it below)
   }
   const t = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
   t.flipY = m.map.flipY; t.wrapS = m.map.wrapS; t.wrapT = m.map.wrapT; t.channel = m.map.channel;
@@ -120,6 +120,18 @@ function matteHairShell(m) {
     name: m.name, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale, roughness: 1, roughnessMap: t,
     specularIntensity: 1, specularIntensityMap: t, metalness: 0, vertexColors: m.vertexColors, side: m.side,
   });
+  // Skin isn't a hard Lambert surface (blind judges, 2026-12-13: "waxy faces"): light goes into it and comes out
+  // further on, so the edge of the lit side is soft and warm, red reaching furthest round. A wrapped diffuse term
+  // per channel on the skin texels (cheap stand-in for subsurface scattering).
+  p.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', 'float skinK = 0.0;\n' + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+        'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
+        `vec3 skinWrap = saturate( ( vec3( dot( geometryNormal, directLight.direction ) ) + vec3( 0.4, 0.2, 0.15 ) ) / vec3( 1.4, 1.2, 1.15 ) ) * directLight.color;
+        reflectedLight.directDiffuse += mix( irradiance, skinWrap, skinK ) * diffuseBRDF * ( 1.0 - F );`))
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nskinK = texelRoughness.b;');
+  };
+  p.customProgramCacheKey = () => 'skin-wrap';
   return p;
 }
 
@@ -1350,9 +1362,34 @@ export function splitActions(clips, hand, mixer) {
   return { base, arm };
 }
 
+// Everyone has their own way of standing and walking (blind judges, 2026-12-13: "the same idle on everyone",
+// "they all walk alike"): the clip sets carry variants named name~kind (tools/rocketbox/convert.mjs); each person
+// draws one per name and plays it under the plain name, so callers still just play('idle') / play('walk').
+// The story's own people keep the plain clips (a glance at a watch mid-conversation would read as rude).
+function pickVariants(CLIPS, cast, role) {
+  const pick = {};
+  if (cast.named || ['lin', 'su', 'player', 'dad'].includes(role)) return pick;
+  const groups = {};
+  for (const c of CLIPS) { const [b, k] = c.name.split('~'); if (k) (groups[b] ||= [b]).push(c.name); }
+  for (const [b, list] of Object.entries(groups)) pick[b] = list[Math.floor(Math.random() * list.length)];
+  return pick;
+}
+// the action pools seen through a person's picks: base.idle is their idle, whichever it is (variants themselves hidden)
+function throughPicks(pool, pick) {
+  const o = {};
+  for (const k of Object.keys(pool)) {
+    if (k.includes('~')) continue;
+    const name = pick[k] || k;
+    Object.defineProperty(o, k, { enumerable: true, get: () => pool[name] });
+  }
+  return o;
+}
+
 export function createPerson(people, role) {
   const cast = people.manifest.cast[role], sex = cast.sex, kid = cast.child ? childClips(people, role) : null;
-  const speeds = kid ? kid.speeds : people.manifest.clips[sex].speeds, CLIPS = kid ? kid.clips : people.clips[sex];
+  const CLIPS = kid ? kid.clips : people.clips[sex], pick = pickVariants(CLIPS, cast, role);
+  const speeds = { ...(kid ? kid.speeds : people.manifest.clips[sex].speeds) };
+  for (const [b, v] of Object.entries(pick)) if (speeds[v] != null) speeds[b] = speeds[v];
   const root = SkeletonUtils.clone(people.avatars[role]);
   root.scale.setScalar(0.01);                                         // centimetres -> metres
   // Skinned bounds don't follow the pose, so each body gets a fixed sphere round its bind pose, half
@@ -1371,7 +1408,7 @@ export function createPerson(people, role) {
   const mixer = new THREE.AnimationMixer(root), armOut = (cast.armOut || 0) * Math.PI / 180;
   const springs = createSprings(root);                                   // skirts, hair, hems that swing (tools/cloth/)
   const hand = people.umbrellaHand[sex];
-  const { base, arm } = splitActions(CLIPS, hand, mixer);
+  const pools = splitActions(CLIPS, hand, mixer), base = throughPicks(pools.base, pick), arm = throughPicks(pools.arm, pick);
   const umbArm = arm.umbrella;
   let current = null, umbrellaW = 0;
   function play(name, fade = 0.35) {
@@ -1412,10 +1449,11 @@ export function createPerson(people, role) {
   // straight at the sides (blind judges, 2026-12-13: "stiff A-pose", "arms hanging straight"): loose with the
   // elbows a little bent, hands clasped in front, or held behind the back. Laid over the clip with the arm IK.
   const STANCES = ['loose', 'loose', 'clasp', 'loose', 'behind', 'clasp', 'loose'];
-  const stance = cast.child || cast.named ? null : STANCES[Math.floor(Math.random() * STANCES.length)];
+  // (an idle that lifts a hand of its own gets the loose stance: clasped hands would have to let go mid-clip)
+  const stance = cast.child || cast.named ? null : /~(hip|watch|chest|hand)$/.test(pick.idle || '') ? 'loose' : STANCES[Math.floor(Math.random() * STANCES.length)];
   const stanceJit = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
   const pelvis = bone('Bip01_Pelvis'), _st = { p: new THREE.Vector3(), f: new THREE.Vector3(), l: new THREE.Vector3(), t: { L: new THREE.Vector3(), R: new THREE.Vector3() }, pole: new THREE.Vector3() };
-  let stanceW = 0;
+  let stanceW = 0; const armOwn = { L: 0, R: 0 }; _st.h = new THREE.Vector3();
   function holdStance(dt) {
     const still = (current === 'idle' || current === 'look') && umbrellaW < 0.05 && (!phoneLayer || phoneLayer.getEffectiveWeight() < 0.01);
     stanceW += ((still ? 1 : 0) - stanceW) * Math.min(1, dt * 2.5);
@@ -1425,6 +1463,12 @@ export function createPerson(people, role) {
     pelvis.getWorldPosition(p);
     const hs = Math.max(0.6, (p.y - root.position.y) / 0.95);   // (pelvis 0.95 m up on a 1.75 m man)
     f.set(Math.sin(ry), 0, Math.cos(ry)); l.set(Math.cos(ry), 0, -Math.sin(ry));   // (forward; the person's own left)
+    // where the clip itself lifts a hand (on the hip, to a watch, to the chest: the idle variants), that arm is
+    // left to the clip; a hand hanging at its side (wrist ~0.12 m under the pelvis) is posed by the stance
+    for (const k of ['L', 'R']) {
+      const y = bones[k].getWorldPosition(_st.h).y, lifted = THREE.MathUtils.smoothstep(y, p.y - 0.06 * hs, p.y + 0.02 * hs);
+      armOwn[k] += (lifted - armOwn[k]) * Math.min(1, dt * 4);
+    }
     const busy = { L: reach.L.w > 0.01, R: reach.R.w > 0.01 }, both = !busy.L && !busy.R;
     const kind = both ? stance : 'loose';
     for (const k of ['L', 'R']) {
@@ -1434,7 +1478,7 @@ export function createPerson(people, role) {
       else if (kind === 'behind') tk.copy(p).addScaledVector(l, sd * 0.06 * hs).addScaledVector(f, -0.15 * hs).y -= 0.02 * hs;
       else tk.copy(p).addScaledVector(l, sd * (0.2 + 0.02 * stanceJit[2]) * hs).addScaledVector(f, (0.11 + 0.04 * stanceJit[0]) * hs).y -= (0.1 + 0.03 * stanceJit[1]) * hs;   // (a hand hangs a little in front of the thigh, the elbow soft)
       pole.copy(f).multiplyScalar(kind === 'behind' ? -0.3 : -1).addScaledVector(l, sd * (kind === 'behind' ? 1 : 0.45)).y -= 0.3;
-      reachArm(root, k, tk, stanceW * (kind === 'loose' ? 0.85 : 0.92), pole);
+      reachArm(root, k, tk, stanceW * (1 - armOwn[k]) * (kind === 'loose' ? 0.85 : 0.92), pole);
     }
   }
   const entry = { root, meshes, acc: [] };
@@ -1458,6 +1502,7 @@ export function createPerson(people, role) {
     // finds nothing here: the clips aren't attached to the model)
     actions: { base, arm },
     get state() { return current; },
+    variants: pick,                                                     // (which of the clip variants this person drew)
     play,
     // umbrella: 0..1 how far the umbrella arm has taken over
     setUmbrella(u) {

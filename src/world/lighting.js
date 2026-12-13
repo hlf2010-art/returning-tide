@@ -62,7 +62,10 @@ export function createLighting(scene, lanterns, extra = []) {
   for (const l of lanterns) { halos.push(l.x, l.y - 0.38, l.z + l.n * 0.4); source(l.x, l.y - 0.45, l.z + l.n * 0.55, 20, 20, WARM, 1.35); }
   source(-69.2, 2.1, -L.street.halfW + 1.3, 9, 13, new THREE.Color(1.0, 0.85, 0.62), 1.4, false);   // shop window spill
   function addLights(list) {
-    for (const e of list) source(e.x, e.y, e.z, e.intensity, e.distance, e.color || WARM, e.angle || 1.3, !!e.out, e.on || null);
+    for (const e of list) {
+      source(e.x, e.y, e.z, e.intensity, e.distance, e.color || WARM, e.angle || 1.3, !!e.out, e.on || null);
+      if (e.pool) pools.push(e.x, e.poolY || 0, e.z, e.pool);      // (only lights known when the street is built get a pool)
+    }
   }
   addLights(extra);
   for (const x of [-112, -134, -156]) halos.push(x, 4, x % 4 ? 6 : -6);                // lamps beyond the hoarding

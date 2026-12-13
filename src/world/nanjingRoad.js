@@ -428,7 +428,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     const belt = x < h.x0;                                   // (one line instead of two: a little brighter each)
     P.steel.cyl(x, CH + (belt ? 0.008 : 0), z, 0.07, 0.11, 6.2, 8); P.steel.box(x, 6.1, z, 1.8, 0.08, 0.08);
     for (const dx of [-0.85, 0, 0.85]) lampGlass.add(new THREE.SphereGeometry(0.2, 12, 8), { x: x + dx, y: dx ? 5.85 : 6.55, z });
-    lights.push({ x, y: 6, z, color: new THREE.Color(1.0, 0.88, 0.72), intensity: belt ? 12 : 9, distance: belt ? 21 : 18, out: true });
+    lights.push({ x, y: 6, z, color: new THREE.Color(1.0, 0.88, 0.72), intensity: belt ? 12 : 9, distance: belt ? 21 : 18, out: true, pool: belt ? 12 : 11, poolY: CH });   // (pool: its warm patch on the paving, world/lighting.js)
   }
   const glow = asLight(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.7, 1.4) }), 'lamps', 0.45);
   group.add(lampGlass.mesh(glow, 'nj-lamps'));

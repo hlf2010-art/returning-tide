@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { bodyPoints, attach, glasses as glassesMesh } from './outfits.js';
+import { makeCanvas, tex, normalFromHeight } from './canvas.js';
 
 // ---- palettes (sRGB hex) ----
 const TOPS_F = ['#1c1c1f', '#1c1c1f', '#e6dccb', '#b08a5e', '#c8b28a', '#232c45', '#7a7a7e', '#d4a5a5', '#6b2430', '#a9bcd6', '#eceae6', '#5d6043', '#5a4130', '#a3242c', '#a99ac2', '#a8c3b2', '#d9c7a5', '#3d3f45'];
@@ -35,7 +36,7 @@ const HAIR_OLD = ['#8a8884', '#b8b6b2', '#a09d98', '#6e6b67', '#c9c7c3'];
 const SCARVES = ['#a3242c', '#d9c7a5', '#7a7a7e', '#232c45', '#b08a5e', '#e6dccb', '#3d5a40', '#c86a7a', '#1c1c1f', '#6b2430', '#d8a03a'];
 const HATS = ['#1c1c1f', '#7a7a7e', '#e6dccb', '#6b2430', '#232c45', '#b08a5e', '#3d5a40', '#d4a5a5'];
 const MASKS = ['#e9eef2', '#e9eef2', '#e9eef2', '#a9c6df', '#1c1c1f'];
-const BAGS = ['#1c1c1f', '#1c1c1f', '#5a4130', '#8a6b4e', '#c8b28a', '#3a3b3f', '#232c45', '#a3242c', '#e6dccb'];
+const BAGS = ['#1c1c1f', '#1c1c1f', '#5a4130', '#8a6b4e', '#b09d7c', '#3a3b3f', '#232c45', '#7e2428', '#8f8a80'];   // (no near-white: a cream pack read as a blank box)
 const FRAMES = ['#141414', '#141414', '#4a3326', '#8a8f96', '#6b4a2e'];
 
 // sRGB hex -> linear [r, g, b] (what the shader works in)
@@ -330,6 +331,41 @@ function surfaceShell(person, re, keep, lift) {
   return { geometry, at: ctr };
 }
 const std = (roughness = 0.8) => new THREE.MeshStandardMaterial({ roughness, metalness: 0 });
+// A backpack is soft, not a box (blind judges, 2026-12-13: "a blocky white backpack"): the outer face bulges with what's
+// inside, the top is narrower and domed; normals come from the shape as a whole (the box's faces are separate pieces)
+function packShape(v, w, h, d) {
+  const hx = w / 2, hy = h / 2, u = Math.min(1, Math.abs(v.x) / hx), t = Math.min(1, Math.abs(v.y) / hy), up = Math.max(0, v.y / hy);
+  if (v.z < 0) v.z -= d * 0.42 * (1 - u * u) * (1 - t * t);              // the outer face: full
+  v.x *= 1 - 0.16 * up * up;                                               // narrower at the top
+  if (v.y > 0) v.y += h * 0.035 * (1 - u * u);                             // and domed
+  return v;
+}
+function packGeometry(w, h, d, r) {
+  const geo = new RoundedBoxGeometry(w, h, d, 4, r), P = geo.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { packShape(v.fromBufferAttribute(P, i), w, h, d); P.setXYZ(i, v.x, v.y, v.z); }
+  const key = (i) => `${Math.round(P.getX(i) * 1e4)},${Math.round(P.getY(i) * 1e4)},${Math.round(P.getZ(i) * 1e4)}`;
+  const solid = new THREE.BufferGeometry(); solid.setAttribute('position', P.clone()); if (geo.index) solid.setIndex(geo.index.clone());
+  solid.computeVertexNormals();
+  const sum = new Map(), N = solid.attributes.normal;
+  for (let i = 0; i < P.count; i++) { const k = key(i), n = sum.get(k) || [0, 0, 0]; n[0] += N.getX(i); n[1] += N.getY(i); n[2] += N.getZ(i); sum.set(k, n); }
+  for (let i = 0; i < P.count; i++) { const n = sum.get(key(i)), l = Math.hypot(n[0], n[1], n[2]) || 1; geo.attributes.normal.setXYZ(i, n[0] / l, n[1] / l, n[2] / l); }
+  return geo;
+}
+// nylon: a fine ripstop weave in the normals, a little sheen
+let _nylonN = null;
+function nylon() {
+  if (!_nylonN) {
+    const S = 64, [c, ctx] = makeCanvas(S, S), img = ctx.createImageData(S, S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const wx = Math.sin((x / S) * Math.PI * 32), wy = Math.sin((y / S) * Math.PI * 32), grid = (x % 16 < 1 || y % 16 < 1) ? 0.35 : 0;
+      const hgt = 0.5 + 0.18 * (wx > 0 ? wy : -wy) + grid, i = (y * S + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, hgt * 255)); img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    _nylonN = tex(normalFromHeight(c, 1.2), { srgb: false }); _nylonN.repeat.set(5, 5);
+  }
+  return new THREE.MeshPhysicalMaterial({ roughness: 0.62, metalness: 0, normalMap: _nylonN, normalScale: new THREE.Vector2(0.35, 0.35), sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.25, 0.25, 0.27) });
+}
 // (fitting is a few tens of milliseconds a body; the first body of an avatar is fitted, the rest copy its kit: the same
 // pieces on the same bones, each with its own material for its own colours)
 const kitOf = new WeakMap();
@@ -410,9 +446,14 @@ export function makeAccessories(person) {
     const back = chest.reduce((m, p) => Math.min(m, p.z), Infinity), front = chest.reduce((m, p) => Math.max(m, p.z), -Infinity);
     const sx = body.filter((p) => Math.abs(p.y - (neckY - 0.06)) < 0.02).reduce((m, p) => Math.max(m, Math.abs(p.x)), 0.15);
     {
-      const kz = Math.min(1.05, Math.max(0.7, top / 1.72)), m = std(0.7), g = new THREE.Group();
-      const pack = new THREE.Mesh(new RoundedBoxGeometry(0.27 * kz, 0.37 * kz, 0.13 * kz, 3, 0.04 * kz), m); pack.position.set(0, -0.06 * kz, -0.058 * kz); g.add(pack);   // (its front against the back)
-      const pocket = new THREE.Mesh(new RoundedBoxGeometry(0.2 * kz, 0.14 * kz, 0.04 * kz, 2, 0.015 * kz), m); pocket.position.set(0, -0.16 * kz, -0.128 * kz); g.add(pocket);
+      const kz = Math.min(1.05, Math.max(0.7, top / 1.72)), m = nylon(), g = new THREE.Group();
+      const PW = 0.27 * kz, PH = 0.38 * kz, PD = 0.12 * kz;
+      const pack = new THREE.Mesh(packGeometry(PW, PH, PD, 0.04 * kz), m); pack.position.set(0, -0.06 * kz, -0.058 * kz); g.add(pack);   // (its front against the back)
+      // the zip round the top of the main compartment, lying on the full face; the front pocket low on it
+      const zp = []; for (let i = 0; i <= 16; i++) { const a = Math.PI * i / 16; zp.push(packShape(new THREE.Vector3(0.82 * PW / 2 * Math.cos(a), -0.05 * PH + 0.5 * PH * Math.sin(a), -PD / 2), PW, PH, PD).add(pack.position).add(new THREE.Vector3(0, 0, -0.003))); }
+      const zip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(zp), 24, 0.0035, 4, false), std(0.45)); zip.material.color.setRGB(0.02, 0.02, 0.022); g.add(zip);
+      const pf = packShape(new THREE.Vector3(0, -0.3 * PH, -PD / 2), PW, PH, PD).add(pack.position);
+      const pocket = new THREE.Mesh(packGeometry(0.19 * kz, 0.13 * kz, 0.035 * kz, 0.015 * kz), m); pocket.position.set(pf.x, pf.y, pf.z - 0.008 * kz); pocket.rotation.x = 0.18; g.add(pocket);
       // the straps: from the top of the pack, over the shoulder (its highest point there), down the front
       const O = new THREE.Vector3(0, chestY, back - 0.005);
       for (const sd of [-1, 1]) {

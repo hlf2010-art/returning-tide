@@ -56,14 +56,26 @@ export const CAST = [
   { role: 't1', avatar: 'Male_Adult_17', sex: 'm', teen: true },           // blue-and-white track jacket: a school uniform  // an older local woman (the library's oldest woman; hair greyed)                     // the player's own body (head hidden in first person)
 ];
 const CLIPS = {
-  m: { idle: 'm_idle_neutral_01', look: 'm_idle_look_around_01', talk1: 'm_gestic_talk_neutral_01', talk2: 'm_gestic_talk_relaxed_01', phone: 'm_cell_phone_textmessage', umbrella: 'm_umbrella_idle_01', walk: 'm_walk_neutral_01', jog: 'm_run_slow_01', wave: 'm_wave_01', shrug: 'm_gestic_shrug_01', angry: 'm_idle_angry_01' },
-  f: { idle: 'f_idle_neutral_01', look: 'f_idle_look_around_01', talk1: 'f_gestic_talk_neutral_01', talk2: 'f_gestic_talk_relaxed_01', phone: 'f_cell_phone_textmessage', umbrella: 'f_umbrella_idle_01', umbrellaTalk: 'f_umbrella_talk_01', umbrellaListen: 'f_umbrella_listen_01', walk: 'f_walk_neutral_01', jog: 'f_run_slow_01', wave: 'f_wave_01', shrug: 'f_gestic_shrug_01', angry: 'f_gestic_talk_angry_01' },
+  m: { idle: 'm_idle_neutral_01', look: 'm_idle_look_around_01', talk1: 'm_gestic_talk_neutral_01', talk2: 'm_gestic_talk_relaxed_01', phone: 'm_cell_phone_textmessage', umbrella: 'm_umbrella_idle_01', walk: 'm_walk_neutral_01', jog: 'm_run_slow_01', wave: 'm_wave_01', shrug: 'm_gestic_shrug_01', angry: 'm_idle_angry_01',
+    // variants (2026-12-13, blind judges: "everyone stands and walks the same"): name~kind plays in place of name
+    // for the people who drew it (world/people.js). { file, max }: the first max seconds, looped seamlessly.
+    'idle~shift': 'm_idle_neutral_02', 'idle~hip': { file: 'm_idle_neutral_08', max: 22 }, 'idle~watch': { file: 'm_idle_waiting_02', max: 18 },
+    'idle~chest': { file: 'm_idle_neutral_07', max: 16 }, 'idle~breathe': 'm_idle_breathe_02', 'look~turn': 'm_idle_look_around_02',
+    'walk~brisk': 'm_walk_neutral_02', 'walk~long': 'm_walk_neutral_03', 'walk~slow': 'm_walk_slow_01', 'walk~fast': 'm_walk_fast_01', 'walk~easy': 'm_walk_cool_01' },
+  f: { idle: 'f_idle_neutral_01', look: 'f_idle_look_around_01', talk1: 'f_gestic_talk_neutral_01', talk2: 'f_gestic_talk_relaxed_01', phone: 'f_cell_phone_textmessage', umbrella: 'f_umbrella_idle_01', umbrellaTalk: 'f_umbrella_talk_01', umbrellaListen: 'f_umbrella_listen_01', walk: 'f_walk_neutral_01', jog: 'f_run_slow_01', wave: 'f_wave_01', shrug: 'f_gestic_shrug_01', angry: 'f_gestic_talk_angry_01',
+    'idle~hip': { file: 'f_idle_neutral_06', max: 18 }, 'idle~hand': 'f_idle_neutral_09', 'idle~shift': 'f_idle_neutral_03',
+    'idle~breathe': 'f_idle_breathe_03', 'idle~tilt': { file: 'f_gestic_listen_neutral_02', max: 16 }, 'look~turn': 'f_idle_look_around_03',
+    'walk~brisk': 'f_walk_neutral_04', 'walk~slow': 'f_walk_slow_01', 'walk~stroll': 'f_walk_stroll_01', 'walk~fast': 'f_walk_fast_01', 'walk~sure': 'f_walk_self-assured' },
 };
 
 // the player's own set: same skeleton as 'm', plus a proper run and the catch-your-breath idles
 const PLAYER_CLIPS = { idle: 'm_idle_neutral_01', walk: 'm_walk_neutral_01', jog: 'm_run_slow_01', sprint: 'm_run_fast_01', phone: 'm_cell_phone_textmessage' };   // phone: the right arm holding something up (a phone, a cup)   // (the library's breathe idles are calm, so getting winded is procedural)
+// CLIPS_JSON=file.json replaces the m / f clip maps (trying out candidate clips without touching the game's set)
+if (process.env.CLIPS_JSON) Object.assign(CLIPS, JSON.parse(readFileSync(process.env.CLIPS_JSON, 'utf8')));
 // ONLY=player converts just the player's avatar and clips and merges them into an existing people.json
 const ONLY = process.env.ONLY || null;
+// ANIMS=m,f converts just those clip sets (no avatars) and merges them into the existing people.json
+const ANIMS = process.env.ANIMS ? new Set(process.env.ANIMS.split(',')) : null;
 // ROLES=a,b,c converts just those avatars (no clips) and merges them into the existing people.json
 const ROLES = process.env.ROLES ? new Set(process.env.ROLES.split(',')) : null;
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -151,12 +163,13 @@ await page.evaluate(async () => {
     const meshes = []; skel.traverse((o) => { if (o.isMesh) meshes.push(o); });
     for (const m of meshes) m.parent.remove(m);              // skeleton only: clips bind to bone names
     const clips = [], speeds = {};
-    for (const [name, file] of Object.entries(clipMap)) {
+    for (const [name, spec] of Object.entries(clipMap)) {
+      const file = typeof spec === 'string' ? spec : spec.file, max = (spec && spec.max) || 0;
       const a = await loader.loadAsync(`/src/anim/${file}.fbx`);
       const clip = a.animations[0]; clip.name = name;
       // size: scale tracks are all 1; non-root positions are constant bone offsets; fingers only
       // matter where the hand grips something (phone, umbrella)
-      const grips = /phone|umbrella/.test(name);
+      const grips = /phone|umbrella|call|bag|cup|drink/.test(name);
       clip.tracks = clip.tracks.filter((t) => {
         if (t.name.endsWith('.scale')) return false;
         if (t.name.endsWith('.position') && t.name !== 'Bip01.position') return false;
@@ -164,14 +177,28 @@ await page.evaluate(async () => {
         return !/MotionExtractionHelper/.test(t.name);
       });
       // slow clips (idles, talking, phone, umbrella) resampled to 15 fps; walk / jog keep 30
-      const gait = ['walk', 'jog', 'run', 'sprint'].includes(name);
+      const gait = ['walk', 'jog', 'run', 'sprint'].includes(name.split('~')[0]);
       if (!gait) {
+        // a long clip cut to its first `max` seconds loops seamlessly: its first B seconds are cross-faded
+        // with the B seconds after the cut, so the end runs straight into the start
+        const full = clip.duration, B = 1.2, cut = max && max + B < full, L = cut ? max - B : full;
+        const quat = (t) => t.name.endsWith('.quaternion');
         clip.tracks = clip.tracks.map((t) => {
-          const T = t.times[t.times.length - 1], n = Math.max(2, Math.round(T * 15) + 1), interp = t.createInterpolant(), size = t.getValueSize();
-          const times = new Float32Array(n), values = new Float32Array(n * size);
-          for (let i = 0; i < n; i++) { times[i] = (T * i) / (n - 1); values.set(interp.evaluate(times[i]), i * size); }
+          const n = Math.max(2, Math.round(L * 15) + 1), interp = t.createInterpolant(), size = t.getValueSize();
+          const times = new Float32Array(n), values = new Float32Array(n * size), at = (x) => Float32Array.from(interp.evaluate(Math.min(x, t.times[t.times.length - 1])));
+          for (let i = 0; i < n; i++) {
+            times[i] = (L * i) / (n - 1);
+            const v = at(times[i]);
+            if (cut && times[i] < B) {
+              const w = times[i] / B, u = at(times[i] + max - B);
+              if (quat(t)) THREE.Quaternion.slerpFlat(v, 0, u, 0, v, 0, w);
+              else for (let k = 0; k < size; k++) v[k] = u[k] + (v[k] - u[k]) * w;
+            }
+            values.set(v, i * size);
+          }
           return new t.constructor(t.name, times, values);
         });
+        clip.duration = L;
       }
       const root = clip.tracks.find((t) => t.name === 'Bip01.position');
       if (root && gait) {
@@ -189,9 +216,10 @@ await page.evaluate(async () => {
 });
 
 const manifestPath = join(out, 'people.json');
-const manifest = (ONLY || ROLES) && existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8'))
+const manifest = (ONLY || ROLES || ANIMS) && existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8'))
   : { source: 'Microsoft Rocketbox (MIT): https://github.com/microsoft/Microsoft-Rocketbox', units: 'centimetres (scale 0.01 at runtime)', cast: {}, clips: {} };
 for (const c of CAST) {
+  if (ANIMS) break;
   if (ONLY && c.role !== ONLY) continue;
   if (ROLES && !ROLES.has(c.role)) continue;
   const b64 = await page.evaluate(([f, g]) => window.convertAvatar(f, g), [c.avatar, !!c.greyHair]);
@@ -201,7 +229,7 @@ for (const c of CAST) {
   console.log(`${c.role}: ${c.avatar} -> ${(buf.length / 1e6).toFixed(2)} MB`);
 }
 const sets = [['m', 'Business_Male_02', CLIPS.m], ['f', 'Business_Female_03', CLIPS.f], ['player', 'Male_Adult_07', PLAYER_CLIPS]]
-  .filter(([k]) => !ROLES && (!ONLY || k === ONLY));
+  .filter(([k]) => !ROLES && (!ONLY || k === ONLY) && (!ANIMS || ANIMS.has(k)));
 for (const [sex, folder, map] of sets) {
   const r = await page.evaluate(([f, m]) => window.convertAnims(f, m), [folder, map]);
   const buf = Buffer.from(r.b64, 'base64');

@@ -9,6 +9,7 @@
 // lamps, the blue of the night sky.
 import * as THREE from 'three';
 import { PEOPLE_LAYER } from './peopleReflect.js';
+import { makeCanvas, tex, FONT } from './canvas.js';
 import { createPerson } from './people.js';
 import { holdPhone } from './pedestriansReal.js';
 import { applyPose, blendPose, palmPhone, phoneMesh, phoneCase } from './photoPose.js';
@@ -173,15 +174,42 @@ export function lightAt(x, z, y) {
   return [r, g, b];
 }
 
-const FLAG_COLORS = ['#e8302a', '#f4c51b', '#1d6fe0', '#e64ba0'];
-function flagMesh(color) {
+const FLAG_COLORS = ['#d8322b', '#efbe1e', '#1d6fe0', '#d9479a'];
+// A tour guide's pennant (blind judges, 2026-12-13, read the old one as a game marker: a flat glowing triangle on an
+// invisible stick): printed cloth with the group's name and number, hanging in soft folds from a telescopic pole
+// you can see, lit like everything else (no glow of its own).
+const FLAG_TEXT = [['上海一日游', '12团'], ['外滩 · 城隍庙', '3号团'], ['浦江夜游', '08团'], ['江南古镇行', '21团']];
+function flagMesh(color, i = 0) {
   const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.1, 5), new THREE.MeshStandardMaterial({ color: 0xc8c8c8, metalness: 0.8, roughness: 0.3 }));
-  pole.position.y = 0.55; g.add(pole);
-  const shape = new THREE.Shape(); shape.moveTo(0, 0); shape.lineTo(0.42, -0.13); shape.lineTo(0, -0.26); shape.lineTo(0, 0);
-  const cloth = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide, emissive: new THREE.Color(color).multiplyScalar(0.25) }));
-  cloth.position.set(0.008, 1.1, 0); g.add(cloth);
-  g.userData.cloth = cloth;
+  const metal = new THREE.MeshStandardMaterial({ color: 0x9a9da2, metalness: 0.85, roughness: 0.35 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.011, 1.15, 8), metal);
+  pole.position.y = 0.575; g.add(pole);
+  for (const y of [0.42, 0.8]) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.02, 8), metal); k.position.y = y; g.add(k); }   // (the telescope's joints)
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), metal); tip.position.y = 1.16; g.add(tip);
+  // the cloth: printed both sides, a hem along the pole
+  const [c, x] = makeCanvas(256, 128), [zh, no] = FLAG_TEXT[i % FLAG_TEXT.length];
+  x.fillStyle = color; x.fillRect(0, 0, 256, 128);
+  x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, 0, 14, 128);
+  x.save(); x.beginPath(); x.moveTo(0, 0); x.lineTo(256, 64); x.lineTo(0, 128); x.clip();
+  const lum = new THREE.Color(color).getHSL({}).l;
+  x.fillStyle = lum > 0.5 && new THREE.Color(color).g > 0.5 ? '#7a1c12' : '#fff6e8'; x.textBaseline = 'middle';   // (dark print on yellow)
+  x.font = `700 25px ${FONT.sans}`; x.fillText(zh, 22, 52);
+  x.font = `600 17px ${FONT.sans}`; x.fillText(no, 24, 80);
+  x.restore();
+  const map = tex(c, { repeat: false });
+  const W = 0.44, H = 0.27, geo = new THREE.PlaneGeometry(W, H, 12, 4), P = geo.attributes.position, uv = geo.attributes.uv;
+  const idx = [];
+  for (let k = 0; k < P.count; k++) {
+    const u = P.getX(k) / W + 0.5, v = P.getY(k) / H + 0.5;
+    // taper to the point, a sag at the free end, folds that grow away from the pole
+    const y = (v - 0.5) * H * (1 - u * 0.97) - u * u * 0.03;
+    P.setXYZ(k, u * W, y, Math.sin(u * 9.5 + v * 1.4) * 0.018 * u + u * u * 0.02);
+    uv.setXY(k, u, 0.5 + (v - 0.5) * (1 - u * 0.97));
+  }
+  geo.computeVertexNormals();
+  const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.85, side: THREE.DoubleSide }));
+  cloth.position.set(0.01, 1.135 - H / 2, 0); cloth.castShadow = true; g.add(cloth);
+  g.userData.cloth = cloth; g.name = 'tour-flag';
   return g;
 }
 
@@ -286,7 +314,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   }
   const BAG_BOX = new THREE.BoxGeometry(0.3, 0.34, 0.11), BAG_CORD = new THREE.TorusGeometry(0.055, 0.006, 4, 12, Math.PI);
   const BAG_COLORS = [0xf3f1ec, 0x1a1a1c, 0xb98a55, 0xb3262e, 0xe7d9c4, 0x2b4a7a, 0xe86a2a].map((c) => new THREE.Color(c));
-  const flags = crowd.tours.map((t, i) => { const f = flagMesh(t.flag || FLAG_COLORS[i % 4]); group.add(f); return f; });
+  const flags = crowd.tours.map((t, i) => { const f = flagMesh(t.flag || FLAG_COLORS[i % 4], i); group.add(f); return f; });
   const _e = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3(), _h = new THREE.Vector3();
   // at the railing (engine/crowd.js railSpot): which pose now (world/photoPose.js) over which clip, and is a
   // phone in hand. A photo isn't one long hold: the phone goes up for a few seconds, comes down to look at

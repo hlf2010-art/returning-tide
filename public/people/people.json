@@ -175,10 +175,15 @@
  "clips": {
   "m": {
    "file": "anim-m.glb",
-   "bytes": 4278984,
+   "bytes": 6105716,
    "speeds": {
     "walk": 1.0117003356734777,
-    "jog": 2.410625341884475
+    "jog": 2.410625341884475,
+    "walk~brisk": 1.3484061982731939,
+    "walk~long": 1.4023728116109246,
+    "walk~slow": 0.820951686751806,
+    "walk~fast": 1.4953965360837003,
+    "walk~easy": 1.0479930808417808
    },
    "durations": {
     "idle": 11.667,
@@ -191,7 +196,18 @@
     "jog": 0.767,
     "wave": 2.833,
     "shrug": 1.833,
-    "angry": 28.333
+    "angry": 28.333,
+    "idle~shift": 15.5,
+    "idle~hip": 20.8,
+    "idle~watch": 16.8,
+    "idle~chest": 14.8,
+    "idle~breathe": 10,
+    "look~turn": 4.5,
+    "walk~brisk": 1.067,
+    "walk~long": 1.067,
+    "walk~slow": 1.467,
+    "walk~fast": 1.067,
+    "walk~easy": 1.267
    },
    "from": {
     "idle": "m_idle_neutral_01",
@@ -204,15 +220,40 @@
     "jog": "m_run_slow_01",
     "wave": "m_wave_01",
     "shrug": "m_gestic_shrug_01",
-    "angry": "m_idle_angry_01"
+    "angry": "m_idle_angry_01",
+    "idle~shift": "m_idle_neutral_02",
+    "idle~hip": {
+     "file": "m_idle_neutral_08",
+     "max": 22
+    },
+    "idle~watch": {
+     "file": "m_idle_waiting_02",
+     "max": 18
+    },
+    "idle~chest": {
+     "file": "m_idle_neutral_07",
+     "max": 16
+    },
+    "idle~breathe": "m_idle_breathe_02",
+    "look~turn": "m_idle_look_around_02",
+    "walk~brisk": "m_walk_neutral_02",
+    "walk~long": "m_walk_neutral_03",
+    "walk~slow": "m_walk_slow_01",
+    "walk~fast": "m_walk_fast_01",
+    "walk~easy": "m_walk_cool_01"
    }
   },
   "f": {
    "file": "anim-f.glb",
-   "bytes": 4803864,
+   "bytes": 6480880,
    "speeds": {
     "walk": 1.2137673213574363,
-    "jog": 2.2694198539118733
+    "jog": 2.2694198539118733,
+    "walk~brisk": 1.2945612185919326,
+    "walk~slow": 0.8872591145833333,
+    "walk~stroll": 0.9261933620690169,
+    "walk~fast": 1.5304927189270978,
+    "walk~sure": 1.1537149545133043
    },
    "durations": {
     "idle": 15.533,
@@ -227,7 +268,18 @@
     "jog": 0.833,
     "wave": 5.533,
     "shrug": 1.833,
-    "angry": 32.767
+    "angry": 32.767,
+    "idle~hip": 16.8,
+    "idle~hand": 7.967,
+    "idle~shift": 16.667,
+    "idle~breathe": 11.667,
+    "idle~tilt": 14.8,
+    "look~turn": 4.133,
+    "walk~brisk": 1.233,
+    "walk~slow": 1.5,
+    "walk~stroll": 1.4,
+    "walk~fast": 1.033,
+    "walk~sure": 1.2
    },
    "from": {
     "idle": "f_idle_neutral_01",
@@ -242,7 +294,24 @@
     "jog": "f_run_slow_01",
     "wave": "f_wave_01",
     "shrug": "f_gestic_shrug_01",
-    "angry": "f_gestic_talk_angry_01"
+    "angry": "f_gestic_talk_angry_01",
+    "idle~hip": {
+     "file": "f_idle_neutral_06",
+     "max": 18
+    },
+    "idle~hand": "f_idle_neutral_09",
+    "idle~shift": "f_idle_neutral_03",
+    "idle~breathe": "f_idle_breathe_03",
+    "idle~tilt": {
+     "file": "f_gestic_listen_neutral_02",
+     "max": 16
+    },
+    "look~turn": "f_idle_look_around_03",
+    "walk~brisk": "f_walk_neutral_04",
+    "walk~slow": "f_walk_slow_01",
+    "walk~stroll": "f_walk_stroll_01",
+    "walk~fast": "f_walk_fast_01",
+    "walk~sure": "f_walk_self-assured"
    }
   },
   "player": {
