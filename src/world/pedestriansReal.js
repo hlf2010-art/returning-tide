@@ -5,6 +5,7 @@ import { cup as makeCup, holdCup } from './cups.js';
 import * as THREE from 'three';
 import { groundHeight } from './layout.js';
 import { createPerson } from './people.js';
+import { contactShadow } from './contactShadow.js';
 import { addGlasses } from './glasses.js';
 import { createFace } from './face.js';
 import { canopyGeometry } from './umbrella.js';
@@ -111,6 +112,7 @@ export function createRealPedestrians(simPeds, people) {
   const list = simPeds.map((p) => {
     const person = createPerson(people, p.id);
     person.root.name = `person-${p.id}`;
+    contactShadow(person.root, 0, 0, 0, 0.46, 0.62, 0.36).raycast = () => {};   // (their feet on the ground in any weather)
     const umb = new THREE.Group(); umb.name = `umbrella-${p.id}`; umb.visible = false;
     const shaft = new THREE.Mesh(shaftGeo, std({ color: 0x1a1a1a, roughness: 0.5 })); shaft.position.y = 0.46;
     const canopy = new THREE.Mesh(canopyGeo, std({ color: UMB_COLORS[p.id] || 0x202024, roughness: 0.45, side: THREE.DoubleSide })); canopy.position.y = 0.95;

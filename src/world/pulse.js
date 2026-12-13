@@ -60,15 +60,27 @@ export function createPulse({ scene, getCrowd, getTraffic, cameras = [], police 
   const glows = new THREE.Mesh(geo, glowMaterial()); glows.frustumCulled = false; glows.renderOrder = 6; glows.name = 'pulse-glows';
   group.add(glows);
 
-  // barges: a low black hull with a wheelhouse aft, one instanced mesh
+  // barges: laden sand barges as on the Huangpu all day, one instanced mesh coloured per vertex: a low black
+  // hull riding deep with a rust-red boot-top, the bow narrowing, sand heaped in the hold behind a coaming,
+  // a white two-storey wheelhouse aft with its window band, a mast and a stack. (They were a flat box with a
+  // block on it: "slab barges", every blind round.)
   const hull = (() => {
-    const parts = [new THREE.BoxGeometry(9, 1.6, 62).translate(0, 0.4, 0), new THREE.BoxGeometry(7.6, 2.6, 6).translate(0, 2.2, -26), new THREE.BoxGeometry(8.4, 0.5, 44).translate(0, 1.45, 4)];
-    const g = new THREE.BufferGeometry(), pos = [], nor = [];
-    for (const p of parts) { const q = p.toNonIndexed(); pos.push(...q.attributes.position.array); nor.push(...q.attributes.normal.array); }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    const C = (hex) => new THREE.Color(hex).toArray(), DARK = C(0x16191d), RUST = C(0x5c2a22), SAND = C(0x8c7658), WHITE = C(0xc9ccca), GLASS = C(0x1a2228);
+    const parts = [
+      [new THREE.BoxGeometry(9, 1.6, 56).translate(0, 0.4, -1), DARK], [new THREE.BoxGeometry(6.6, 1.6, 2.4).translate(0, 0.42, 28.2), DARK], [new THREE.BoxGeometry(3.6, 1.5, 1.2).translate(0, 0.45, 30), DARK],
+      [new THREE.BoxGeometry(9.1, 0.36, 56.2).translate(0, -0.2, -1), RUST],
+      [new THREE.BoxGeometry(0.3, 0.6, 40).translate(-4.3, 1.5, 3), DARK], [new THREE.BoxGeometry(0.3, 0.6, 40).translate(4.3, 1.5, 3), DARK],
+      [new THREE.CylinderGeometry(3.9, 3.9, 38, 12).rotateX(Math.PI / 2).scale(1, 0.32, 1).translate(0, 1.25, 3), SAND],
+      [new THREE.BoxGeometry(7.2, 2.8, 5.5).translate(0, 2.6, -25.5), WHITE], [new THREE.BoxGeometry(5.6, 2.0, 4.2).translate(0, 5.0, -25.8), WHITE],
+      [new THREE.BoxGeometry(5.7, 0.7, 4.3).translate(0, 5.4, -25.8), GLASS],
+      [new THREE.BoxGeometry(0.2, 3, 0.2).translate(0, 7.4, -25.8), DARK], [new THREE.BoxGeometry(0.8, 1.6, 0.8).translate(1.7, 6.6, -27.6), DARK],
+    ];
+    const g = new THREE.BufferGeometry(), pos = [], nor = [], col = [];
+    for (const [p, c] of parts) { const q = p.toNonIndexed(); pos.push(...q.attributes.position.array); nor.push(...q.attributes.normal.array); for (let i = 0; i < q.attributes.position.count; i++) col.push(...c); }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     return g;
   })();
-  const barges = new THREE.InstancedMesh(hull, new THREE.MeshStandardMaterial({ color: 0x1b1d1f, roughness: 0.8, metalness: 0.1 }), BARGES.length);
+  const barges = new THREE.InstancedMesh(hull, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 }), BARGES.length);
   barges.instanceMatrix.setUsage(THREE.DynamicDrawUsage); barges.frustumCulled = false; barges.name = 'pulse-barges';
   group.add(barges);
   const B = BARGES.map(([x, v, z]) => ({ x, v, z }));

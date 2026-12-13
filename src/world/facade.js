@@ -26,10 +26,13 @@ const GLSL = `
         vec2 f2 = normalize(d.xz + 1e-5); float west = max(f2.x * skSide, 0.0);
         c += vec3(1.0, 0.36, 0.1) * pow(west, 3.0) * exp(-h * 5.0) * 0.75 * skGlow;
         float sd = max(dot(d, skSun), 0.0), up = smoothstep(-0.05, 0.1, skSun.y);
-        c += mix(vec3(1.0, 0.7, 0.4), vec3(1.0, 0.95, 0.85), smoothstep(0.05, 0.4, skSun.y)) * (pow(sd, 1400.0) * 9.0 + pow(sd, 60.0) * 0.5 + pow(sd, 6.0) * 0.08) * up * skDay;
+        c += mix(vec3(1.0, 0.7, 0.4), vec3(1.0, 0.95, 0.85), smoothstep(0.05, 0.4, skSun.y)) * (pow(sd, 1400.0) * 9.0 + pow(sd, 60.0) * 0.5 + pow(sd, 6.0) * 0.08) * up * skDay * (1.0 - 0.9 * skCover);   // (no sun in an overcast sky)
         c = mix(c, mix(vec3(0.075, 0.11, 0.2), vec3(0.6, 0.62, 0.64), skDay), skHaze * 0.4 * (1.0 - smoothstep(0.0, 0.3, h)));
+        // the day's cloud deck (world/sky.js): overcast, the glass mirrors a dull grey by day and the city's
+        // brown glow by night, not a clear blue-hour gradient (it read lavender on every tower at dusk)
+        c = mix(c, mix(vec3(0.06, 0.05, 0.047) + vec3(0.045, 0.028, 0.018) * exp(-h * 2.5), vec3(0.6, 0.615, 0.64), skDay), skCover * 0.85);
         // a pale overcast sheet by day, so the high sky isn't a pure gradient
-        c = mix(c, vec3(0.7, 0.72, 0.75) * (0.85 + 0.15 * fh(floor(d.xz / (h + 0.15) * 3.0))), 0.18 * skDay * smoothstep(0.05, 0.5, h));
+        c = mix(c, vec3(0.7, 0.72, 0.75) * (0.85 + 0.15 * fh(floor(d.xz / (h + 0.15) * 3.0))), (0.18 + 0.5 * skCover) * skDay * smoothstep(0.05, 0.5, h));
         return c;
       }
       // what a tower's glass shows below and along the horizon: other towers, the street
@@ -52,14 +55,14 @@ export function facadeGlass(map, { tint = [0.78, 0.86, 0.93], f0 = 0.3, frame = 
   m.userData.tod = 'facade';                                   // (dayNight's helpers leave it alone)
   const U = { fTint: { value: new THREE.Color(...tint) }, fF0: { value: f0 }, fFrame: { value: new THREE.Color(...frame) }, fSpan: { value: spandrel }, fBody: { value: new THREE.Color(...body) }, fSeed: { value: seed } };
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U, { todDay: TOD.day, todWin: TOD.windows, todAmb: TOD.amb, skDay: SKY.day, skNight: SKY.night, skGlow: SKY.glow, skSide: SKY.side, skHaze: SKY.haze, skSun: SKY.sunDir });
+    Object.assign(sh.uniforms, U, { todDay: TOD.day, todWin: TOD.windows, todAmb: TOD.amb, skDay: SKY.day, skNight: SKY.night, skGlow: SKY.glow, skSide: SKY.side, skHaze: SKY.haze, skCover: SKY.cover, skSun: SKY.sunDir });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFW; varying vec3 vFN; varying vec2 vFU;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFW = (modelMatrix * vec4(transformed, 1.0)).xyz; vFN = normalize(mat3(modelMatrix) * normal); vFU = uv;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
       varying vec3 vFW; varying vec3 vFN; varying vec2 vFU;
-      uniform float todDay, todWin, todAmb, skDay, skNight, skGlow, skSide, skHaze, fF0, fSpan, fSeed; uniform vec3 skSun, fTint, fFrame, fBody;
+      uniform float todDay, todWin, todAmb, skDay, skNight, skGlow, skSide, skHaze, skCover, fF0, fSpan, fSeed; uniform vec3 skSun, fTint, fFrame, fBody;
       ${GLSL}`)
       .replace('#include <map_fragment>', `
       #ifdef USE_MAP
@@ -123,14 +126,14 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
   if (grid && m.map) m.defines = { ...(m.defines || {}), SKY_GRID: 1 };
   const U = { fGrid: { value: new THREE.Vector2(...(grid || [1, 1])) }, fHaze: { value: haze } };
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U, { todDay: TOD.day, todWin: TOD.windows, todAmb: TOD.amb, todGlass: glass, skDay: SKY.day, skNight: SKY.night, skGlow: SKY.glow, skSide: SKY.side, skHaze: SKY.haze, skSun: SKY.sunDir, fF0: { value: f0 } });
+    Object.assign(sh.uniforms, U, { todDay: TOD.day, todWin: TOD.windows, todAmb: TOD.amb, todGlass: glass, skDay: SKY.day, skNight: SKY.night, skGlow: SKY.glow, skSide: SKY.side, skHaze: SKY.haze, skCover: SKY.cover, skSun: SKY.sunDir, fF0: { value: f0 } });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFW; varying vec3 vFN;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFW = (modelMatrix * vec4(transformed, 1.0)).xyz; vFN = normalize(mat3(modelMatrix) * normal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
       varying vec3 vFW; varying vec3 vFN;
-      uniform float todDay, todWin, todAmb, skDay, skNight, skGlow, skSide, skHaze, fF0, fHaze; uniform vec3 todGlass, skSun; uniform vec2 fGrid;
+      uniform float todDay, todWin, todAmb, skDay, skNight, skGlow, skSide, skHaze, skCover, fF0, fHaze; uniform vec3 todGlass, skSun; uniform vec2 fGrid;
       ${GLSL}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       { float l = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)), 0.0, 1.0);
@@ -158,9 +161,9 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
         float gg = dot(todGlass, vec3(0.33));
         vec3 deep = mix(vec3(gg), todGlass, 1.4);
         // the low sun of a winter afternoon is gold: towers facing it glow warm (the 4 pm photographs)
-        vec3 sunC = mix(vec3(1.0, 0.64, 0.34), vec3(1.0, 0.97, 0.92), smoothstep(0.1, 0.5, skSun.y)) * smoothstep(-0.02, 0.06, skSun.y);
+        vec3 sunC = mix(vec3(1.0, 0.64, 0.34), vec3(1.0, 0.97, 0.92), smoothstep(0.1, 0.5, skSun.y)) * smoothstep(-0.02, 0.06, skSun.y) * (1.0 - 0.82 * skCover);   // (overcast: the sun's light spreads into the sky's, as world/lighting.js)
         float ndl = max(dot(N0, normalize(skSun)), 0.0);
-        vec3 sunlit = vec3(0.62) + 0.75 * ndl * sunC * mix(1.35, 1.0, smoothstep(0.1, 0.5, skSun.y));
+        vec3 sunlit = vec3(0.62 + 0.22 * skCover) + 0.75 * ndl * sunC * mix(1.35, 1.0, smoothstep(0.1, 0.5, skSun.y));
         // (by day the night atlas's lit and dark windows hardly show: through tinted glass in daylight an office
         // lit or not is the same pane; left at full strength they read as dirt or noise on every tower: round 3)
         vec3 tint = deep * todAmb * (0.6 + 0.14 * l) * sunlit * (0.88 + 0.24 * h1);
@@ -189,7 +192,7 @@ export function skylineGlass(m, dayColor = [0.46, 0.53, 0.6], f0 = 0.2, { grid =
         float hz = (1.0 - exp(-dist / 1400.0)) * (1.0 - 0.6 * smoothstep(20.0, 420.0, vFW.y)) * mix(0.42, 0.12, todDay) * fHaze;
         diffuseColor.rgb = mix(c, hzC, hz); }`);
   };
-  m.customProgramCacheKey = () => 'skyline-glass-v6' + (grid ? 'g' : '');
+  m.customProgramCacheKey = () => 'skyline-glass-v7' + (grid ? 'g' : '');
   m.needsUpdate = true;
   return m;
 }

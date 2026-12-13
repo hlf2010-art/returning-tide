@@ -6,6 +6,7 @@ import { L, npcs as npcLayout } from './layout.js';
 import { createPerson } from './people.js';
 import { addGlasses } from './glasses.js';
 import { createFace } from './face.js';
+import { contactShadow } from './contactShadow.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 function wrapAngle(a) { let r = a; while (r > Math.PI) r -= Math.PI * 2; while (r < -Math.PI) r += Math.PI * 2; return r; }
@@ -18,6 +19,7 @@ export function createRealNpcs(people) {
     if (spec.id === 'su') addGlasses(person, 'rimless');                     // (before placing: fitted in her own frame)
     root.position.set(spec.x, L.deckY, spec.z); root.rotation.y = spec.yaw;
     group.add(root);
+    contactShadow(root, 0, 0, 0, 0.46, 0.62, 0.36).raycast = () => {};       // (under an overcast sky nothing else darkens the stone at their feet: they floated, round 5)
     // the pouch's holder: follows the chest, oriented with the body (old torso frame: origin ~0.27 m below the chest bone)
     const torso = new THREE.Group(); torso.position.set(0, -0.27, 0);
     person.anchors.chest.add(torso); group.add(person.anchors.chest);

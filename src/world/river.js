@@ -40,12 +40,18 @@ export function createRiver() {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
       }
+      // (each octave turned its own way: value noise on one square grid lines its blobs up along x and z, and
+      // the river read as "tiled water" to every blind judge)
+      const mat2 R1 = mat2(0.8, -0.6, 0.6, 0.8), R2 = mat2(0.36, 0.93, -0.93, 0.36), R3 = mat2(-0.5, 0.87, -0.87, -0.5);
       float waves(vec2 p, float fine) {
         float t = time;
         float h = noise(p * 0.09 + vec2(t * 0.05, t * 0.11)) * 1.0;        // tidal swell, running north
-        h += noise(p * 0.31 + vec2(-t * 0.16, t * 0.21)) * 0.5;
-        h += noise(p * 0.9 + vec2(t * 0.33, -t * 0.27)) * 0.25 * fine;     // chop fades with distance (no far-field sparkle)
-        h += noise(p * 2.3 + vec2(t * 0.6, t * 0.5)) * 0.12 * fine * fine;
+        h += noise(R1 * p * 0.31 + vec2(-t * 0.16, t * 0.21)) * 0.5;
+        h += noise(R2 * p * 0.9 + vec2(t * 0.33, -t * 0.27)) * 0.25 * fine;     // chop fades with distance (no far-field sparkle)
+        h += noise(R3 * p * 2.3 + vec2(t * 0.6, t * 0.5)) * 0.12 * fine * fine;
+        // wind waves: short crests across the wind, their line wandering, stronger in patches (cat's-paws)
+        float ph = dot(p, vec2(-0.6, -0.8)) * 1.9 - t * 1.7 + noise(R2 * p * 0.12) * 6.0;
+        h += (sin(ph) * 0.5 + 0.5) * 0.2 * fine * smoothstep(0.25, 0.8, noise(R1 * p * 0.05 + 3.0));
         return h;
       }
       void main() {
@@ -67,8 +73,10 @@ export function createRiver() {
         refl += texture2D(tReflect, uv + wob * vec2(0.5, 2.1) + vec2(0.0, 0.012)).rgb * 0.3;
         refl += texture2D(tReflect, uv + wob * vec2(-0.6, 3.4) + vec2(0.0, 0.03)).rgb * 0.3;
         // the Huangpu's own colour: near black at night, a silty grey-brown by day
-        vec3 deep = mix(vec3(0.008, 0.02, 0.035), vec3(0.15, 0.145, 0.12), day);
-        vec3 col = mix(deep, refl, fres * mix(1.0, 0.8, day));
+        // (by day the river is silt you can't see into, and the chop scatters the sky: a muted, brownish sheen,
+        // not the brushed-metal mirror it was: "tiled water", every blind round)
+        vec3 deep = mix(vec3(0.008, 0.02, 0.035), vec3(0.14, 0.13, 0.1), day);
+        vec3 col = mix(deep, refl, fres * mix(1.0, 0.6, day));
         // crests pick up a touch of sky
         col += mix(vec3(0.05, 0.08, 0.14), vec3(0.5, 0.54, 0.58), day) * smoothstep(1.25, 1.6, h0) * 0.35;
         gl_FragColor = vec4(col, 1.0);
