@@ -8,6 +8,7 @@
 //   - world-space anchors at the chest and both hands for props (pouch, umbrella, phone).
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { retryAsset } from '../engine/assetRetry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { createSprings } from './springs.js';
@@ -1247,9 +1248,12 @@ export function swapHead(avatar, headScene, { drop = ['Bip01_Head'], tint = null
 // the family) load without normal maps and with their hair and lashes texture at 512: about 15 MB
 // less each on the GPU (docs/living-city-architecture.md D5); flatter cloth up close, the same at 5 m
 export async function loadPeople(base = './people/', { lean = false, extras = true } = {}) {
-  const res = await fetch(`${base}people.json`);
-  if (!res.ok) throw new Error(`people manifest: ${res.status}`);
-  const manifest = await res.json();
+  const manifest = await retryAsset(async () => {
+    const res = await fetch(`${base}people.json`);
+    if (!res.ok) throw Object.assign(new Error(`people manifest: ${res.status}`), { response: res });
+    return res.json();
+  });
+  const model = (loader, file) => retryAsset(() => loader.loadAsync(base + file));
   // the crowd's extra bodies (extra: true, 2026-11-27) stay at home on Crowds Low: ~30 MB less to load
   if (!extras) for (const r of Object.keys(manifest.cast)) if (manifest.cast[r].extra) delete manifest.cast[r];
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -1267,7 +1271,7 @@ export async function loadPeople(base = './people/', { lean = false, extras = tr
       // the body and its replacement head download side by side (the head used to wait for the body)
       const lightweight = lean && !c.named && !['lin', 'su', 'player', 'dad'].includes(role);
       const bodyLoader = lightweight ? leanLoader : loader;
-      const [body, head] = await Promise.all([bodyLoader.loadAsync(base + c.file), c.head ? loader.loadAsync(base + c.head) : null]);
+      const [body, head] = await Promise.all([model(bodyLoader, c.file), c.head ? model(loader, c.head) : null]);
       avatars[role] = body.scene;
       mergeByMaterial(avatars[role]);
       if (lightweight) {
@@ -1279,7 +1283,7 @@ export async function loadPeople(base = './people/', { lean = false, extras = tr
       // the children's rig is the same Biped, named Bip02: rename it so the shared clips bind to it
       if (c.child) avatars[role].traverse((o) => { if (o.name.startsWith('Bip02')) o.name = o.name.replace('Bip02', 'Bip01'); });
     }),
-    ...Object.entries(manifest.clips).map(async ([sex, c]) => { clips[sex] = (await loader.loadAsync(base + c.file)).animations; }),
+    ...Object.entries(manifest.clips).map(async ([sex, c]) => { clips[sex] = (await model(loader, c.file)).animations; }),
   ]);
   // which hand each skeleton's umbrella clip raises (measured, not assumed)
   const umbrellaHand = {};
