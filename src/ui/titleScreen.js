@@ -18,7 +18,7 @@ export function createTitleScreen() {
   const rv = root.querySelector('.gauge .rv'), rk = root.querySelector('.gauge .rk');
   const pctEl = document.getElementById('load-pct');
   const ctx = canvas.getContext('2d');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
 
   // ---- loading progress: real asset counts where three.js reports them, a patient creep otherwise ----
   const t0 = performance.now();
@@ -122,11 +122,13 @@ export function createTitleScreen() {
 
   let last = performance.now(), raf = 0, lastTide = 0;
   function finish() { shown = 1; done = true; lastTide = performance.now(); setLine(1); label(); root.classList.add('loaded'); }
-  new MutationObserver(label).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  const language = new MutationObserver(label);
+  language.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   const frame = (now) => {
     raf = requestAnimationFrame(frame);
     if (root.classList.contains('hidden')) { stop(); return; }
-    const dt = Math.min(0.05, (now - last) / 1000); last = now; const t = now / 1000;
+    const still = motion.matches;
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; const t = still ? 0 : now / 1000;
     // the loading line eases towards where loading is
     if (!done) {
       const tg = target(); shown += (tg - shown) * Math.min(1, dt * (ready ? 5 : 2.5));
@@ -137,8 +139,8 @@ export function createTitleScreen() {
     ctx.globalCompositeOperation = 'lighter';
     for (const [x, y, r] of LAMPS) radial(x, y, r * (1 + 0.06 * Math.sin(t * 1.3 + x)), '255,214,150', 0.22 + 0.06 * Math.sin(t * 0.9 + y));
     for (const [x, y, r, rgb] of NEON) radial(x, y, r, rgb, 0.18 + 0.14 * (0.5 + 0.5 * Math.sin(t * 1.1 + x * 0.01)));
-    if (spots.length) {
-      while (glints.length < (still ? 0 : 170)) glints.push(spawn({}));
+    if (!still && spots.length) {
+      while (glints.length < 170) glints.push(spawn({}));
       ctx.lineCap = 'round';
       for (const g of glints) {
         g.t += dt; if (g.t > g.life) spawn(g);
@@ -150,13 +152,13 @@ export function createTitleScreen() {
     }
     ctx.globalCompositeOperation = 'source-over';
   };
-  const stop = () => { cancelAnimationFrame(raf); raf = 0; removeEventListener('resize', resize); detach(); };
+  const stop = () => { cancelAnimationFrame(raf); raf = 0; language.disconnect(); removeEventListener('resize', resize); detach(); };
   raf = requestAnimationFrame(frame);
 
   return {
     track,
     // the city has loaded: fill the line, flare, bring the card in
-    ready() { ready = true; root.classList.remove('loading'); if (still) finish(); },
+    ready() { ready = true; root.classList.remove('loading'); if (motion.matches) finish(); },
     fail() { root.classList.remove('loading'); root.classList.add('failed'); finish(); stop(); },
   };
 }

@@ -1,6 +1,7 @@
 // DOM overlay: entry card, prompt, toasts. Deliberately tiny. One language at a time (ui/i18n.js):
 // pass { zh, en } pairs; the chosen one is shown.
 import { t, tr, getLang, onLang, applyStatic } from './i18n.js';
+import { menuOpen } from './menu.js';
 const $ = (id) => document.getElementById(id);
 
 export function createHud() {
@@ -17,11 +18,11 @@ export function createHud() {
   // ---- one thing at a time: the titles (the chapter, the place, the quest and achievement banners) go
   // through a queue, each up only once the one before has dissolved; while it runs (and through the opening)
   // the toasts and the phone's banners wait and the quest panel and minimap stay out of the way ----
-  let opening = false, busy = false, startAt = 0;
+  let opening = false, busy = false, startAt = 0, talking = false;
   const queue = [], held = [];
   const GAP = 500;
   function pump() {
-    if (busy || performance.now() < startAt) return;
+    if (busy || talking || performance.now() < startAt) return;
     if (!queue.length) {
       if (opening) { opening = false; document.body.classList.remove('opening'); setTimeout(release, 1400); }
       else release();
@@ -30,9 +31,17 @@ export function createHud() {
     queue.sort((a, b) => a.prio - b.prio || a.n - b.n);
     const it = queue.shift(); busy = true; document.body.classList.add('titling');
     it.show();
-    setTimeout(() => { it.hide(); setTimeout(() => { busy = false; document.body.classList.remove('titling'); pump(); }, (it.fade || 1600) + GAP); }, it.dur);
+    setTimeout(() => {
+      it.hide();
+      if (talking) queue.unshift(it);
+      setTimeout(() => { busy = false; document.body.classList.remove('titling'); pump(); }, (it.fade || 1600) + GAP);
+    }, it.dur);
   }
   function release() { while (!busy && !opening && !queue.length && held.length) held.shift()(); }
+  function timeThought() {
+    clearTimeout(thoughtTimer);
+    if (!talking) thoughtTimer = setTimeout(() => $('thought').classList.remove('on'), 9000);
+  }
   let seqN = 0;
   setInterval(pump, 250);
   const quiet = () => busy || opening || queue.length > 0;
@@ -42,11 +51,11 @@ export function createHud() {
     get quiet() { return !quiet(); },
     // something that should wait for the titles to finish (a toast, a phone banner)
     whenQuiet(fn) { if (!quiet()) fn(); else held.push(fn); },
-    ready(time) { if (time && $('entry-time')) $('entry-time').textContent = time; const b = $('begin'); isReady = true; b.disabled = false; b.removeAttribute('data-t'); b.textContent = t('begin'); b.focus(); },
+    ready(time) { if (time && $('entry-time')) $('entry-time').textContent = time; const b = $('begin'); isReady = true; b.disabled = false; b.removeAttribute('data-t'); b.textContent = t('begin'); if (!menuOpen() && document.activeElement === document.body) b.focus({ preventScroll: true }); },
     fail(err) { $('begin').removeAttribute('data-t'); $('begin').textContent = t('failed'); console.error(err); },
     begin(time) {
       placeTime = time || null; placeSub();
-      $('entry').classList.add('leaving'); $('hud').classList.remove('hidden');
+      $('entry').inert = true; $('entry').classList.add('leaving'); $('hud').classList.remove('hidden');
       setTimeout(() => $('entry').classList.add('hidden'), 1500);
       // the opening, one title at a time: the chapter (world/yearWorld.js, centred) first, then the place
       // name and the quest banner once it has dissolved
@@ -106,7 +115,7 @@ export function createHud() {
     },
     thought(zh, en) {
       const el = $('thought'); el.textContent = getLang() === 'zh' ? zh : en; el.classList.add('on');
-      clearTimeout(thoughtTimer); thoughtTimer = setTimeout(() => el.classList.remove('on'), 9000);
+      timeThought();
     },
     subtitle(on, { speaker = '', text = '', source = '', interacting = false, showText = true, choices = null } = {}) {
       const key = `${!!on}|${!!interacting}|${!!showText}|${choices ? choices.index : '-'}|${speaker}|${source}|${text}`;
@@ -115,12 +124,20 @@ export function createHud() {
       const el = $('subtitle');
       el.classList.toggle('on', !!on);
       $('hud').classList.toggle('sub-on', !!on);                 // the thought line moves up out of its way
+      if (talking !== !!interacting) {
+        talking = !!interacting;
+        $('hud').classList.toggle('in-dialogue', talking);
+        if ($('thought').classList.contains('on')) timeThought();
+        if (!talking) pump();
+      }
       el.classList.toggle('interacting', !!interacting);
       if (!on) return;
       $('sub-speaker').textContent = speaker;
       $('sub-source').textContent = source;
       const textEl = $('sub-text');
-      textEl.textContent = showText ? text : '';
+      // Preserve the decorated line and its running highlight as the answer changes.
+      const line = showText ? text : '';
+      if (textEl.textContent !== line) textEl.textContent = line;
       textEl.classList.toggle('hidden', !showText || !text);
       const opts = $('sub-options'), choosing = !!(interacting && choices);
       $('sub-exit').classList.toggle('hidden', !interacting || choosing);

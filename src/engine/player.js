@@ -9,9 +9,11 @@ const SENS = 0.0021, PITCH_LIMIT = 1.45;
 const KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', ShiftLeft: 'run', ShiftRight: 'run' };
 
 export function createPlayer(camera, dom) {
+  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const body = createBody();
   const input = { f: false, b: false, l: false, r: false, run: false };
   const p = {
+    get reducedMotion() { return !!motion?.matches; },
     body, input, yaw: L.spawn.yaw, pitch: 0.06, enabled: false,
     onStep: null,          // (surface, running) => void
     stride: 0, bob: 0,
@@ -22,10 +24,13 @@ export function createPlayer(camera, dom) {
   let prevYaw = p.yaw, prevFwd = 0;
 
   let jumpQueued = false;
-  window.addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && p.enabled) jumpQueued = true; }
+  window.addEventListener('keydown', (e) => {
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (e.code === 'Space' && e.target.closest?.('button')) return;
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat && p.enabled) jumpQueued = true; }
     const k = KEYS[e.code]; if (k) { input[k] = true; if (e.code.startsWith('Arrow')) e.preventDefault(); } });
   window.addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) input[k] = false; });
-  window.addEventListener('blur', () => { for (const k in input) input[k] = false; });
+  window.addEventListener('blur', () => p.clearInput());
 
   let dragging = false;
   dom.addEventListener('mousedown', () => { dragging = true; });
@@ -66,7 +71,7 @@ export function createPlayer(camera, dom) {
     const before = p.stride;
     if (!bike) p.stride += cadence(speed) * dt;                                // (on a bike: no footfalls, hardly a bob)
     if (Math.floor(p.stride + 0.25) !== Math.floor(before + 0.25) && speed > 0.6 && p.onStep) p.onStep(surfaceAt(body.x, body.z), speed > WALK_SPEED * 1.3, false);
-    p.bob += ((bike ? 0.1 : Math.min(1, speed / WALK_SPEED)) - p.bob) * Math.min(1, dt * 8);
+    p.bob += ((bike ? 0.1 : Math.min(1, speed / WALK_SPEED)) - p.bob) * (1 - Math.exp(-8 * dt));
     let yawRate = 0, accel = 0;
     if (dt > 0) {
       let d = p.yaw - prevYaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
@@ -74,7 +79,7 @@ export function createPlayer(camera, dom) {
     }
     prevYaw = p.yaw; prevFwd = p.forward;
     const h = updateHead(p.head, dt, {
-      stride: p.stride, speed: bike ? speed * 0.12 : speed, walk: WALK_SPEED, run: RUN_SPEED, lateral: p.lateral, forwardAccel: bike ? accel * 0.3 : accel,
+      reducedMotion: p.reducedMotion, stride: p.stride, speed: bike ? speed * 0.12 : speed, walk: WALK_SPEED, run: RUN_SPEED, lateral: p.lateral, forwardAccel: bike ? accel * 0.3 : accel,
       yawRate, impact: body.impact, breath: st.breath, breathEnv: p.breathEnv ?? null, winded: st.winded > 0, air: body.air,
     });
     // offsets are in the view's frame (yaw only): x right, z forward
@@ -84,7 +89,7 @@ export function createPlayer(camera, dom) {
   };
   // Forget held movement / a queued jump (entering or leaving an interaction): keys still held
   // come back through the OS key-repeat, so nothing sticks and nothing carries over silently.
-  p.clearInput = () => { for (const k in input) input[k] = false; jumpQueued = false; };
+  p.clearInput = () => { for (const k in input) input[k] = false; jumpQueued = false; dragging = false; };
   // y: the floor to put you on (an upper storey); omitted, the street
   p.teleport = (x, z, yaw = p.yaw, pitch = p.pitch, y) => {
     body.x = x; body.z = z; body.vx = body.vz = 0; body.vy = 0; body.air = false; body.y = groundHeight(x, z, y);
