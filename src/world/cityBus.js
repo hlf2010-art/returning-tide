@@ -270,6 +270,17 @@ function shared(spec) {
     clearcoat: 1, clearcoatMap: coat, clearcoatRoughness: 0.32, clearcoatRoughnessMap: coat, envMapIntensity: 1.2,
   });
   paint.name = 'bus-paint';
+  // Subpixel bevels can have degenerate bump derivatives. A single NaN
+  // here propagates across the environment's rough mips and then bloom.
+  paint.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (any(isnan(normal)) || any(isinf(normal))) normal = nonPerturbedNormal;`)
+      .replace('#include <opaque_fragment>', `
+        if (any(greaterThanEqual(floatBitsToUint(abs(outgoingLight)), uvec3(0x7f800000u)))) outgoingLight = diffuseColor.rgb;
+        #include <opaque_fragment>`);
+  };
+  paint.customProgramCacheKey = () => 'bus-paint-finite';
   const rubber = new THREE.MeshStandardMaterial({ color: 0x0f1011, roughness: 0.82, metalness: 0, envMapIntensity: 0.5, name: 'bus-rubber' });
   const glassOpts = { color: 0xffffff, transparent: true, depthWrite: false, roughness: 0.03, metalness: 0, envMapIntensity: 2.2, side: THREE.DoubleSide };
   const glass = new THREE.MeshStandardMaterial({ ...glassOpts, map: fritTexture('pane'), name: 'bus-glass' });

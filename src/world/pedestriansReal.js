@@ -3,9 +3,9 @@
 import { twoBone } from './driverPose.js';
 import { cup as makeCup, holdCup } from './cups.js';
 import * as THREE from 'three';
+import { footContacts } from './footContacts.js';
 import { groundHeight } from './layout.js';
 import { createPerson } from './people.js';
-import { contactShadow } from './contactShadow.js';
 import { addGlasses } from './glasses.js';
 import { createFace } from './face.js';
 import { canopyGeometry } from './umbrella.js';
@@ -109,10 +109,10 @@ export function holdPhone(phone, person, yaw) {
 export function createRealPedestrians(simPeds, people) {
   const group = new THREE.Group(); group.name = 'crossing-pedestrians';
   const _e = new THREE.Euler(), _q = new THREE.Quaternion();
+  const contacts = footContacts(group, simPeds.length);
   const list = simPeds.map((p) => {
     const person = createPerson(people, p.id);
     person.root.name = `person-${p.id}`;
-    contactShadow(person.root, 0, 0, 0, 0.46, 0.62, 0.36).raycast = () => {};   // (their feet on the ground in any weather)
     const umb = new THREE.Group(); umb.name = `umbrella-${p.id}`; umb.visible = false;
     const shaft = new THREE.Mesh(shaftGeo, std({ color: 0x1a1a1a, roughness: 0.5 })); shaft.position.y = 0.46;
     const canopy = new THREE.Mesh(canopyGeo, std({ color: UMB_COLORS[p.id] || 0x202024, roughness: 0.45, side: THREE.DoubleSide })); canopy.position.y = 0.95;
@@ -133,6 +133,7 @@ export function createRealPedestrians(simPeds, people) {
     group,
     people: list.map((l) => l.person),
     update(sim, dt, camPos = null) {
+      contacts.begin();
       for (let i = 0; i < list.length; i++) {
         const { person, umb, canopy, phone, scr, cup, face, look } = list[i], p = sim[i], r = person.root;
         r.visible = !p.hidden;
@@ -162,6 +163,7 @@ export function createRealPedestrians(simPeds, people) {
         const fp = p.flinch ? flinchPose(p.flinch) : null;                      // a bump: shoulder back, lean away, a glance
         person.setFlinch(fp);
         person.update(dt, (fp && fp.look) || p.faceTo || p.gaze);              // heads follow a sight while passing it
+        contacts.add(person);
         if (p.photo) raisePhone(person, p.photo.of ? p.faceTo : null, r.rotation.y);
         if (camPos && r.position.distanceToSquared(camPos) < 400) {           // faces only matter up close
           if (p.faceTo) look.set(p.faceTo[0], r.position.y + 1.55, p.faceTo[1]);

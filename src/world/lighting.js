@@ -211,19 +211,33 @@ export function createLighting(scene, lanterns, extra = []) {
 // renders with a stand-in environment of the same size whose strength is zero: the picture is the same
 // (zero adds nothing) and its shaders are the very ones the game's frames then use.
 const ENV_SIZE = 256;
-export function captureEnvironment(renderer, scene) {
+export function captureEnvironment(renderer, scene, traffic = []) {
   const rt = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType });
   const cam = new THREE.CubeCamera(0.5, 4000, rt);
   cam.position.set(13, L.deckY + 5.5, 14);
   const pmrem = new THREE.PMREMGenerator(renderer);
   let standIn = null;
   if (!scene.environment) {
-    const blank = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType });
-    standIn = pmrem.fromCubemap(blank.texture); blank.dispose();
+    // Filtering black gives black. Allocate zeroed storage with Three r187's
+    // PMREM layout (down to 8 px) instead of rendering 42 empty cube faces.
+    standIn = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { depthBuffer: false });
+    for (let size = ENV_SIZE; size >= 8; size /= 2) {
+      standIn.texture.mipmaps.push({ width: size, height: size });
+    }
+    standIn.texture.isPMREMTexture = true;
+    renderer.initRenderTarget(standIn);
     scene.environment = standIn.texture;
   }
   if (standIn) scene.environmentIntensity = 0;
-  cam.update(renderer, scene);
+  // Do not bake moving traffic into the reflection. During boot unplaced
+  // buses overlap at the origin and can poison the entire filtered cube.
+  const visible = traffic.filter(group => group.visible);
+  for (const group of visible) group.visible = false;
+  try {
+    cam.update(renderer, scene);
+  } finally {
+    for (const group of visible) group.visible = true;
+  }
   const env = pmrem.fromCubemap(rt.texture).texture;
   scene.environment = env; scene.environmentIntensity = 0.9;
   rt.dispose(); pmrem.dispose(); if (standIn) standIn.dispose();

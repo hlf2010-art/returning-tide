@@ -9,7 +9,11 @@ import { createManner } from '../src/world/shops.js';
 import { createAiaLife } from '../src/world/aiaLife.js';
 import { createTrees } from '../src/world/trees.js';
 import { createRiver } from '../src/world/river.js';
-import { createLighting } from '../src/world/lighting.js';
+import { createSkyline } from '../src/world/skyline.js';
+import { createSky } from '../src/world/sky.js';
+import { applyDayNight } from '../src/world/dayNight.js';
+import { todState } from '../src/engine/timeOfDay.js';
+import { captureEnvironment, createLighting } from '../src/world/lighting.js';
 import { createRenderer } from '../src/engine/renderer.js';
 import { scheduleSpotShadows, viewFrustum } from '../src/engine/renderBudget.js';
 
@@ -102,6 +106,40 @@ try {
   check(simulate(120, 125, true) === reduced, 'Pause should preserve resolution');
   check(simulate(520, 33) === original && app.drop === 0, 'Stable frames should restore resolution');
   results.pixels = [original, reduced, original];
+  const far = new THREE.Scene(), sky = createSky(), skyline = createSkyline();
+  const traffic = new THREE.Group(), parked = new THREE.Group();
+  parked.visible = false;
+  far.add(sky.mesh, skyline.group, traffic, parked);
+  const setHour = hour => {
+    const time = todState(hour * 60);
+    applyDayNight(time);
+    sky.setTime(time);
+    skyline.setTime(time);
+    skyline.update(0);
+  };
+  setHour(15);
+  let layout, faces = 0;
+  far.onBeforeRender = () => {
+    check(!traffic.visible && !parked.visible, 'Vehicles in reflection probe');
+    layout = far.environment.mipmaps.map(level => level.width);
+    faces++;
+  };
+  const env = captureEnvironment(r, far, [traffic, parked]);
+  far.onBeforeRender = () => {};
+  check(faces === 6 && traffic.visible && !parked.visible, 'Probe or visibility restoration');
+  check(layout.join() === env.mipmaps.map(level => level.width).join(), 'Stand-in PMREM layout');
+  camera.position.set(-20, 1.7, 3.5);
+  camera.rotation.set(0.25, -Math.PI / 2, 0, 'YXZ');
+  results.skyline = [];
+  for (const hour of [8, 15, 17.7, 20]) {
+    setHour(hour);
+    r.info.reset();
+    r.render(far, camera);
+    const { calls, triangles } = r.info.render;
+    check(calls > 0 && triangles > 0 && r.getContext().getError() === 0, 'Skyline rendering');
+    results.skyline.push({ hour, calls, triangles });
+  }
+  env.dispose();
   output.textContent = 'PASS\n' + JSON.stringify(results, null, 2);
 } catch (error) {
   output.textContent = 'FAIL ' + error.message;

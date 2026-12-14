@@ -6,6 +6,7 @@ import { Batch } from './geo.js';
 import { makeCanvas, tex, rng, FONT } from './canvas.js';
 import { REFLECT_LAYER } from './sky.js';
 import { TOD, asLight, glassByDay } from './dayNight.js';
+import { bankBuildings, bankTrees, bankWall, createBankCladding } from './bankDay.js';
 
 const SHORE_X = 470;           // Pudong river wall
 export const PEARL = { x: 640, z: -42 };
@@ -244,9 +245,9 @@ function buildPearl(group) {
   // Bund and the river), the panels break them up, a clear coat adds the sharp sheen on top, and
   // the lattice glows from inside.
   const pink = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(1.0, 0.36, 0.78), metalness: 0.85, roughness: 1, roughnessMap: P.roughness,
-    normalMap: P.normal, normalScale: new THREE.Vector2(1, 1),
-    clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 2.2,
+    color: new THREE.Color(0.45, 0.135, 0.193), metalness: 0.64, roughness: 1, roughnessMap: P.roughness,
+    normalMap: P.normal, normalScale: new THREE.Vector2(0.32, 0.32),
+    clearcoat: 0.36, clearcoatRoughness: 0.26, envMapIntensity: 1.1,
     emissive: new THREE.Color(1, 1, 1), emissiveMap: P.glow, emissiveIntensity: 1.5,
   });
   pink.name = 'pearl-glass';
@@ -258,16 +259,38 @@ function buildPearl(group) {
   const { x, z } = PEARL;
   const sph = (r, y, seg = 48) => spheres.add(new THREE.SphereGeometry(r, seg, Math.floor(seg * 0.6)), { x, y, z });
   sph(25, 93); sph(22.5, 272); sph(8, 342, 28);
+  // Observation decks interrupt the pink glazing. Their overhanging silver
+  // lips and the recessed windows read even when the lattice is subpixel.
+  const windows = new Batch();
+  for (const [height, radius] of [[93, 25], [272, 22.5]]) {
+    for (const sign of [-1, 1]) {
+      const deck = height + sign * radius * 0.49;
+      // Keep the deck lips on the sphere. A constant radius right across
+      // the band cuts off the curved silhouette when seen from below.
+      const radiusAt = dy => Math.sqrt(radius ** 2 - (deck + dy - height) ** 2);
+      windows.cyl(x, deck - .83, z, radiusAt(.83)+.12, radiusAt(-.83)+.12, 1.66, 48);
+      for (const dy of [-1.14,.82]) mast.cyl(x, deck + dy, z, radiusAt(dy+.32)+.24, radiusAt(dy)+.24, .32, 48);
+    }
+    mast.cyl(x, height - radius, z, radius * 0.69, radius * 0.42, radius * 0.24, 36);
+  }
+  group.add(windows.mesh(glassByDay(new THREE.MeshBasicMaterial({ color: 0x2c2233 }), [0.045, 0.063, 0.089]), 'pearl-decks'));
   // three main columns with the five small spheres strung between the big ones
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI * 2 + 0.5, cx = x + Math.cos(a) * 7.5, cz = z + Math.sin(a) * 7.5;
     struct.cyl(cx, 0, cz, 4.5, 4.5, 262, 20);
+    for (let k = 0; k < 5; k++) mast.cyl(cx, 127 + k * 24, cz, 5.1, 5.1, 1.8, 12);
     // raking struts from the ground up into the lower sphere
     const g = new THREE.CylinderGeometry(3.4, 3.4, 110, 16);
     g.rotateZ(0.6); g.rotateY(-a);
+    mast.cyl(x + Math.cos(a) * 36, 41, z + Math.sin(a) * 36, 4.4, 4.4, 2.2, 16);
     struct.add(g, { x: x + Math.cos(a) * 36, y: 42, z: z + Math.sin(a) * 36 });
   }
-  for (let k = 0; k < 5; k++) spheres.add(new THREE.SphereGeometry(6.5, 24, 16), { x, y: 128 + k * 24, z });
+  for (let k = 0; k < 5; k++) {
+    const y = 128 + k * 24;
+    spheres.add(new THREE.SphereGeometry(6.5, 24, 16), { x, y, z });
+    mast.cyl(x, y+1.9, z, 6.1, 7.3, 2.7, 24);
+    struct.cyl(x, y-4.4, z, 7.2, 5.8, 2.6, 24);
+  }
   struct.cyl(x, 0, z, 30, 34, 10, 32);                 // podium
   struct.cyl(x, 292, z, 5.5, 8, 44, 20);               // upper shaft
   mast.cyl(x, 349, z, 0.8, 3.2, 119, 10);              // antenna mast -> 468 m
@@ -315,7 +338,8 @@ function buildShanghaiTower(group, x, z) {
     pts.push(x + Math.cos(a) * rad * lobe * 1.02, t * H, z + Math.sin(a) * rad * lobe * 1.02);
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  group.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(2.6, 2.5, 2.3), size: 2.2, sizeAttenuation: false })));
+  group.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(2.6, 2.5, 2.3), size: 2.2,
+    sizeAttenuation: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
   // the crown's message band, facing the Bund, scrolling
   const tk = tickerTexture('WELCOME TO SHANGHAI   ·   欢迎来到上海   ·   ');
   const arc = 1.9, rad = 31.5, bandH = 22;
@@ -392,7 +416,7 @@ function buildJinMao(group, x, z) {
 }
 
 function ledTexture() {
-  // a building-sized LED screen, 56 m x 72 m: the image drawn small in the screen's own proportions,
+  // a building-sized LED screen: the image drawn small in the screen's own proportions,
   // then shown as a grid of round pixels with dark gaps between, a slight brightness falloff at the
   // edges, so it reads as a screen in the façade (and the letters aren't stretched)
   const SW = 112, SH = 144;
@@ -603,7 +627,9 @@ export function createSkyline() {
   const A = new Batch(), B = new Batch(), dark = new Batch(), accents = new Batch();
 
   // (each landmark's meshes are remembered: up close, world/lujiazui.js puts the three supertalls where they really stand)
-  const landmarks = {}, HOME = { jinmao: [800, 205], swfc: [935, 285], tower: [860, 395] };
+  // From the Bund the Pearl stands much closer to the river than the
+  // supertalls. Leave their surveyed walkable-district positions untouched.
+  const landmarks = {}, HOME = { jinmao: [935, 201], swfc: [1070, 314], tower: [1080, 446] };
   const part = (name, fn) => { const n = group.children.length, out = fn(); landmarks[name] = group.children.slice(n); return out; };
   const pearlMat = part('pearl', () => buildPearl(group));
   part('jinmao', () => buildJinMao(group, ...HOME.jinmao));
@@ -614,8 +640,8 @@ export function createSkyline() {
   const anchors = [
     // x, z, w, d, h
     [520, -330, 60, 40, 150], [560, -250, 46, 46, 110], [515, -170, 70, 36, 46],
-    [545, 70, 50, 44, 185], [520, 150, 44, 44, 110], [600, 120, 40, 40, 150],
-    [690, 12, 44, 44, 205], [740, -70, 50, 50, 230], [760, -170, 46, 46, 200],
+    [545, 70, 50, 44, 134], [520, 150, 44, 44, 110], [600, 120, 40, 40, 150],
+    [600, 341, 44, 55, 185], [740, -70, 50, 50, 230], [760, -170, 46, 46, 200],
     [700, 300, 46, 42, 165], [640, 250, 40, 40, 130], [560, 300, 60, 40, 95],
     [720, 420, 50, 50, 240], [600, 470, 54, 46, 190], [530, 430, 60, 36, 90],
     [840, -40, 56, 56, 260], [900, -180, 50, 50, 280], [820, -300, 54, 54, 220],
@@ -676,8 +702,21 @@ export function createSkyline() {
   // the media pavilion at the Pearl's foot: blue veins crawling over violet LED (photo: under the Pearl)
   metreTower(M.media, 578, 6, 34, 46, 40, 0, r);
   // low riverside: tree line, river wall, the convention centre with its two globes
-  dark.box(SHORE_X + 20, -3, 0, 60, 9, 2400);
-  dark.box(SHORE_X + 30, 6, 0, 30, 9, 2400);
+  group.add(bankWall(SHORE_X), bankTrees(SHORE_X));
+  const random = rng(716);
+  for (let z = -1150; z < 1150; z += 14 + 35 * random()) {
+    if (Math.sin(z * .024) > .65) tower(B, SHORE_X+24, z, 14, 16, 6 + random()*7, random, 4);
+  }
+  const quay = new Batch();
+  for (let z = -1020; z < 1020; z+=26) {
+    const landing = Math.sin(z*.034)>.48;
+    quay.box(464, 1.68, z, 12, .48, 26);
+    if (landing) {
+      quay.box(464, 4.95, z, 12.2, .38, 26);
+      for (let n = -12; n < 13; n+=6) quay.cyl(459, -.18, z+n, .45, .49, 5.18, 5);
+    }
+  }
+  group.add(quay.mesh(new THREE.MeshLambertMaterial({color:0xc4bfb5}), 'pudong-quays'));
   tower(B, 560, -120, 40, 150, 34, r);
   const globes = new Batch();
   for (const gz of [-185, -55]) globes.add(new THREE.SphereGeometry(24, 20, 14), { x: 545, y: 30, z: gz });
@@ -695,10 +734,12 @@ export function createSkyline() {
   const pts = [];
   for (let z = -1100; z < 1100; z += 14) pts.push(SHORE_X + 2, 5.5, z + r() * 4);
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  group.add(new THREE.Points(pg, new THREE.PointsMaterial({ color: new THREE.Color(2.2, 1.7, 1.0), size: 3.2, sizeAttenuation: false })));
+  const lamps = new THREE.PointsMaterial({ color: new THREE.Color(2.2, 1.7, 1.0), size: 2.3, sizeAttenuation: false, transparent: true, depthWrite: false });
+  group.add(new THREE.Points(pg, lamps));
   // the big LED wall on a riverfront tower
-  const led = new THREE.Mesh(new THREE.PlaneGeometry(56, 72), basic(ledTexture(), 1.5));
-  led.position.set(545 - 25.4, 140, 70); led.rotation.y = -Math.PI / 2;
+  const led = new THREE.Mesh(new THREE.PlaneGeometry(30, 40), basic(ledTexture(), 1.0));
+  led.material.transparent = true; led.material.depthWrite = false;
+  led.position.set(545 - 25.4, 86, 70); led.rotation.y = -Math.PI / 2;
   group.add(led);
 
   group.add(A.mesh(cool, 'towers-a'), B.mesh(warm, 'towers-b'));
@@ -717,6 +758,7 @@ export function createSkyline() {
   group.add(dark.mesh(new THREE.MeshBasicMaterial({ color: 0x0a0f18 }), 'shore'));
   group.add(accents.mesh(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 1.0, 1.5) }), 'accents'));
 
+  group.add(...bankBuildings(anchors));
   group.traverse((o) => { o.layers.enable(REFLECT_LAYER); o.matrixAutoUpdate = false; o.updateMatrix(); });
   // by day: the window atlases become hazy glass (each tower its own tint), the lit trims and names
   // dull fixtures, the far bank's lamps and the aircraft lights off; the LED walls are their own
@@ -727,6 +769,9 @@ export function createSkyline() {
   // the curtain wall's bays and floors in each atlas's own units (tower(): 3 m x 4 m cells, 64 to the
   // atlas; metreTower(): 16 bays across, 256 storeys up)
   const GRID = { 'towers-a': [64, 64], 'towers-b': [64, 64], 'towers-gold': [16, 256], 'towers-white': [16, 256], 'towers-violet': [16, 256], 'towers-green': [16, 256] };
+  const tiles = { 'towers-a': [1, 1], 'towers-b': [0, 0], 'towers-gold': [1, 0], 'towers-white': [0, 1], 'towers-violet': [0, 1], 'towers-green': [1, 1] };
+  const panels = { map: { value: null }, weight: { value: 0 } };
+  let requested = false;
   asLight(led.material, 'screens', 0.12);   // a big screen: on all day (7 am - 11 pm), not with the LED façades' evening show
   // by day a screen is no lamp: its picture is a fraction of the daylight on the tower round it, and its
   // dark glass mirrors the sky like the curtain wall does (at full night strength it hung in the haze like
@@ -742,10 +787,12 @@ export function createSkyline() {
     if (!o.material || o.material.userData.tod) return;
     const m = o.material;
     const gl = m.userData.glass || {};
-    if (m.isMeshBasicMaterial && !m.transparent && m.blending !== THREE.AdditiveBlending && (m.map || DAY_GLASS[o.name])) skylineGlass(m, gl.day || DAY_GLASS[o.name] || [0.3, 0.4, 0.52], gl.f0 ?? 0.2, { grid: gl.grid || GRID[o.name] });
+    if (m.isMeshBasicMaterial && !m.transparent && m.blending !== THREE.AdditiveBlending && (m.map || DAY_GLASS[o.name])) skylineGlass(m, gl.day || DAY_GLASS[o.name] || [0.3, 0.4, 0.52], gl.f0 ?? 0.2, { grid: gl.grid || GRID[o.name], panels, tile: tiles[o.name] });
     else if (m.isMeshBasicMaterial || m.isPointsMaterial) asLight(m, 'outline', 0.3);
   });
 
+  const cladding = createBankCladding(group);
+  let near = false, daylight = 0;
   // the Pearl's lattice changes colour through the evening: pink, violet, deep blue, magenta (as in the
   // photos), each held a while and blended across a few seconds
   const palette = [new THREE.Color(1, 1, 1), new THREE.Color(0.78, 0.72, 1.45), new THREE.Color(0.32, 0.58, 1.9), new THREE.Color(1.25, 0.7, 1.1)];
@@ -756,6 +803,8 @@ export function createSkyline() {
     // tower } as { x, z }) and the generic far towers are hidden: the district draws its own. Off:
     // exactly as built.
     setNear(on, at = {}) {
+      near = on;
+      cladding(daylight, near);
       const kept = new Set(Object.values(landmarks).flat());
       for (const o of group.children) if (!kept.has(o)) o.visible = !on;
       for (const k of Object.keys(HOME)) for (const o of landmarks[k]) {
@@ -764,7 +813,24 @@ export function createSkyline() {
       }
     },
     // the hour: the Pearl's show runs with the LED walls; late at night it holds a dim glow
-    setTime(st) { PEARL_LIGHT.value = Math.max(st.media, 0.35 * st.outline); },
+    setTime(st) {
+      daylight = st.daylight;
+      cladding(daylight, near);
+      PEARL_LIGHT.value = Math.max(st.media, 0.35 * st.outline);
+      // Daylight reflected by the glass washes out the LED pixels.
+      led.material.opacity = 1 - 0.92 * st.daylight;
+      lamps.opacity = 1 - st.daylight;
+      // One optional atlas for the whole daytime skyline. The title and
+      // evening skyline never wait on it. Procedural glazing is the fallback.
+      if (!requested && st.daylight > 0.05) {
+        requested = true;
+        new THREE.TextureLoader().load('/skyline/panels.webp', map => {
+          map.colorSpace = THREE.SRGBColorSpace;
+          panels.map.value = map;
+          panels.weight.value = 0.74;
+        });
+      }
+    },
     update(t) {
       const k = t / 24, i = Math.floor(k) % palette.length, f = THREE.MathUtils.smoothstep(k - Math.floor(k), 0.75, 1);
       pearlMat.emissive.lerpColors(palette[i], palette[(i + 1) % palette.length], f).multiplyScalar(PEARL_LIGHT.value);

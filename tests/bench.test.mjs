@@ -1,7 +1,12 @@
 // The benchmark's statistics and route (src/engine/bench.js). npm test.
-import { benchStats, benchAt, BENCH_ROUTE } from '../src/engine/bench.js';
+import { benchGap, benchStats, benchAt, BENCH_ROUTE } from '../src/engine/bench.js';
 let failed = 0;
 const ok = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) failed++; };
+const run = {};
+ok(!benchGap(run, 200, false) && benchGap(run, 2400, false) === 2200, 'keep long foreground stalls');
+ok(!benchGap(run, 2500, true) && !benchGap(run, 9000, false) && benchGap(run, 9016, false) === 16, 'discard background time and resume cleanly');
+ok(benchStats([...Array(19).fill(10), 1500]).p95ms === 10, 'P95 uses nearest rank');
+ok(benchStats([...Array(99).fill(10), 1500]).p99ms === 10, 'P99 and the slowest 1% are different statistics');
 const steady = benchStats(Array(600).fill(1000 / 60));
 ok(Math.abs(steady.avgFps - 60) < 0.01 && Math.abs(steady.low1 - 60) < 0.01, 'a steady 60: average 60, 1% low 60');
 const hitchy = benchStats([...Array(594).fill(10), ...Array(6).fill(50)]);

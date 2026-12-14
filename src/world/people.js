@@ -13,6 +13,7 @@ import { retryAsset } from '../engine/assetRetry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { createSprings } from './springs.js';
+import { peopleSurface } from './peopleSurface.js';
 import { shrink } from './texCap.js';
 import { PEOPLE_LAYER, PEOPLE_REFLECT_FAR } from './peopleReflect.js';
 
@@ -73,7 +74,7 @@ export function fixHair(root, tint = null) {
       h.customProgramCacheKey = () => 'hair-out';
       done.set(m, h);
     }
-    if (!o.geometry.userData.hairNormals) outwardNormals(o.geometry);
+    if (!o.geometry.userData.hairNormals) outwardNormals(o);
     o.material = done.get(m);
   });
   // the painted hair on the scalp (the shell under the cards) is part of the head material, which is as glossy
@@ -90,11 +91,27 @@ export function fixHair(root, tint = null) {
 
 // normals pointing away from the middle of the head (about 11 cm under the top of the hair, on its centre line):
 // the usual trick for hair cards, which then shade like the volume of hair rather than like flat strips
-function outwardNormals(geo) {
-  geo.computeBoundingBox();
-  const b = geo.boundingBox, cm = b.max.y - b.min.y > 5, c = new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y - (cm ? 11 : 0.11), (b.min.z + b.max.z) / 2);
-  const p = geo.attributes.position, n = new Float32Array(p.count * 3), v = new THREE.Vector3();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(c).normalize(); n[i * 3] = v.x; n[i * 3 + 1] = v.y; n[i * 3 + 2] = v.z; }
+function outwardNormals(mesh) {
+  // Rocketbox shares a position stream between the body and the cards,
+  // and its local up is Z. Find the crown in the upright, unscaled bind
+  // pose using only vertices actually referenced by this material.
+  mesh.updateWorldMatrix(true, false);
+  const geo = mesh.geometry, p = geo.attributes.position, indices = geo.index;
+  const b = new THREE.Box3(), v = new THREE.Vector3();
+  const count = indices ? indices.count : p.count;
+  if (!count) return;
+  for (let j = 0; j < count; j++) {
+    const i = indices ? indices.getX(j) : j;
+    b.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld));
+  }
+  const c = b.getCenter(new THREE.Vector3());
+  c.y = b.max.y - (b.max.x - b.min.x > 5 ? 11 : 0.11);
+  mesh.worldToLocal(c);
+  const n = new Float32Array(p.count * 3);
+  for (let j = 0; j < count; j++) {
+    const i = indices ? indices.getX(j) : j;
+    v.fromBufferAttribute(p, i).sub(c).normalize().toArray(n, 3 * i);
+  }
   geo.setAttribute('normal', new THREE.BufferAttribute(n, 3));
   geo.userData.hairNormals = true;
 }
@@ -816,6 +833,11 @@ function rotateBoneWorld(bone, qWorld) {   // bone's world rotation premultiplie
 export function reachArm(root, side, target, w, pole = null) {
   if (!target || w <= 0.001) return;
   const up = root.getObjectByName(`Bip01_${side}_UpperArm`), fo = root.getObjectByName(`Bip01_${side}_Forearm`), ha = root.getObjectByName(`Bip01_${side}_Hand`);
+  reachJoint(up, fo, ha, target, w, pole);
+}
+
+// Also used to plant a shoe while a standing character pivots.
+export function reachJoint(up, fo, ha, target, w, pole = null) {
   if (!up || !fo || !ha) return;
   const { s, e, h, t, a, b, n, q } = _ik;
   _ik.keep.copy(up.quaternion); _ik.keep2.copy(fo.quaternion);
@@ -1280,6 +1302,7 @@ export async function loadPeople(base = './people/', { lean = false, extras = tr
       }
       fixHair(avatars[role], c.hairTint || null);
       if (head) swapHead(avatars[role], head.scene, { tint: c.headTint || null, keepHair: !!c.keepHair, tone: c.skinTone || null, hairLum: c.hairLum || 0.42, conform: c.conformNeck !== false });
+      if (!head && !c.child) peopleSurface(avatars[role], role);
       if (c.cleanSpecks) cleanSpecks(avatars[role]);
       // the children's rig is the same Biped, named Bip02: rename it so the shared clips bind to it
       if (c.child) avatars[role].traverse((o) => { if (o.name.startsWith('Bip02')) o.name = o.name.replace('Bip02', 'Bip01'); });
@@ -1533,7 +1556,7 @@ export function createPerson(people, role) {
     // speed (m/s) drives walk / jog playback so the stride matches the ground
     setGait(speed) { blend.setGait(speed, speeds); },
     // look: world [x, z] to turn the head (and a little of the neck) toward, or null
-    update(dt, look = null) {
+    update(dt, look = null, afterPose = null) {
       if (dt > 0) { blend.update(dt); mixer.update(dt); spreadArms(root, armOut); }       // (nothing moves in no time; see play)
       if (dt > 0) holdStance(dt);
       if (reach.R.w > 0.001 || reach.L.w > 0.001) { root.updateMatrixWorld(true); for (const k of ['R', 'L']) { const r = reach[k]; if (r.w > 0.001) { reachArm(root, k, r.at, r.w, r.pole); if (r.hand) r.hand(bones[k], r.w); } } }
@@ -1564,6 +1587,7 @@ export function createPerson(people, role) {
         }
         root.updateMatrixWorld(true);
       }
+      if (afterPose && dt > 0) afterPose();
       if (springs && dt > 0) springs.update(dt);
       const yaw = _q.setFromEuler(_e.set(0, root.rotation.y, 0));
       for (const [k, b] of [['chest', bones.chest], ['head', bones.head]]) { b.getWorldPosition(anchors[k].position); anchors[k].quaternion.copy(yaw); }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { scheduleSpotShadows, viewFrustum } from '../src/engine/renderBudget.js';
+import { Batch } from '../src/world/geo.js';
+import { createDressing } from '../src/world/dressing.js';
+import { refreshInstanceBounds, scheduleSpotShadows, viewFrustum } from '../src/engine/renderBudget.js';
 import { createPeopleReflection, peopleMirror } from '../src/world/peopleReflect.js';
 import { updateTreeDetail } from '../src/world/trees.js';
 
@@ -71,4 +73,43 @@ assert.throws(() => mirror.render(renderer, scene, eye, 0), /interrupted/);
 assert.equal(active, null);
 assert.equal(scene.background, bg);
 assert.equal(peopleMirror.peopleOn.value, 0);
-console.log('Shadow scheduling, tree LOD and mirror clipping passed');
+// A long street section can extend into view even if its first vertex is
+// outside the cell. Keep every vertex, and test a second camera independently.
+const blocks = new THREE.Group(), stone = new Batch();
+stone.box(0, 1, -12, 260, 3, 2).box(0, 1, 150, 2, 3, 2);
+stone.addCells(blocks, new THREE.MeshBasicMaterial(), 'stone', 96);
+assert.ok(stone.empty);
+assert.equal(blocks.children.length, 2);
+assert.equal(blocks.children.reduce((n, m) => n + m.geometry.attributes.position.count, 0), 72);
+const [wide, behind] = blocks.children;
+assert.ok(wide.intersectsFrustum(viewFrustum(eye)));
+assert.ok(!behind.intersectsFrustum(viewFrustum(eye)));
+const reverse = eye.clone();
+reverse.rotateY(Math.PI);
+reverse.updateMatrixWorld();
+assert.ok(behind.intersectsFrustum(viewFrustum(reverse)));
+blocks.position.x = 500;
+blocks.updateMatrixWorld();
+assert.ok(!wide.intersectsFrustum(viewFrustum(eye)));
+
+const bikes = new THREE.InstancedMesh(card, leaves.material, 2);
+bikes.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-150, 1, -10));
+bikes.setMatrixAt(1, new THREE.Matrix4().makeTranslation(150, 1, -10));
+refreshInstanceBounds(bikes);
+assert.ok(viewFrustum(eye).intersectsObject(bikes), 'combined sphere overlaps');
+assert.ok(!bikes.intersectsFrustum(viewFrustum(eye)), 'neither bay visible');
+bikes.setMatrixAt(1, new THREE.Matrix4().makeTranslation(0, 1, -10));
+refreshInstanceBounds(bikes);
+assert.ok(bikes.intersectsFrustum(viewFrustum(eye)), 'bike returned in view');
+bikes.count = 0;
+refreshInstanceBounds(bikes);
+assert.ok(!bikes.intersectsFrustum(viewFrustum(eye)));
+
+const props = createDressing({ scene: new THREE.Scene() });
+assert.equal(props.group.children.reduce((n, m) => n + m.count, 0), props.count);
+assert.ok(props.meshes.planter.length > 1);
+for (const m of props.group.children) {
+  assert.ok(!m.boundingBox.isEmpty());
+  if (m.name === 'dressing-bike') assert.equal(m.instanceColor.count, m.count);
+}
+console.log('Shadow scheduling, tree LOD, mirror clipping and city culling passed');

@@ -2,44 +2,47 @@
 // npcs.js: { group, chars, byId, getSpeakerPosition, update }. byId.lin.torso is a chest-mounted
 // holder (metres, facing his front) so Mission One's pouch attaches exactly as before.
 import * as THREE from 'three';
+import { footContacts } from './footContacts.js';
 import { L, npcs as npcLayout } from './layout.js';
 import { createPerson } from './people.js';
 import { addGlasses } from './glasses.js';
 import { createFace } from './face.js';
-import { contactShadow } from './contactShadow.js';
+import { conversationPose } from './conversationPose.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
-function wrapAngle(a) { let r = a; while (r > Math.PI) r -= Math.PI * 2; while (r < -Math.PI) r += Math.PI * 2; return r; }
 
 export function createRealNpcs(people) {
   const group = new THREE.Group(); group.name = 'npcs';
+  const contacts = footContacts(group, npcLayout.list.length);
   const chars = npcLayout.list.map((spec) => {
     const person = createPerson(people, spec.id);
     const root = person.root; root.name = `npc-${spec.id}`;
     if (spec.id === 'su') addGlasses(person, 'rimless');                     // (before placing: fitted in her own frame)
     root.position.set(spec.x, L.deckY, spec.z); root.rotation.y = spec.yaw;
     group.add(root);
-    contactShadow(root, 0, 0, 0, 0.46, 0.62, 0.36).raycast = () => {};       // (under an overcast sky nothing else darkens the stone at their feet: they floated, round 5)
     // the pouch's holder: follows the chest, oriented with the body (old torso frame: origin ~0.27 m below the chest bone)
     const torso = new THREE.Group(); torso.position.set(0, -0.27, 0);
     person.anchors.chest.add(torso); group.add(person.anchors.chest);
-    const c = { id: spec.id, spec, root, person, torso, talkPick: 0, wasSpeaking: false, reaction: null, face: createFace(person), nodT: 0, look: new THREE.Vector3(), headOffset: new THREE.Vector3(spec.x, L.deckY + spec.height * 0.91, spec.z) };
+    const c = { id: spec.id, spec, root, person, torso, talkPick: 0, wasSpeaking: false, reaction: null, face: createFace(person), pose: conversationPose(person), nodT: 0, listening: 0, look: new THREE.Vector3(), headOffset: new THREE.Vector3(spec.x, L.deckY + spec.height * 0.91, spec.z) };
     if (spec.id === 'su') {                                                   // her folding umbrella
       const umb = new THREE.Group(); umb.visible = false;
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.72, 6), std({ color: 0x1a1a1a, roughness: 0.5 })); shaft.position.y = 0.36;
-      const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.3, 14, 1, true), std({ color: 0x6b2a36, roughness: 0.45, side: THREE.DoubleSide })); canopy.position.y = 0.7;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.79, 8), std({ color: 0x1a1a1a, roughness: 0.5 })); shaft.position.y = 0.395;
+      const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.3, 14, 1, true), std({ color: 0x6b2a36, roughness: 0.45, side: THREE.DoubleSide })); canopy.position.y = 0.77;
       umb.add(shaft, canopy); group.add(umb);
-      c.umbrella = { holder: umb, canopy };
+      // The imported hand pivot is at the wrist. Centre the handle between
+      // the knuckle and the curled end of the middle finger.
+      const finger = 'Bip01_' + person.umbrellaHand + '_Finger2';
+      c.umbrella = { holder: umb, canopy, knuckle: root.getObjectByName(finger), tip: root.getObjectByName(finger + '2') };
     }
     return c;
   });
   const byId = Object.fromEntries(chars.map((c) => [c.id, c]));
-  const _e = new THREE.Euler(), _q = new THREE.Quaternion();   // (also used by the nod)
+  const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _grip = new THREE.Vector3();   // (also used by the nod)
 
   function getSpeakerPosition(id) { const c = byId[id]; return c ? c.headOffset : npcLayout.pairFocus; }
 
   function update(t, dt, { activeSpeaker = null, interacting = false, playerPos = null, umbrella = 0, voice = null, eye = null } = {}) {
-    const k = 1 - Math.exp(-5.5 * dt);
+    contacts.begin();
     for (const c of chars) {
       const speaking = activeSpeaker === c.id;
       if (speaking && !c.wasSpeaking) c.talkPick = 1 - c.talkPick;            // a different gesture set each line
@@ -48,22 +51,35 @@ export function createRealNpcs(people) {
       if (c.reaction && t > c.reaction.until) c.reaction = null;
       if (interacting && playerPos) targetYaw = Math.atan2(playerPos.x - c.spec.x, playerPos.z - c.spec.z);
       else if (c.reaction && c.reaction.faceTo) targetYaw = Math.atan2(c.reaction.faceTo[0] - c.spec.x, c.reaction.faceTo[1] - c.spec.z);
-      c.root.rotation.y += wrapAngle(targetYaw - c.root.rotation.y) * k;
+      c.pose.prepare(dt, targetYaw, speaking && !voice?.pause, interacting, c.umbrella ? umbrella : 0);
       const rain = c.umbrella && umbrella > 0.5;
       let state = rain ? (speaking ? 'umbrellaTalk' : 'umbrellaListen') : speaking ? (c.talkPick ? 'talk2' : 'talk1') : 'idle';
       if (c.reaction && !speaking && !rain) state = { sorry: 'wave', fine: 'shrug', scold: 'angry' }[c.reaction.kind] || state;
       c.person.play(state, 0.5);
       c.person.setUmbrella(c.umbrella ? umbrella : 0);
-      c.person.update(dt);
+      c.person.update(dt, null, c.pose.apply);
+      c.torso.rotation.y = c.pose.twist;
+      contacts.add(c.person);
       // the face: talking (jaw on the phrases, still in the pauses), brows on questions, eyes on
       // whoever matters (the player if you're talking to them, otherwise the other one)
       const other = chars.find((o) => o !== c);
-      if (interacting && eye) c.look.copy(eye); else if (other) c.look.copy(other.headOffset);
+      // A listener looks to the speaker after acknowledging the player,
+      // then checks back with the player. The eyes lead the head in face.js.
+      c.listening = interacting && activeSpeaker === other?.id ? c.listening + dt : 0;
+      if (interacting && eye) {
+        c.look.copy(eye);
+        if (other && c.listening > 0) {
+          const elapsed = c.listening % 3.8;
+          const glance = THREE.MathUtils.smoothstep(elapsed, 0.85, 1.10) * (1 - THREE.MathUtils.smoothstep(elapsed, 2.05, 2.38));
+          c.look.lerp(other.headOffset, 0.63 * glance);
+        }
+      } else if (c.reaction?.faceTo) c.look.set(c.reaction.faceTo[0], c.headOffset.y, c.reaction.faceTo[1]);
+      else if (other) c.look.copy(other.headOffset);
       const ph = voice && speaking ? voice.phrase : null;
       // (the jaw follows the conversation itself; the voice's phrases only add the pauses, so faces
       // still talk with subtitles only or without a speech voice)
-      c.face.update(dt, { speaking, pause: !!(ph && voice.pause), question: !!(ph && ph.question), annoyed: !!(c.reaction && c.reaction.kind === 'scold'), lookAt: c.look });
-      if (c.nodT > 0) {                                                       // a listener's nod
+      c.face.update(dt, { speaking, engaged: interacting, pause: !!(ph && voice.pause), question: !!(ph && ph.question), annoyed: !!(c.reaction && c.reaction.kind === 'scold'), lookAt: c.look });
+      if (dt > 0 && c.nodT > 0) {                                                       // a listener's nod
         c.nodT = Math.max(0, c.nodT - dt);
         const k = Math.sin((1 - c.nodT / 0.45) * Math.PI) * 0.12, side = new THREE.Vector3(Math.cos(c.root.rotation.y), 0, -Math.sin(c.root.rotation.y));
         const hd = c.person.bones.head; hd.parent.getWorldQuaternion(_q); hd.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(side.applyQuaternion(_q.invert()), k)); c.root.updateMatrixWorld(true);
@@ -74,7 +90,12 @@ export function createRealNpcs(people) {
         const h = c.umbrella.holder;
         h.visible = umbrella > 0.02;
         if (h.visible) {
-          h.position.copy(c.person.anchors.umbrella.position);
+          const { knuckle, tip } = c.umbrella;
+          if (knuckle && tip) {
+            knuckle.getWorldPosition(h.position);
+            h.position.lerp(tip.getWorldPosition(_grip), 0.56);
+            h.position.y -= 0.045;
+          } else h.position.copy(c.person.anchors.umbrella.position);
           h.quaternion.copy(_q.setFromEuler(_e.set(0.05, c.root.rotation.y, -0.12, 'YXZ')));   // leaning a little toward Old Lin
           const u = umbrella; c.umbrella.canopy.scale.set(0.15 + 0.85 * u, 0.5 + 0.5 * u, 0.15 + 0.85 * u);
         }

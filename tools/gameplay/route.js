@@ -1,0 +1,205 @@
+// If a DOM capture is requested, let Chrome composite this exact frame
+// before requesting the next one. The simulation and post passes are unmodified.
+const raf = window.requestAnimationFrame.bind(window);
+let pending = false,
+  afterCapture;
+if (opts.ui) {
+  window.requestAnimationFrame = (callback) =>
+    raf(function wait(now) {
+      if (pending) raf(wait);
+      else callback(now);
+    });
+  window.releaseFrame = () => {
+    pending = false;
+    if (afterCapture) {
+      const advance = afterCapture;
+      afterCapture = undefined;
+      advance();
+    }
+  };
+}
+if (location.protocol.startsWith('http'))
+  localStorage.setItem(
+    'bund.gfx',
+    JSON.stringify({
+      preset: 'custom',
+      scale: 1,
+      fps: 0,
+      shadows: 1,
+      msaa: opts.msaa,
+      ao: opts.ao,
+      ssr: false,
+      bloom: true,
+      mirror: opts.mirror,
+      refl: opts.refl,
+      lod: opts.lod,
+      auto: false,
+    }),
+  );
+Object.defineProperty(window, '__bund', {
+  configurable: true,
+  set(g) {
+    Object.defineProperty(window, '__bund', { value: g });
+    queueMicrotask(() => {
+      let { renderer: r, composer: c } = g.R,
+        draw = c.render.bind(c),
+        can = r.domElement;
+      const points = {
+        A: [-48.38, -218.8, 0.16, 0.073],
+        B: [-22.8, 2.8, -1.38, 0.084],
+        C: [20.5, -20, -1.67, 0.103],
+        D: [21.2, -15, -1.235, -0.095],
+        E: [0.72, -4.72, -1.57, 0.14],
+      };
+      let paths = [...opts.paths],
+        id = '',
+        i = -1,
+        f = -1,
+        start = false,
+        calls = [],
+        queued = [],
+        angle = 0,
+        up = 0;
+      const lengthOfRoute = () => (id === 'E' ? opts.longCount : opts.count);
+      const key = (code, on = true) => {
+        document.body.dispatchEvent(
+          new KeyboardEvent(on ? 'keydown' : 'keyup', {
+            code,
+            key: code.slice(-1).toLowerCase(),
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        calls.push(code + (on ? '+' : '-'));
+      };
+      const tap = (code) => {
+        key(code);
+        key(code, false);
+      };
+      const mouse = (dx, dy) => {
+        document.dispatchEvent(
+          new MouseEvent('mousemove', { movementX: dx, movementY: dy, buttons: 1, bubbles: true }),
+        );
+        calls.push([dx, dy]);
+      };
+      const next = () => {
+        if (id) {
+          key('KeyW', false);
+          key('ShiftLeft', false);
+          window.dispatchEvent(new MouseEvent('mouseup'));
+          if (g.mode === 'photo') tap('KeyG');
+          if (g.mode === 'dialogue' && i + 1 < paths.length) tap('Escape');
+        }
+        if (++i >= paths.length) {
+          r.setAnimationLoop(null);
+          Promise.all(queued).then(() => (window.done = true));
+          return;
+        }
+        id = paths[i];
+        f = -14;
+        angle = up = 0;
+        calls = [];
+        g.player.teleport(...points[id]);
+        console.log('RUN start', id, g.mode, performance.now(), g.R.pixels);
+      };
+      c.render = (dt) => {
+        draw(dt);
+        if (!start) {
+          if (g.mode === 'entry') {
+            g.start();
+            start = true;
+            next();
+          }
+          return;
+        }
+        const p = g.player,
+          cam = g.camera;
+        if (f >= 0) {
+          let row = {
+            mode: g.mode,
+            dt,
+            renderedMs: performance.now(),
+            body: [p.body.x, p.body.y, p.body.z],
+            eye: cam.position.toArray(),
+            yaw: p.yaw,
+            pitch: p.pitch,
+            fov: cam.fov,
+            target: g.target?.id,
+            controls: calls,
+          };
+          let name = id + String(f).padStart(3, '0');
+          pending = opts.ui.includes(id);
+          queued.push(writeFrame(name, can.toDataURL('image/png'), row));
+          if (f % 10 === 0 || f === lengthOfRoute() - 1)
+            console.log('RUN', name, performance.now(), JSON.stringify(row));
+          calls = [];
+        }
+        if (++f === lengthOfRoute()) {
+          if (pending) afterCapture = next;
+          else next();
+          return;
+        }
+        if (f < 0) return;
+        if (f === 0) {
+          can.dispatchEvent(new MouseEvent('mousedown', { buttons: 1, bubbles: true }));
+          key('KeyW');
+        }
+        let t = f / Math.max(1, lengthOfRoute() - 1),
+          s = 0.5 - 0.5 * Math.cos(t * Math.PI);
+        if (id === 'E') {
+          // Run up the central stairs, then steer towards the pair by the
+          // railing with mouse motion, stopping within talking distance.
+          if (f === 0) key('ShiftLeft');
+          // On the extended take, leave the conversation, turn right and
+          // continue along the promenade. No changes to the camera pose.
+          if (f >= 165 && lengthOfRoute() >= 250) {
+            if (f === 167 && g.mode === 'dialogue') tap('Escape');
+            if (g.mode !== 'play') return;
+            if (f === 171) can.dispatchEvent(new MouseEvent('mousedown', { buttons: 1, bubbles: true }));
+            if (f >= 172 && f <= 213) {
+              const sweep = Math.sin((f - 171) * Math.PI / 43);
+              mouse(Math.round(34 * sweep), Math.round(2 * sweep));
+            }
+            if (f === 196) key('KeyW');
+            if (f === 242) key('KeyW', false);
+            return;
+          }
+          if (g.mode !== 'play') return;
+          let x = p.body.x,
+            z = p.body.z,
+            distance = Math.hypot(23.7 - x, -15 - z);
+          let yaw = x < 9.7 ? -Math.PI / 2 + Math.atan2(z + 4.72, 3) : Math.atan2(x - 23.7, z + 15);
+          let pitch = x < 8.8 ? 0.16 : x < 15 ? 0.042 : -0.075;
+          let drag = (d) => Math.round(Math.max(-22, Math.min(22, d / 0.0021)));
+          mouse(drag(p.yaw - yaw), drag(p.pitch - pitch));
+          if (distance < 5 && !window.walked) {
+            key('ShiftLeft', false);
+            window.walked = true;
+          }
+          if ((distance < 2.7 || (distance < 3.6 && g.target?.id === 'lin')) && !window.arrived) {
+            key('KeyW', false);
+            window.arrived = f;
+          }
+          if (window.arrived && f === window.arrived + 6) tap('KeyE');
+          return;
+        }
+        if (id === 'D') {
+          if (f === 6) key('KeyW', false);
+          if (f === 11) tap('KeyE');
+          return;
+        }
+        let h = id === 'C' ? -155 : id === 'A' ? 155 : 186,
+          v = id === 'B' ? -95 : id === 'C' ? -73 : -34;
+        let x = Math.round(h * s),
+          y = Math.round(v * Math.sin(Math.PI * t * 0.82));
+        mouse(x - angle, y - up);
+        angle = x;
+        up = y;
+        if (id === 'C' && f === 32) {
+          key('KeyW', false);
+          tap('Space');
+        }
+      };
+    });
+  },
+});

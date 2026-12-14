@@ -69,7 +69,7 @@ import { guardFrames, showRecovery } from './ui/recovery.js';
 import { createSaves, currentSlot, readSlot } from './ui/saves.js';
 import { createTips } from './ui/tips.js';
 import { createControlsHelp } from './ui/controlsHelp.js';   // the Controls page (title screen and pause menu)
-import { BENCH_SECONDS, BENCH_WARMUP, BENCH_HOUR, benchAt, benchStats, HERO_SHOTS, SHOT_SETTLE, SHOT_MEASURE, frameSummary, sampleSummary, shotsReport } from './engine/bench.js';
+import { BENCH_SECONDS, BENCH_WARMUP, BENCH_HOUR, benchAt, benchGap, benchStats, HERO_SHOTS, SHOT_SETTLE, SHOT_MEASURE, frameSummary, sampleSummary, shotsReport } from './engine/bench.js';
 import { createCruise } from './world/cruise.js';
 import { createDumpling } from './world/dumpling.js';
 import { createEntrances, entranceList } from './world/entrances.js';
@@ -293,7 +293,7 @@ export async function start(titleScreen) {
   if (BENCH_URL) photos();
   else titleUp.then(photos);
   await yieldBoot();
-  const sky = createSky(), skyline = createSkyline(), river = createRiver(), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
+  const sky = createSky(), skyline = createSkyline(), river = createRiver({ pulse: params.get('pulse') !== '0' }), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
   river.setMirrorSize(gfx.mirror);
   await kitLoading;                                                      // the Bund's columns and cornices, modelled in Blender (world/bund.js)
   performance.mark('tide-sky');
@@ -332,7 +332,12 @@ export async function start(titleScreen) {
   await yieldBoot();
   const trees = createTrees([
     ...streetTrees.map((t, i) => ({ x: t.x, y: L.curbH, z: t.z, h: 8.4 + (i % 2) * 0.7, species: 'plane', seed: 31 + i, bare: 0.12, away: [0, -Math.sign(t.z)] })),
-    ...planterIslands.map((p, i) => ({ x: (p.x0 + p.x1) / 2, y: L.deckY + 0.5, z: (p.z0 + p.z1) / 2 + (i % 2 ? 1.5 : -1.5), h: 4.2 + (i % 3) * 0.3, species: 'camphor', seed: 1 + i })),
+    ...planterIslands.map((p, i) => ({
+      x: (p.x0 + p.x1) / 2, y: L.deckY + 0.5, z: (p.z0 + p.z1) / 2 + (i % 2 ? 1.5 : -1.5),
+      h: [4.8, 5.55, 3.95, 4.3, 5.25][i] ?? 4.5, species: 'camphor', seed: 1 + i,
+      // The river side gets more light, extending the branches towards the water.
+      riverside: true, bare: .04 + .035 * (i % 3),
+    })),
     ...nanjing.trees,                                                     // Century Square's planes, People's Park
     ...bundTreeClusters(),                                                // the Bund's kerb: planes and ginkgos, a mesh pair per 96 m and species
   ], { wetBoost: weatherUniforms.wetBoost });
@@ -418,7 +423,7 @@ export async function start(titleScreen) {
   trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
   performance.mark('tide-capture-start');
   debug.archShaded = shadeArch(scene);   // the buildings take and cast the sun's shadow (world/materials.js)
-  captureEnvironment(R.renderer, scene);
+  captureEnvironment(R.renderer, scene, [vehicles.group, henan.vehicles.group]);
   performance.mark('tide-capture-end');
   // what you buy: the courier at the kerb, parcels, the umbrella, headphones (world/belongings.js)
   const belongings = createBelongings({ scene, people, camera, hud, audio, getLife: () => life, save: () => saveLife() });
@@ -437,7 +442,7 @@ export async function start(titleScreen) {
   const dressing = params.get('dress') === '0' ? null : createDressing({ scene, addCollider: addDynamicCollider });   // bikes, bins, bollards... (world/dressing.js)
   const lamps = params.get('lamps') === '0' ? null : createVehicleLamps({ scene });   // night traffic as lamps (world/vehicleLamps.js)
   lampSources = [{ list: traffic.vehicles, z: 0 }, { list: henan.traffic.vehicles, z: NJ.zc }];
-  const pulse = params.get('pulse') === '0' ? null : createPulse({ scene, getCrowd: () => world && world.crowd, getTraffic: () => lampSources,
+  const pulse = params.get('pulse') === '0' ? null : createPulse({ scene, barges: river.barges, getCrowd: () => world && world.crowd, getTraffic: () => lampSources,
     cameras: dressing ? dressing.spots.camera : [], police: dressing ? dressing.spots.police : [] });   // flashes, strobes, barges, leaves (world/pulse.js)
   if (pulse && audio.onHorn) audio.onHorn((x, z) => pulse.horn(x, z, camera.position));   // a ship's horn turns heads toward the river
   // e-bikes and couriers on Henan Road, Hankou Road and Jiujiang Road (engine/ebikes.js, world/ebikeView.js)
@@ -1254,14 +1259,15 @@ function startBench() {
   if (!world || bench) return;
   settingsMenu.close(); hud.show('pause', false);
   const b = player.body;
-  bench = { t: 0, ms: [], last: performance.now(), from: mode, saved: { x: b.x, z: b.z, y: b.y, yaw: player.yaw, pitch: player.pitch, minute: life.clock.minute, sec: life.clock.sec } };
+  bench = { t: 0, ms: [], last: null, from: mode, saved: { x: b.x, z: b.z, y: b.y, yaw: player.yaw, pitch: player.pitch, minute: life.clock.minute, sec: life.clock.sec } };
   mode = 'bench'; player.enabled = false; player.clearInput(); hud.prompt(false);
   document.getElementById('hud').style.visibility = 'hidden';
   life.clock.minute = BENCH_HOUR[0] * 60 + BENCH_HOUR[1]; life.clock.sec = 0; applyHour(0, { force: true });
 }
 function benchFrame(now) {
-  const ms = now - bench.last; bench.last = now; bench.t += ms / 1000;
-  if (bench.t > BENCH_WARMUP && ms < 1000) bench.ms.push(ms);
+  const ms = benchGap(bench, now, document.hidden);
+  if (ms && bench.t >= BENCH_WARMUP) bench.ms.push(ms);
+  bench.t += ms / 1000;
   const { pos, look } = benchAt(bench.t / (BENCH_SECONDS + BENCH_WARMUP));
   camera.position.set(pos[0], pos[1], pos[2]); camera.lookAt(look[0], look[1], look[2]);
   player.body.x = pos[0]; player.body.z = pos[2];                                         // (what follows you follows the camera)
@@ -1275,7 +1281,7 @@ function finishBench() {
   if (mode === 'pause') hud.show('pause', true); else player.enabled = true;
   let gpu = '';
   try { const gl = R.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info'); gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''; } catch { /* */ }
-  const [w, h] = R.pixels, res = st ? { avg: +st.avgFps.toFixed(1), low1: +st.low1.toFixed(1), frames: st.frames, w, h, preset: gfx.preset, cap: gfx.fps || 0, gpu, at: Date.now() } : null;
+  const [w, h] = R.pixels, res = st ? { avg: +st.avgFps.toFixed(1), low1: +st.low1.toFixed(1), p95ms: +st.p95ms.toFixed(1), worstMs: +st.worstMs.toFixed(1), frames: st.frames, w, h, preset: gfx.preset, cap: gfx.fps || 0, gpu, at: Date.now() } : null;
   try { localStorage.setItem('bund-bench', JSON.stringify(res)); } catch { /* */ }
   showBench(res);
   settingsMenu.open(); syncSettings();
@@ -1284,9 +1290,10 @@ function finishBench() {
 function showBench(r) {
   const el = document.getElementById('bench-out'); if (!el) return;
   if (!r) { el.textContent = ''; return; }
+  const timing = r.p95ms == null ? '' : ` · P95 ${r.p95ms} ms · ${getLang() === 'zh' ? '最长帧' : 'worst'} ${r.worstMs} ms`;
   el.textContent = getLang() === 'zh'
-    ? `平均 ${r.avg} fps · 1% 低帧 ${r.low1} fps · ${r.w}×${r.h} · ${r.preset}${r.cap ? ` · 限 ${r.cap} fps` : ''}${r.gpu ? ` · ${r.gpu}` : ''}`
-    : `Average ${r.avg} fps · 1% low ${r.low1} fps · ${r.w}×${r.h} · ${r.preset}${r.cap ? ` · capped at ${r.cap}` : ''}${r.gpu ? ` · ${r.gpu}` : ''}`;
+    ? `平均 ${r.avg} fps · 1% 低帧 ${r.low1} fps${timing} · ${r.w}×${r.h} · ${r.preset}${r.cap ? ` · 限 ${r.cap} fps` : ''}${r.gpu ? ` · ${r.gpu}` : ''}`
+    : `Average ${r.avg} fps · 1% low ${r.low1} fps${timing} · ${r.w}×${r.h} · ${r.preset}${r.cap ? ` · capped at ${r.cap}` : ''}${r.gpu ? ` · ${r.gpu}` : ''}`;
 }
 document.getElementById('bench-run')?.addEventListener('click', () => startBench());
 try { const r = JSON.parse(localStorage.getItem('bund-bench') || 'null'); if (r) setTimeout(() => showBench(r), 0); } catch { /* */ }
@@ -1322,6 +1329,10 @@ debug.liveOverlay = liveOverlay; debug.ambience = ambience;
 // each settles, then frame times and the liveliness numbers are taken for SHOT_MEASURE seconds, uncapped.
 // ?bench runs it from a URL and shows the JSON to copy. Your place and the clock are put back after.
 let shotRun = null;
+document.addEventListener('visibilitychange', () => {
+  if (bench) bench.last = null;
+  if (shotRun) shotRun.last = null;
+});
 function placeShot(s) {
   life.clock.minute = s.hour[0] * 60 + s.hour[1]; life.clock.sec = 0; applyHour(0, { force: true }); ambience.syncClock();
   const b = player.body; b.x = s.pos[0]; b.z = s.pos[2]; b.y = s.pos[1] - L.eye;
@@ -1347,9 +1358,11 @@ function shotsFrame(now) {
   if (!s) return;
   camera.position.set(s.pos[0], s.pos[1], s.pos[2]); camera.lookAt(s.look[0], s.look[1], s.look[2]);   // (held: nothing moves it)
   if (!r.running) return;
-  const ms = now - r.last; r.last = now; r.t += ms / 1000;
+  const ms = benchGap(r, now, document.hidden);
+  if (!ms) return;
+  r.t += ms / 1000;
   if (r.phase === 'settle') { if (r.t >= r.settle) { r.phase = 'measure'; r.t = 0; r.ms = []; r.cpu = []; r.samples = []; r.acts = {}; r.kinds = {}; r.sampleIn = 0; } return; }
-  if (ms > 0 && ms < 2000) { r.ms.push(ms); r.cpu.push(lastCpu); }
+  r.ms.push(ms); r.cpu.push(lastCpu);
   if ((r.sampleIn -= ms / 1000) <= 0 && liveliness) {
     r.sampleIn = 0.5;
     const snap = liveliness.snapshot();
@@ -1368,7 +1381,7 @@ function nextShot() {
   r.i++;
   if (r.i >= r.shots.length) { finishShots(); return; }
   r.shot = r.shots[r.i]; placeShot(r.shot);
-  r.phase = 'settle'; r.t = 0; r.last = performance.now();
+  r.phase = 'settle'; r.t = 0; r.last = null;
 }
 function finishShots() {
   const r = shotRun, [w, h] = R.pixels;
@@ -1796,7 +1809,7 @@ function applyHour(dt, { force = false } = {}) {
   if (!envAt) envAt = want;
   else if (world && envWait <= 0 && (Math.abs(want.d - envAt.d) > 0.12 || Math.abs(want.n - envAt.n) > 0.3 || Math.abs(want.f - envAt.f) > 0.3 || Math.abs(want.m - envAt.m) > 0.5 || Math.abs(want.c - (envAt.c || 0)) > 0.3 || (jump && (want.d !== envAt.d || want.f !== envAt.f)))) {
     envAt = want; envWait = 4; envCaptures++;
-    const old = scene.environment; scene.updateMatrixWorld(true); captureEnvironment(R.renderer, scene); if (old && old !== scene.environment) old.dispose();
+    const old = scene.environment; scene.updateMatrixWorld(true); captureEnvironment(R.renderer, scene, [world.vehicles.group, world.henan.vehicles.group]); if (old && old !== scene.environment) old.dispose();
   }
 }
 // The air and the camera's sensor, every frame: how hazy the distance is (engine/aerial.js: Shanghai's
@@ -2099,14 +2112,23 @@ function frame(now) {
   camera.updateWorldMatrix(true, false);
   world.trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
   scheduleSpotShadows(world.lighting.slots, viewFrustum(camera));
-  if (!debug.noReflect) world.river.renderReflection(R.renderer, scene, camera);
-  // people mirrored in the paving under the eye (world/peopleReflect.js; Lighting: Medium and High)
-  world.peopleMirror.set(R.peopleReflections && !debug.noReflect, R.quality.scale >= 1 ? 0.5 : 0.42);
-  world.peopleMirror.render(R.renderer, scene, camera, groundHeight(camera.position.x, camera.position.z, camera.position.y - 1.6));
+  // All passes see the same pose. Avoid walking the entire city again for
+  // the river, paving, AO and SSR. Keep automatic updates for off-frame work.
+  const autoUpdate = scene.matrixWorldAutoUpdate;
+  if (autoUpdate) scene.updateMatrixWorld();
+  scene.matrixWorldAutoUpdate = false;
   R.renderer.info.reset();
-  R.renderer.shadowMap.needsUpdate = true;
-  R.frame(t);
-  R.composer.render(dt);
+  try {
+    if (!debug.noReflect) world.river.renderReflection(R.renderer, scene, camera);
+    // people mirrored in the paving under the eye (world/peopleReflect.js; Lighting: Medium and High)
+    world.peopleMirror.set(R.peopleReflections && !debug.noReflect, R.quality.scale >= 1 ? 0.5 : 0.42);
+    world.peopleMirror.render(R.renderer, scene, camera, groundHeight(camera.position.x, camera.position.z, camera.position.y - 1.6));
+    R.renderer.shadowMap.needsUpdate = true;
+    R.frame(t);
+    R.composer.render(dt);
+  } finally {
+    scene.matrixWorldAutoUpdate = autoUpdate;
+  }
   world.photo.afterRender();                                                          // a photo is read off the frame just drawn
   world.moments.afterRender();
   updateTips(dt);

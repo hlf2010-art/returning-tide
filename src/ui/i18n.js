@@ -43,6 +43,7 @@ export const S = {
   // he lands on Monday 9 November 2026 (world/agenda.js), he has given himself a year (docs/characters.md),
   // and Old Zhou has been missing since the evening of 29 October, eleven days (world/cast.js, agenda.js)
   tagline: { zh: '一年。一座城。一条九秒的语音。', en: 'One year. One city. One nine-second voicemail.' },
+  firstLight: { zh: '短片 · 外滩晨光', en: 'Film · First Light' },
   premise: {
     zh: '2026 年 11 月，纪白落地上海。他给了自己一年：在这里闯出自己的人生，或者回南京，接下父亲的厂。陪他度过每个童年暑假的修表匠老周，已经失踪了十一天，只留下一条语音：“到外滩来。海关钟下面……”',
     en: "November 2026. Ji Bai lands in Shanghai with one year to build a life of his own, or go home to Nanjing and take over his father's factory. Old Zhou, the watchmaker who kept him every childhood summer, has been missing for eleven days. He left one voicemail: “Come to the Bund. Under the Customs clock…”",

@@ -11,6 +11,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { createFrameMonitor, maxDrop, qualityAt, renderRatio } from './adaptive.js';
 import { mobileDevice } from './gfx.js';
 import { createGradePass } from './grade.js';
+import { TemporalPass } from './temporal.js';
 import { createAerialPass } from './aerial.js';
 
 // Each step is cheaper than the one before: anti-aliasing goes first, then resolution.
@@ -64,6 +65,12 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   renderPass.render = (r, w, read, ...a) => { sceneDepth = read.depthTexture; renderPassRender(r, w, read, ...a); };
   // bloom a little tighter than before: lamps glow, they don't fog the frame
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.24, 0.45, 1.0);
+  // One non-finite half-float can poison the entire bloom mip chain.
+  // Reject it at the bright-pass input before the first filtered downsample.
+  const bright = bloom.materialHighPassFilter;
+  bright.fragmentShader = bright.fragmentShader.replace('float v = luminance', `
+    if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.);
+    float v = luminance`);
   let sceneW = 1, sceneH = 1;                         // the size the scene is drawn at (resize())
   let ssr = null, ssrEnabled = true;                  // created once reflectors are known (setReflectors)
   function usePasses() {
@@ -78,25 +85,32 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
       ssr.beautyRenderTarget.samples = quality.msaa;
     }
   }
-  // Ambient occlusion: the darkening where things meet (kerbs, wall feet, under cars and benches, round
-  // people's feet), the contact shading a photograph always has. It works from the depth the scene pass
-  // already wrote (normals rebuilt from depth), at half resolution, so it costs a couple of screen
-  // passes rather than a second render of the whole scene.
-  const aoCam = camera.clone();
-  const gtao = new GTAOPass(scene, aoCam, 512, 512);
-  gtao.blendIntensity = 0.85;
-  gtao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.6, thickness: 1.4, scale: 1, samples: 10, distanceFallOff: 1 });
-  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 10 });
-  gtao.setGBuffer(new THREE.DepthTexture(1, 1));
+  const depthOf = read => composer.passes[0] === ssr ? ssr.beautyRenderTarget.depthTexture : sceneDepth || read.depthTexture;
+  const temporal = new TemporalPass(camera, depthOf);
+
+  // Reconstruct normals from the actual visible surface. Drawing the city
+  // again with an override material turned transparent beams, alpha-tested
+  // foliage and vertex-shader-driven geometry into solid silhouettes.
+  const gtao = new GTAOPass(scene, camera, 512, 512, { depthTexture: null });
+  gtao.blendIntensity = 0.65;
+  gtao.updateGtaoMaterial({ radius: 0.49, distanceExponent: 1.4, thickness: 0.65, scale: 1, samples: 12 });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  gtao.gtaoMaterial.fragmentShader = gtao.gtaoMaterial.fragmentShader
+    .replace('vec2 sinHorizons = sqrt', 'cosHorizons = clamp(cosHorizons, -1., 1.); vec2 sinHorizons = sqrt')
+    .replace('ao = pow(ao, scale);', `
+      ao = isnan(ao) || isinf(ao) ? 1.0 : pow(ao, scale);
+      ao = mix(ao, 1., smoothstep(35., 90., -viewPos.z));`);
   const gtaoRender = gtao.render.bind(gtao);
-  gtao.render = (renderer, writeBuffer, readBuffer, ...a) => {
-    aoCam.copy(camera, false);
-    const depth = composer.passes[0] === ssr && ssr ? ssr.beautyRenderTarget.depthTexture : sceneDepth || readBuffer.depthTexture;
-    gtao.depthTexture = depth; gtao.gtaoMaterial.uniforms.tDepth.value = depth; gtao.pdMaterial.uniforms.tDepth.value = depth;
-    gtaoRender(renderer, writeBuffer, readBuffer, ...a);
+  gtao.render = (r, write, read, ...args) => {
+    // EffectComposer swaps targets, while SSR renders beauty into its own
+    // buffer. Only the depth sampler changes, never the shader defines.
+    const depth = temporal.enabled ? temporal.depth : depthOf(read);
+    gtao.depthTexture = depth;
+    gtao.gtaoMaterial.uniforms.tDepth.value = depth;
+    gtao.pdMaterial.uniforms.tDepth.value = depth;
+    gtao.depthRenderMaterial.uniforms.tDepth.value = depth;
+    gtaoRender(r, write, read, ...args);
   };
-  // (the aerial pass goes first: a pass that samples the scene's depth must not draw into the target that
-  // holds that depth, and the composer's ping-pong puts the second pass's output there)
   // the air between the eye and the far city (engine/aerial.js); main.js sets its strength from the hour and weather
   const aerial = createAerialPass();
   const aerialRender = aerial.render.bind(aerial);
@@ -106,6 +120,7 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
     aerialRender(r, w, read, ...a);
   };
   composer.addPass(aerial);
+  composer.addPass(temporal);
   composer.addPass(gtao);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
@@ -113,7 +128,26 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   composer.addPass(smaa);
   const grade = createGradePass();                    // the camera: upscale + sharpening, lens, sensor noise (engine/grade.js)
   composer.addPass(grade);
-  function useLevelPasses() { const q = quality; gtao.enabled = !!q.ao; smaa.enabled = !q.msaa; bloom.enabled = q.bloom !== false; }
+  // The second colour pass writes back to the original depth target.
+  // GTAO samples depth in private targets and can safely occupy that slot.
+  // Recheck at draw time because captures may disable temporal independently.
+  const draw = composer.render.bind(composer);
+  composer.render = (dt) => {
+    const first = temporal.enabled ? temporal : aerial;
+    if (composer.passes[1] !== first) {
+      composer.passes.splice(1, 3, first, gtao, temporal.enabled ? aerial : temporal);
+    }
+    draw(dt);
+  };
+  function useLevelPasses() {
+    const q = quality;
+    gtao.enabled = !!q.ao;
+    // The depth buffer is already resolved on these settings. Avoid an
+    // extra depth resolve and a full-size history on low-power devices.
+    temporal.enabled = gtao.enabled && !mobile;
+    smaa.enabled = !q.msaa;
+    bloom.enabled = q.bloom !== false;
+  }
   useLevelPasses();
 
   let lastWidth, lastHeight, lastRatio, lastScreen;
@@ -148,7 +182,7 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
     const previous = quality;
     quality = selectedQuality();
     // A change of dimensions can reuse the composer and its targets.
-    if (previous.msaa !== quality.msaa) composer.reset(makeTarget());
+    if (previous.msaa !== quality.msaa || !!previous.ao !== !!quality.ao) composer.reset(makeTarget());
     usePasses(); useLevelPasses(); resize(true);
   }
   function setLevel(n) {
@@ -169,7 +203,7 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
     if (next !== level) setLevel(next);
   }
   return {
-    renderer, composer, bloom, gtao, grade, aerial, resize, tick, setLevel,
+    renderer, composer, bloom, gtao, temporal, aerial, grade, resize, tick, setLevel,
     // new graphics settings: applied at once (auto starts again from the top)
     apply(g) { G = g; limit = limitForSettings(); drop = 0; level = fixedLevel ?? 0; monitor.reset(); rebuild(); },
     get gfx() { return G; }, get drop() { return drop; }, get dpr() { return lastRatio / quality.scale; },

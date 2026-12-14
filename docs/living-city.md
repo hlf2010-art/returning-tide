@@ -238,3 +238,35 @@ How they were reached:
 - **No GPU frame time has been measured.** The Mac run (`?bench`) supplies it. On 26 November the run was still waiting for the Mac.
 - **The targets have not been checked against footage.** Counting the reference footage per shot is the next step.
 - Occlusion is 2-D, against building footprints. People hidden behind other people, trees or the bus shelters still count as "in view".
+
+## Comparing full-city builds
+
+Run `npm run build` and then `npm run test:city` with Playwright and Chromium installed.
+The tool serves the production build on localhost, opens an isolated browser context and uses
+the same camera curve as the Settings benchmark. The default low preset runs at 960×540 CSS
+pixels with its normal crowd, traffic, lighting, river reflections and post-processing.
+Adaptive quality stays fixed at the starting level so a slower machine cannot hide work
+by lowering its resolution.
+
+Each lap holds the start for eight frames and then renders 64 equally spaced samples of
+the route. The second lap revisits the same views after loading resources and compiling
+shaders. The simulator keeps running, so pedestrians and vehicles can differ slightly.
+Each result includes frame intervals, average FPS, 1% low, P95, P99, worst frame,
+draw calls and submitted triangles including reflections. Frame intervals use the end
+of each WebGL submission. They include browser scheduling and backpressure from the GPU.
+They cannot isolate GPU execution time. The final frame is checked for black output
+after timing finishes.
+
+Set `DIST` to compare another build, `CHROMIUM` to choose a browser executable,
+`PRESET` to change quality, `HOUR` to change the starting hour (default 20), `FRAMES`
+to change samples per lap or `SHOT` to save the last canvas as a PNG. For example
+
+```sh
+HOUR=15 SHOT=/tmp/city-day.png npm run test:city
+HOUR=20 SHOT=/tmp/city-night.png npm run test:city
+```
+
+On Linux without a GPU, a software check can use
+`EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 MESA=1 CHROMIUM=/usr/bin/chromium npm run test:city`.
+Compare only runs with the same renderer, preset, dimensions, time of day and sample count.
+Use the in-game benchmark on the target device for real-time playback at its actual refresh rate.

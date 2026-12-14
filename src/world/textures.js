@@ -42,7 +42,18 @@ export function stoneTexture() {
   const [c, ctx] = makeCanvas(512, 512);
   ctx.fillStyle = STONE; ctx.fillRect(0, 0, 512, 512);
   stoneCourses(ctx, 512, 512, { course: 128, block: 256 });
-  grain(ctx, 512, 512, 22, 11);
+  // Mineral clouds at two scales, with a few narrow rain streaks. The same
+  // seamless field survives mip filtering where individual grains disappear.
+  const n = tileNoise(256, 6, 415, 4);
+  const image = ctx.getImageData(0, 0, 512, 512), data = image.data, r = rng(11);
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
+    const p = 4 * (y * 512 + x);
+    const cloud = n[(y >> 1) * 256 + (x >> 1)];
+    const streak = n[(Math.min(y, 511 - y) >> 4) * 256 + (x % 256)];
+    const v = 31 * (cloud - .5) + 23 * (r() - .5) - 44 * Math.max(0, streak - .64);
+    data[p] += v; data[p + 1] += v; data[p + 2] += v;
+  }
+  ctx.putImageData(image, 0, 0);
   return tex(c);
 }
 
