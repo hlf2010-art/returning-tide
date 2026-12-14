@@ -55,6 +55,16 @@ const later = (ms) => new Promise((resolve) => {
   tick();
 });
 const nextTask = () => later(0);
+
+// For the boot: a warm-up only takes work off the first frames, so one that fails, or runs past ms, must
+// not hold the game back. Past ms it goes on in the background, and what it hasn't built yet the first
+// frames build, as they did before there was a warm-up.
+export function noLongerThan(ms, what, job) {
+  let timer;
+  const over = new Promise((resolve) => { timer = setTimeout(() => { console.warn(`shader warm-up (${what}): still going after ${ms / 1000} s; the boot goes on`); resolve(); }, ms); });
+  return Promise.race([Promise.resolve(job).catch((error) => console.warn(`shader warm-up (${what}) failed; the boot goes on`, error)), over])
+    .finally(() => clearTimeout(timer));
+}
 const programOf = (renderer, m) => renderer.properties.get(m).currentProgram;
 
 // Finish the programs: a program's first use reads its uniforms, which waits for its link and, on ANGLE's
@@ -62,15 +72,24 @@ const programOf = (renderer, m) => renderer.properties.get(m).currentProgram;
 // M4 even after a background build. Done here, a slice at a time, the title keeps drawing; left to the
 // first frame (or the environment capture) it stalls them for seconds. Where the browser builds in the
 // background (KHR_parallel_shader_compile), a program not built yet is left for a later round.
+// The wait for the browser has an end. Its answer is not always true in the end: a program deleted
+// meanwhile (its material disposed) answers null for good, and three's isReady() keeps that answer.
+// So once no program has come in for PATIENCE ms, the rest are finished as they are, which waits for
+// their builds as a first draw would. A program already deleted is passed over.
+const PATIENCE = 1500;
 async function settle(programs, onProgress = null) {
   const total = programs.size;
-  let slice = performance.now();
+  let slice = performance.now(), last = slice;
   while (programs.size) {
+    const late = performance.now() - last > PATIENCE;
     for (const p of programs) {
-      if (!p.isReady()) continue;
-      p.getUniforms();
+      if (p.program !== undefined) {    // (undefined: deleted)
+        if (!late && p.isReady() !== true) continue;
+        p.getUniforms();
+      }
       programs.delete(p);
-      if (performance.now() - slice > 12) { onProgress?.(1 - programs.size / total); await nextTask(); slice = performance.now(); }
+      last = performance.now();
+      if (last - slice > 12) { onProgress?.(1 - programs.size / total); await nextTask(); slice = last = performance.now(); }
     }
     if (programs.size) { onProgress?.(1 - programs.size / total); await later(8); slice = performance.now(); }
   }

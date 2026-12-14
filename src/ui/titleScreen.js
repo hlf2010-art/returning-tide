@@ -40,6 +40,7 @@ export function createTitleScreen() {
   // where the boot is: a step from one place on the line to the next; f, the share of it done, or
   // 'downloads' to follow the files
   function stage(a, b, f = null) {
+    if (a < from) return;      // (a step the boot has gone past: a warm-up it no longer waits for)
     if (a !== from || b !== to) { from = a; to = b; part = null; since = performance.now(); downloads = false; }
     if (f === 'downloads') downloads = true;
     else if (typeof f === 'number') part = Math.max(part ?? 0, Math.min(1, f));

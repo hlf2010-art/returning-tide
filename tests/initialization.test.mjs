@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { warmPasses, warmShaders, warmShadows, warmVisibleShaders } from '../src/engine/warmup.js';
+import { noLongerThan, warmPasses, warmShaders, warmShadows, warmVisibleShaders } from '../src/engine/warmup.js';
 import { regionalInterior } from '../src/world/regions.js';
 import { splitActions } from '../src/world/people.js';
 
@@ -42,7 +42,7 @@ assert.equal(compiled, 2);
   const program = (m) => {
     if (!programs.has(m)) {
       let polls = 0;
-      programs.set(m, { isReady: () => ++polls > 2, getUniforms() { finished.push(m); } });
+      programs.set(m, { program: {}, isReady: () => ++polls > 2, getUniforms() { finished.push(m); } });
     }
     return programs.get(m);
   };
@@ -120,6 +120,38 @@ assert.equal(compiled, 2);
   assert.ok(built[0][1].isRenderTarget && built[1][1].isRenderTarget);
   assert.equal(built[2][1], null);
   assert.equal(bound, null);
+
+  // The wait for the browser ends: a program deleted meanwhile (its material disposed) is passed over, and
+  // one whose answer never comes (a deleted program's is null for good) is finished as it is.
+  const stuck = { program: {}, isReady: () => null, getUniforms() { finished.push('stuck'); } };
+  const gone = { program: undefined, isReady: () => null, getUniforms() { finished.push('gone'); } };
+  const mats = [shader(), shader()];
+  programs.set(mats[0], stuck); programs.set(mats[1], gone);
+  r.compile = () => new Set(mats);
+  finished.length = 0;
+  const t0 = performance.now();
+  await warmPasses(r, [first]);
+  assert.deepEqual(finished, ['stuck']);
+  assert.ok(performance.now() - t0 < 4000, 'a program that never answers holds the warm-up a moment, not for good');
+}
+
+// The boot waits for a warm-up no longer than its budget, and goes on if one fails.
+{
+  const warn = console.warn;
+  const said = [];
+  console.warn = (...a) => said.push(a[0]);
+  try {
+    let t0 = performance.now();
+    await noLongerThan(50, 'stuck', new Promise(() => {}));
+    assert.ok(performance.now() - t0 < 1000);
+    await noLongerThan(1000, 'broken', Promise.reject(new Error('no context')));
+    t0 = performance.now();
+    assert.equal(await noLongerThan(1000, 'fine', Promise.resolve(7)).then(() => 'went on'), 'went on');
+    assert.ok(performance.now() - t0 < 500);
+  } finally { console.warn = warn; }
+  assert.equal(said.length, 2);
+  assert.match(said[0], /stuck/);
+  assert.match(said[1], /broken/);
 }
 
 let builds = 0, lights = 0;
