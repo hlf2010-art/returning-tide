@@ -31,7 +31,7 @@ async function loadShot(shot, riverView) {
       if (!response.ok) throw new Error('Missing camera depth ' + shot.id);
       return response.arrayBuffer();
     }),
-    street && loader.loadAsync('/film/pearl.jpg'),
+    street && loader.loadAsync('/skyline/shanghai.jpg'),
     street && loader.loadAsync('/textures/clean_asphalt_diff_1k.jpg'),
     street && auroraSign(),
     street && loader.loadAsync('/film/run.webp'),

@@ -6,8 +6,8 @@
 //     folds and weave kept; some keep what the body came in
 //   - hair: black, soft black, browns and the dyed teas and chestnuts of the city; grey to silver for the old
 //   - height and build: a little taller or shorter, slimmer or broader
-//   - things they wear and carry (full people, near you): scarves, beanies and caps, glasses, face masks,
-//     backpacks and cross-body bags
+//   - things they wear and carry: scarves and bags at both 3D tiers, plus beanies and caps, glasses
+//     and face masks up close
 // It is all one look per person (lookOf), the same at every distance: the full person (uniforms), the middle
 // tier (per-instance attributes, world/crowdMid.js) and the far card (its top colour as the card's tint).
 //
@@ -17,7 +17,7 @@
 // relative to the zone's average and paints the new colour at that brightness, so a crease stays a crease.
 // Skin showing in a neckline is left alone.
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { attachGear } from './crowdGear.js';
 import { bodyPoints, attach, glasses as glassesMesh } from './outfits.js';
 
 // ---- palettes (sRGB hex) ----
@@ -97,6 +97,11 @@ function pixelsOf(map, max = 256) {
   try { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h); return { d: x.getImageData(0, 0, w, h).data, w, h, flipY: map.flipY }; } catch { return null; }
 }
 const s2l = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+// These four Rocketbox body maps have sleeves ending above the wrist.
+// Their two bare arms share the outer UV islands with the hands. Keep the
+// entire island out of the dye, including the shaded texels a hue test
+// mistakes for cloth. The same vertex marks drive both LODs.
+const sleeveEnd = { m027_body: .30, m014_body: .288, m011_body: .284, m017_body: .422 };
 export function markZones(root) {
   if (root.userData.zoneRef) return root.userData.zoneRef;
   const lum = [0, 0, 0], cnt = [0, 0, 0], mean = [[0, 0, 0], [0, 0, 0]];
@@ -107,9 +112,18 @@ export function markZones(root) {
     const z = new Float32Array(n * 3);
     const hairy = /_opacity$|hair/i.test(name), body = /_body$/i.test(name);
     const si = g.attributes.skinIndex, sw = g.attributes.skinWeight, bones = o.skeleton.bones;
-    for (let i = 0; i < n; i++) {
+    const edge = sleeveEnd[name], atlas = g.attributes.uv;
+    // Different primitives share all positions in the GLB. Ignore indices
+    // outside this material when deriving garment brightness.
+    const vertices = g.index ? g.index.array : null;
+    for (let j = 0; j < (vertices ? vertices.length : n); j++) {
+      const i = vertices ? vertices[j] : j;
       if (hairy) { z[i * 3 + 2] = 1; continue; }
       if (!body) continue;
+      if (edge && atlas && atlas.getY(i) < edge && Math.abs(atlas.getX(i) - .5) > .205) {
+        const bone = bones[si.getX(i)];
+        if (bone && /arm|hand|finger/i.test(bone.name)) continue;
+      }
       acc.set(0, 0, 0);
       for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > 0) acc.addScaledVector(zoneOf((bones[si.getComponent(i, c)] || {}).name || '', zb), w); }
       z[i * 3] = acc.x; z[i * 3 + 1] = acc.y;
@@ -205,6 +219,17 @@ function zoneMask(o, ref) {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x2 = xx + dx, yy = y + dy; if (x2 < 0 || x2 >= MS || yy < 0 || yy >= MS) continue; const k = (yy * MS + x2) * 4; if (src[k + 3] >= 128) { d[j] = src[k]; d[j + 1] = src[k + 1]; d[j + 3] = 255; break; } }
     }
   }
+  // The simplified person uses a packed atlas and has no spare mask
+  // texture. Carry the fitted cloth islands into its existing vertex
+  // attribute now, before simplification, so a trouser waist cannot change
+  // to the jumper's colour when a walker leaves the near pool.
+  for (let i = 0; i < uv.count; i++) {
+    if (z.getX(i) + z.getY(i) < .2) continue;
+    const u = uv.getX(i), v = uv.getY(i);
+    const ix = Math.floor((u - Math.floor(u)) * MS), iy = Math.floor((v - Math.floor(v)) * MS);
+    const j = ((flip ? MS - 1 - iy : iy) * MS + ix) * 4;
+    if (d[j + 3] >= 128) z.setXY(i, d[j] / 255, d[j + 1] / 255);
+  }
   x.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c); t.flipY = flip; t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
   t.wrapS = map.wrapS; t.wrapT = map.wrapT;
@@ -232,6 +257,9 @@ const FRAG = /* glsl */ `
     float skin = (g.r > g.g && g.g > g.b) ? smoothstep(0.4, 0.47, gl) * smoothstep(0.14, 0.2, sat) * (1.0 - smoothstep(0.55, 0.62, sat)) * step(0.28, hue) * step(hue, 0.8) : 0.0;
     vec3 dT = mix(lkC, mix(lkTop.rgb * clamp(lkL / lkRef.x, 0.3, 1.8), lkC, 0.06), lkTop.a);
     vec3 dB = mix(lkC, mix(lkBot.rgb * clamp(lkL / lkRef.y, 0.3, 1.8), lkC, 0.06), lkBot.a);
+    // One dye on a suit also needs one luminance reference. Otherwise
+    // the long jacket changes shade wherever it overlaps the trousers.
+    if (all(equal(lkTop, lkBot))) dB = dT;
     vec3 outC = mix(lkC, mix(dB, dT, topShare), smoothstep(0.35, 0.65, zc) * (1.0 - skin));
   #ifndef LK_MASK
     if (vZone.z > 0.5) outC = mix(lkC, mix(lkHair.rgb * clamp(lkL / lkRef.z, 0.3, 1.8), lkC, 0.05), lkHair.a);
@@ -335,8 +363,9 @@ export function accessoriesFor(person, avatar) {
 }
 export function makeAccessories(person) {
   const kit = {};
-  const head = bodyPoints(person, /_head$/), body = bodyPoints(person, /_body/);
-  if (!head.length || !body.length) return kit;
+  attachGear(person, kit);
+  const head = bodyPoints(person, /_head$/);
+  if (!head.length) return kit;
   const top = head.reduce((m, p) => Math.max(m, p.y), -Infinity);
   const hx = head.reduce((s, p) => s + p.x, 0) / head.length, hz = head.reduce((s, p) => s + p.z, 0) / head.length;
   const skull = head.concat(bodyPoints(person, /_opacity$|hair/i)).filter((p) => Math.abs(p.x - hx) < 0.14 && Math.abs(p.z - hz) < 0.16);
@@ -380,47 +409,6 @@ export function makeAccessories(person) {
   if (shell) {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
     kit.mask = { obj: attach(person, 'Bip01_Head', new THREE.Mesh(shell.geometry, m), shell.at), mat: m };
-  }
-  // a scarf: a thick band round the neck and an end hanging down the front
-  const neckY = top - 0.24, ring = body.filter((p) => Math.abs(p.y - neckY) < 0.015);
-  if (ring.length > 6) {
-    const ncx = ring.reduce((a, p) => a + p.x, 0) / ring.length, ncz = ring.reduce((a, p) => a + p.z, 0) / ring.length;
-    const nr = ring.reduce((a, p) => a + Math.hypot(p.x - ncx, p.z - ncz), 0) / ring.length + 0.02;
-    const m = std(0.95), g = new THREE.Group();
-    const wrap = new THREE.Mesh(new THREE.TorusGeometry(nr, 0.026, 8, 24), m); wrap.rotation.x = Math.PI / 2; wrap.scale.set(1.08, 1.2, 1.5); wrap.position.set(ncx, neckY - 0.01, ncz); g.add(wrap);
-    const front = ring.reduce((mm, p) => (p.z > mm.z ? p : mm), ring[0]);
-    const tail = new THREE.Mesh(new RoundedBoxGeometry(0.075, 0.26, 0.018, 2, 0.006), m); tail.position.set(front.x + 0.035, neckY - 0.15, front.z + 0.03); tail.rotation.set(-0.08, 0, 0.06); g.add(tail);
-    kit.scarf = { obj: attach(person, 'Bip01_Neck', g, new THREE.Vector3(0, 0, 0)), mat: m };
-  }
-  // a backpack on the shoulders, and a small bag worn across the body
-  const chestY = neckY - 0.2, chest = body.filter((p) => Math.abs(p.y - chestY) < 0.03 && Math.abs(p.x) < 0.12);
-  if (chest.length > 4) {
-    const back = chest.reduce((m, p) => Math.min(m, p.z), Infinity), front = chest.reduce((m, p) => Math.max(m, p.z), -Infinity);
-    const sx = body.filter((p) => Math.abs(p.y - (neckY - 0.06)) < 0.02).reduce((m, p) => Math.max(m, Math.abs(p.x)), 0.15);
-    {
-      const kz = Math.min(1.05, Math.max(0.7, top / 1.72)), m = std(0.7), g = new THREE.Group();
-      const pack = new THREE.Mesh(new RoundedBoxGeometry(0.27 * kz, 0.37 * kz, 0.13 * kz, 3, 0.04 * kz), m); pack.position.set(0, -0.06 * kz, -0.058 * kz); g.add(pack);   // (its front against the back)
-      const pocket = new THREE.Mesh(new RoundedBoxGeometry(0.2 * kz, 0.14 * kz, 0.04 * kz, 2, 0.015 * kz), m); pocket.position.set(0, -0.16 * kz, -0.128 * kz); g.add(pocket);
-      // the straps: from the top of the pack, over the shoulder (its highest point there), down the front
-      const O = new THREE.Vector3(0, chestY, back - 0.005);
-      for (const sd of [-1, 1]) {
-        const sh = body.filter((p) => Math.abs(p.x - sd * 0.1 * kz) < 0.025 && p.y < neckY - 0.02 && p.y > chestY);
-        if (!sh.length) continue;
-        const S = sh.reduce((mm, p) => (p.y > mm.y ? p : mm), sh[0]);
-        const pts = [new THREE.Vector3(sd * 0.08 * kz, chestY + 0.13 * kz, back - 0.02), new THREE.Vector3(S.x, S.y + 0.014, S.z - 0.03), new THREE.Vector3(S.x, S.y + 0.012, S.z + 0.03), new THREE.Vector3(sd * 0.1 * kz, chestY - 0.04, front + 0.012)].map((v) => v.sub(O));
-        const strap = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.012, 5, false), m); strap.scale.set(1, 1, 1); g.add(strap);
-      }
-      kit.backpack = { obj: attach(person, 'Bip01_Spine2', g, O), mat: m };
-    }
-    {
-      const m = std(0.5), g = new THREE.Group();
-      const B = new THREE.Vector3(Math.min(0.16, sx * 0.9), chestY - 0.38, (front + back) / 2 + 0.07);
-      const bag = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.14, 0.06, 2, 0.02), m); bag.rotation.y = Math.PI / 2 - 0.35; g.add(bag);
-      // the strap from the right shoulder, across the chest, to the bag on the left hip
-      const a = new THREE.Vector3(-sx * 0.7, neckY - 0.03, (front + back) / 2).sub(B), mid = new THREE.Vector3(-0.02, chestY, front + 0.025).sub(B), b = new THREE.Vector3(0, 0.06, 0);
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 12, 0.007, 4, false), m));
-      kit.cross = { obj: attach(person, 'Bip01_Spine1', g, B), mat: m };
-    }
   }
   for (const k in kit) if (kit[k].obj) kit[k].obj.visible = false; else delete kit[k];
   return kit;

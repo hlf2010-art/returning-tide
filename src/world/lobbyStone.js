@@ -3,6 +3,7 @@
 // This keeps the grain, joints, shadows and specular lobe continuous through
 // the inlay, even when the game drops screen-space AO and reflections.
 import * as THREE from 'three';
+import { floorReflection } from './lobbyReflection.js';
 import { TOD } from './dayNight.js';
 
 // Split each coffer beam analytically at the octagon's flats or chamfers.
@@ -16,8 +17,11 @@ export function beamSpans(start, end, centre, offset, radius) {
 
 export function stoneFloor(room, stone, motif, centre, size) {
   const { min, max } = room.box, w = max.x - min.x, d = max.z - min.z;
+  const mirror = floorReflection(room);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * 16); canvas.height = Math.ceil(d * 16);
+  // Keep a chair foot wider than a texel, including its occluded edge.
+  const samples = d > 20 ? 36 : 24;
+  canvas.width = Math.ceil(w * samples); canvas.height = Math.ceil(d * samples);
   const ctx = canvas.getContext('2d');
   ctx.scale(canvas.width / w, canvas.height / d);
   ctx.translate(-min.x, -min.z);
@@ -26,8 +30,9 @@ export function stoneFloor(room, stone, motif, centre, size) {
 
   // R = visibility. Stack short and broad penumbrae around the footprint
   // instead of putting an ellipse inside a rectangular desk or gate.
-  function contact(x, z, width, depth, round = false) {
+  function contact(x, z, width, depth, round = false, strength = 1) {
     ctx.save();
+    ctx.globalAlpha = strength;
     for (const [spread, opacity] of [[0.82, 0.07], [0.54, 0.11], [0.32, 0.17], [0.16, 0.28], [0.07, 0.46]]) {
       ctx.fillStyle = `rgba(0,0,0,${opacity})`;
       ctx.beginPath();
@@ -36,6 +41,20 @@ export function stoneFloor(room, stone, motif, centre, size) {
       ctx.fill();
     }
     ctx.restore();
+  }
+  // Match a turned foot or a caster and its stretched penumbra to the
+  // placement matrix. Daylight arrives at this side of the room from +x.
+  function shade(x, z, rx, rz, alpha) {
+    ctx.save(); ctx.translate(x, z); ctx.scale(rx, rz);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const t of [0, .18, .32, .47, .65, .8, 1]) {
+      g.addColorStop(t, `rgba(0,0,0,${alpha * (1 - t * t) ** 3})`);
+    }
+    ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
+  }
+  function foot(x, z, size = 1) {
+    shade(x - .068 * size, z + .009, .264 * size, .134 * size, .64);
+    shade(x, z, .092 * size, .081 * size, .95);
   }
   for (const x of [min.x, max.x]) contact(x, (min.z + max.z) / 2, 0.08, d);
   for (const z of [min.z, max.z]) contact((min.x + max.x) / 2, z, w, 0.08);
@@ -63,9 +82,9 @@ export function stoneFloor(room, stone, motif, centre, size) {
 
   const atlas = new THREE.CanvasTexture(canvas);
   const material = stone.clone();
-  material.roughness = 0.43;
-  material.normalScale.setScalar(0.55);
-  material.color.setRGB(1.08, 1.27, 1.69);
+  material.roughness = 0.32;
+  material.normalScale.setScalar(0.28);
+  material.color.setRGB(0.87, 1.02, 1.42);
   material.envMapIntensity = 0.85;
   const ready = { value: 0 };
   const geometry = new THREE.PlaneGeometry(w, d);
@@ -73,9 +92,9 @@ export function stoneFloor(room, stone, motif, centre, size) {
   const uv = geometry.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 8.4, uv.getY(i) * d / 8.4);
 
-  material.customProgramCacheKey = () => 'lobby-stone-v1';
+  material.customProgramCacheKey = () => 'lobby-stone-v2';
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms, {
+    Object.assign(shader.uniforms, mirror.uniforms, {
       stoneMin: { value: min }, stoneMax: { value: max }, stoneProbe: { value: room.probe },
       stoneReady: ready, stoneDay: TOD.day, stoneLight: { value: atlas },
       stoneInlay: { value: motif }, stoneCentre: { value: new THREE.Vector3(centre.x, centre.z, size) },
@@ -98,7 +117,10 @@ export function stoneFloor(room, stone, motif, centre, size) {
         varying vec3 vStone;
         uniform vec3 stoneMin, stoneMax, stoneProbe, stoneCentre;
         uniform float stoneDay, stoneReady;
-        uniform sampler2D stoneLight, stoneInlay;`)
+        uniform sampler2D stoneLight, stoneInlay, stoneImage, stoneDepth;
+        uniform vec2 mirrorClip;
+        uniform float stoneGain;
+        uniform mat4 stoneMirror;`)
       .replace('#include <envmap_physical_pars_fragment>', ibl)
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec2 stoneUv = (vStone.xz - stoneMin.xz) / (stoneMax.xz - stoneMin.xz);
@@ -108,18 +130,50 @@ export function stoneFloor(room, stone, motif, centre, size) {
         diffuseColor.rgb *= mix(vec3(1.), motif.rgb * 1.2, motif.a);`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         // Suppress the outdoor sky until the local capture is ready.
-        reflectedLight.indirectSpecular *= mix(0.12, 1.0, stoneReady);
-        reflectedLight.indirectDiffuse *= mix(0.23, 0.56, stoneReady);
+        reflectedLight.indirectSpecular *= mix(0.12, 1.0, stoneReady) * (1.0 - stoneGain);
+        reflectedLight.indirectDiffuse *= mix(0.11, 0.23, stoneReady);
         reflectedLight.indirectDiffuse += diffuseColor.rgb * (
-          vec3(.14, .105, .075) + pools.g * vec3(.62, .43, .24)
-          + pools.b * stoneDay * vec3(.65, .73, .8));`)
+          vec3(.068, .052, .043) + pools.g * vec3(.54, .37, .2)
+          + pools.b * stoneDay * vec3(.95, 1.2, 1.48));
+        // Reflect the room through the stone's own surface normal. Only the
+        // broad direct lobe uses the planar image. The cube covers the rest.
+        if (stoneGain > 0.) {
+          vec4 proj = stoneMirror * vec4(vStone, 1.);
+          vec2 uvp = 0.5 + 0.5 * proj.xy / max(proj.w, 0.001);
+          vec3 up = mat3(viewMatrix) * vec3(0., 1., 0.);
+          // The mirror sees the reflector and the object on the same ray.
+          // The reflected cone narrows to a point at the contact. This is
+          // just 1 - distanceToFloor / distanceToHit in mirror view space.
+          float depth = texture2D(stoneDepth,uvp).r;
+          float invDistance = mix(1./mirrorClip.x, 1./mirrorClip.y, depth);
+          float spread = clamp(1. - proj.w * invDistance, 0., 1.);
+          uvp += (normal - up).xy * (.12 * spread);
+          // The broad lobe belongs to the worn finish. Finer detail survives
+          // in patches where the grain is polished by passing feet.
+          float polished = 1. - smoothstep(.08, .23, roughnessFactor);
+          float level = clamp(roughnessFactor * 10.6 - .48, .45, 3.) * smoothstep(.02,.72,spread);
+          // At a grazing angle a rough patch subtends a longer arc along
+          // the projected vertical. Retain the undistorted core in the centre.
+          vec2 footprint = up.xy * (.047 * roughnessFactor * spread);
+          float core = mix(1., .49 + .25 * polished, smoothstep(.0,.65,spread));
+          vec3 radiance = core * textureLod(stoneImage, uvp, level).rgb
+            + (.5 - .5 * core) * (textureLod(stoneImage, uvp - footprint, level + 1.3).rgb
+            + textureLod(stoneImage, uvp + footprint, level + 1.3).rgb);
+          float fresnel = pow(1. - clamp(dot(normal, geometryViewDir), 0., 1.), 5.);
+          float sheen = stoneGain * (.096 + .74 * fresnel) * (.83 + .17 * polished);
+          reflectedLight.indirectSpecular += radiance * sheen;
+          // Both direct and bounced diffuse energy leave through the same
+          // polished surface. Keep dark reflections visible in lamp pools.
+          reflectedLight.directDiffuse *= 1. - sheen;
+          reflectedLight.indirectDiffuse *= 1. - sheen;
+        }`)
       .replace('#include <opaque_fragment>', 'outgoingLight *= pools.r;\n#include <opaque_fragment>');
   };
-  function useProbe() {
+  function useProbe(dt) {
+    ready.value = room.env ? Math.min(1, ready.value + Math.max(0, dt) * 2.4) : 0;
     if (material.envMap === room.env) return;
     material.envMap = room.env;
-    ready.value = room.env ? 1 : 0;
     material.needsUpdate = true;
   }
-  return { material, geometry, bounce, contact, finish, useProbe };
+  return { material, geometry, bounce, contact, foot, shade, finish, useProbe, reflect: mirror.attach };
 }

@@ -3,16 +3,23 @@
 // (paint, glass, tyres, chrome, lamps...) whatever the number of cars, so a dozen BYD Hans cost about
 // what one does. Each car has its own paint (instance colour), brake lights and green new-energy plate.
 // Two versions of each model: the full one within NEAR m of you, a lighter one beyond.
-// The wheels are part of the body here and don't turn (a later step).
+// The wheels roll in the same instanced batches as the rest of the trim.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { fitText, makeCanvas, tex, FONT } from './canvas.js';
 import { T } from './text.js';
+import { finishCoachwork } from './vehicleGlass.js';
+import { rollingAxles } from './fleetWheels.js';
 
 const NEAR = 38, MAX = 64;            // m to the lighter version; cars of one model at most
 const TAIL_RUN = new THREE.Color(0.55, 0.02, 0.015), TAIL_BRAKE = new THREE.Color(4.2, 0.12, 0.06);
 // taxi: the same car with a lit roof sign (and a taxi's paint, chosen by the caller); one file, one load
 const HAN = { file: 'byd-han.glb', far: 'byd-han-far.glb', len: 4.995, width: 1.91, height: 1.495, wheelbase: 2.92 };
+// The imported tyres' lowest points are 41 mm and 2 mm above the road,
+// and the simplified mesh has another 9 mm of clearance. Seat both axles
+// with a few mm of tread compression. Leave simulation transforms level.
+export const tyreSeat = [0, .009].map(drop =>
+  new THREE.Matrix4().makeRotationX(.01299).setPosition(0, -.027 - drop, 0));
 export const FLEET_MODELS = {
   'byd-han': HAN,
   'taxi-han': { ...HAN, taxi: true },
@@ -66,7 +73,7 @@ export function createFleet({ base = './models/cars/' } = {}) {
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0);
   const plateMats = [];
 
-  function parts(scene, castShadow) {
+  function parts(scene, castShadow, wheels = null) {
     // each mesh of the processed model becomes an InstancedMesh; paint takes instance colours,
     // the tail lamps become unlit so braking can brighten them per car
     const out = [];
@@ -76,11 +83,18 @@ export function createFleet({ base = './models/cars/' } = {}) {
       let mat = o.material, kind = mat.name || '';
       if (kind === 'logo5') return;   // the maker's badges: left off (the car runs under an invented name)
       if (kind === 'tail') mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      else if (kind === 'paint') { mat = mat.clone(); mat.color.set(0xffffff); }
+      else if (kind === 'paint' || kind === 'glass') {
+        mat = mat.clone();
+        finishCoachwork(mat, kind === 'glass');
+      }
       const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
       const im = new THREE.InstancedMesh(geo, mat, MAX); im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.castShadow = castShadow && kind !== 'glass'; im.receiveShadow = true; im.name = `fleet-${kind || 'part'}`;
       im.userData.kind = kind;
+      // The far tyre's low-poly outline would move vertically by up to
+      // 28 mm as it turns. Preserve its contact silhouette past 38 m.
+      // Spokes, hubs and discs continue to rotate at both distances.
+      if (castShadow || kind !== 'tyre') wheels?.attach(im, kind);
       if (kind === 'paint' || kind === 'tail') { for (let i = 0; i < MAX; i++) im.setColorAt(i, new THREE.Color(1, 1, 1)); }
       out.push(im); group.add(im);
     });
@@ -92,7 +106,8 @@ export function createFleet({ base = './models/cars/' } = {}) {
     const M = FLEET_MODELS[id];
     const [near, far] = await Promise.all([fetchFile(M.file), fetchFile(M.far)]);
     const rec = models[id];
-    rec.near = parts(near.scene, true); rec.far = parts(far.scene, false);
+    rec.nearWheels = rollingAxles(MAX); rec.farWheels = rollingAxles(MAX);
+    rec.near = parts(near.scene, true, rec.nearWheels); rec.far = parts(far.scene, false, rec.farWheels);
     if (M.taxi && typeof document !== 'undefined') { const roof = taxiRoof(M); rec.near.push(...parts(roof, true)); rec.far.push(...parts(roof, false)); }
     rec.plates = plateGeo.map((g, i) => {
       if (!plateMats[i]) plateMats[i] = new THREE.MeshBasicMaterial({ map: plateTex, toneMapped: true });
@@ -114,7 +129,7 @@ export function createFleet({ base = './models/cars/' } = {}) {
     add(id, { paint = 0xeeeeee } = {}) {
       const rec = models[id] || (models[id] = { cars: [], ready: false, loading: null });
       if (!rec.loading) rec.loading = load(id).catch((e) => { console.warn('fleet model', id, e); rec.failed = true; });
-      const car = { id, n: rec.cars.length, paint: new THREE.Color(paint), braking: false, plate: rec.cars.length % PLATES.length };
+      const car = { id, n: rec.cars.length, paint: new THREE.Color(paint), braking: false, wheelDist: 0, plate: rec.cars.length % PLATES.length };
       rec.cars.push(car);
       return car;
     },
@@ -129,7 +144,9 @@ export function createFleet({ base = './models/cars/' } = {}) {
           const o = car.obj; if (!o || !car.visible) continue;
           o.updateMatrixWorld(); _m.copy(o.matrixWorld);
           const near = rec.template || !eye || Math.hypot(_m.elements[12] - eye.x, _m.elements[14] - eye.z) < NEAR;   // (eye in world coordinates)
+          if (!rec.template) _m.multiply(tyreSeat[near ? 0 : 1]);
           const set = near ? rec.near : rec.far, k = near ? nNear++ : nFar++;
+          (near ? rec.nearWheels : rec.farWheels)?.set(k, car.wheelDist);
           for (const im of set) {
             im.setMatrixAt(k, _m);
             if (im.userData.kind === 'paint') im.setColorAt(k, car.paint);
@@ -141,10 +158,12 @@ export function createFleet({ base = './models/cars/' } = {}) {
             for (const [z, ry] of [[M.len / 2 + 0.01, 0], [-M.len / 2 - 0.01, Math.PI]]) {
               _p.set(0, 0.45, z); _q.setFromAxisAngle(_up, ry);
               const local = new THREE.Matrix4().compose(_p, _q, _s);
-              pm.setMatrixAt(counts[pi]++, local.premultiply(o.matrixWorld));
+              pm.setMatrixAt(counts[pi]++, local.premultiply(_m));
             }
           }
         }
+        if (nNear) rec.nearWheels?.sync();
+        if (nFar) rec.farWheels?.sync();
         for (const im of rec.near) { im.count = nNear; im.visible = nNear > 0; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
         if (rec.far !== rec.near) for (const im of rec.far) { im.count = nFar; im.visible = nFar > 0; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
         rec.plates.forEach((im, i) => { im.count = counts[i]; im.visible = counts[i] > 0; im.instanceMatrix.needsUpdate = true; });

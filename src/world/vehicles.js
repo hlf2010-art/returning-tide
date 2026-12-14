@@ -13,6 +13,7 @@ import { CAR_BADGE } from '../ui/brands.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCar } from './street.js';
+import { vehicleContacts } from './vehicleContacts.js';
 import { createInstancer, mergeStatic } from './instancer.js';
 import { assembleCar } from './carbody.js';
 import { CARS } from './carModels.js';
@@ -267,6 +268,10 @@ export function createVehicles(specs, { frameZ = 0, shared = true } = {}) {
   });
   wheels.build(); group.add(wheels.group);
   const instancer = wheels;
+  // A ride may keep a legacy collision envelope after its mesh has
+  // been replaced. Align the tyre prints with the visible car.
+  const contacts = vehicleContacts(specs.map((spec, i) => FLEET_MODELS[list[i].fleetId] || spec));
+  group.add(contacts.mesh);
   const _we = { x: 0, z: 0 };
   return {
     group, list,
@@ -283,6 +288,7 @@ export function createVehicles(specs, { frameZ = 0, shared = true } = {}) {
         if (!s.active) continue;
         v.g.position.set(s.x, 0, s.z); v.g.rotation.y = s.yaw;
         const ang = s.wheelDist / v.wheelRadius;
+        if (v.fleetCar) v.fleetCar.wheelDist = s.wheelDist ?? 0;
         for (const w of v.wheels) w.rotation.x = ang;                        // Euler XYZ: spins about the axle even when mirrored
         v.g.updateMatrixWorld(true);
         if (s.braking !== v.braking) { v.braking = s.braking; v.setBraking(s.braking); }
@@ -298,6 +304,7 @@ export function createVehicles(specs, { frameZ = 0, shared = true } = {}) {
       if (eye) { _we.x = eye.x; _we.z = eye.z + frameZ; }
       fleet.sync(eye ? _we : null);
       instancer.sync();
+      contacts.update(list);
     },
   };
 }

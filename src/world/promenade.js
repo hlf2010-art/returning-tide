@@ -2,8 +2,10 @@
 // river railing, lamps, benches, planters.
 import * as THREE from 'three';
 import { L, deckLamps, DECK_LAMP_X, benches, planterIslands, telescope, PIER } from './layout.js';
-import { batchSet, flush, Batch } from './geo.js';
+import { batchSet, flush } from './geo.js';
 import { buildSteps } from './streetSurfaces.js';
+import { streetLeaves } from './streetPlanting.js';
+import { streetFinishes } from './streetFinishes.js';
 import { ARCADE } from './floodWall.js';
 
 const Y = L.deckY, FAR = 430;
@@ -11,17 +13,39 @@ const Y = L.deckY, FAR = 430;
 export function lampGeometry(B, x, y, z) {
   B.granite.box(x, y, z, 0.56, 0.5, 0.56);
   B.granite.box(x, y + 0.5, z, 0.42, 0.14, 0.42);
-  B.iron.cyl(x, y + 0.64, z, 0.13, 0.17, 1.9, 12);          // heavy fluted lower shaft
-  B.iron.cyl(x, y + 2.54, z, 0.16, 0.16, 0.1, 12);
+  if (z < L.zNorth - 60 || z > L.zSouth + 60) {
+    // Outside the playable ends only the silhouette of the fixture survives.
+    B.iron.cyl(x, y + .64, z, .063, .161, 3.72, 7);
+    B.iron.box(x, y + 3.86, z, .07, .07, 1.5);
+    for (const s of [-1, 1]) {
+      B.iron.cyl(x, y + 3.66, z + s * .68, .024, .124, .22, 6);
+      B.lampGlass.add(new THREE.SphereGeometry(.19, 6, 4), { x, y: y + 3.52, z: z + s * .68 });
+    }
+    B.lampGlass.add(new THREE.SphereGeometry(.24, 7, 5), { x, y: y + 4.52, z });
+    return;
+  }
+  // The lower shaft must stay just inside the clue poster at radius .162 m.
+  B.iron.cyl(x, y + .64, z, .20, .204, .042, 12);
+  B.iron.cyl(x, y + .682, z, .161, .198, .134, 12);
+  B.iron.cyl(x, y + .816, z, .148, .161, 1.724, 12, { open: true });
+  B.iron.cyl(x, y + 2.54, z, .14, .157, .056, 12);
+  B.steel.cyl(x, y + 2.56, z, .157, .157, .017, 12);
+  B.iron.cyl(x, y + 2.596, z, .093, .136, .122, 12);
   B.iron.cyl(x, y + 2.64, z, 0.06, 0.1, 1.6, 10);
   B.iron.box(x, y + 3.86, z, 0.07, 0.07, 1.5);              // cross arm, along the river
   for (const s of [-1, 1]) {
-    B.iron.cyl(x, y + 3.66, z + s * 0.68, 0.015, 0.015, 0.22, 6);
-    B.lampGlass.add(new THREE.SphereGeometry(0.19, 12, 8), { x, y: y + 3.52, z: z + s * 0.68 });
-    B.iron.cyl(x, y + 3.69, z + s * 0.68, 0.1, 0.16, 0.05, 10);
+    // A curved forged brace between the arm and the shaft.
+    const brace = new THREE.TorusGeometry(.40, .017, 8, 18, Math.PI / 2);
+    B.iron.add(brace, { x, y: y + 3.46, z: z + s * .46, ry: s * Math.PI / 2 });
+    B.iron.cyl(x, y + 3.66, z + s * 0.68, 0.024, 0.024, 0.22, 8);
+    B.lampGlass.add(new THREE.SphereGeometry(.19, 32, 19, 0, 2 * Math.PI, .77, 2.17), { x, y: y + 3.52, z: z + s * 0.68 });
+    B.iron.cyl(x, y + 3.647, z + s * .68, .105, .164, .083, 24);
+    B.iron.cyl(x, y + 3.73, z + s * .68, .039, .105, .05, 20);
+    B.iron.cyl(x, y + 3.324, z + s * .68, .058, .019, .023, 8);
   }
-  B.iron.cyl(x, y + 4.24, z, 0.05, 0.06, 0.12, 8);
-  B.lampGlass.add(new THREE.SphereGeometry(0.24, 14, 10), { x, y: y + 4.52, z });
+  B.iron.cyl(x, y + 4.24, z, .133, .056, .088, 12);
+  B.iron.cyl(x, y + 4.328, z, .166, .155, .034, 12);
+  B.lampGlass.add(new THREE.SphereGeometry(.24, 32, 19, 0, 2 * Math.PI, .31, 2.14), { x, y: y + 4.52, z });
   B.iron.cyl(x, y + 4.74, z, 0.02, 0.12, 0.14, 8);
 }
 
@@ -49,10 +73,36 @@ function tree(B, x, y, z, seed, { h = 3.4, spread = 2.1, leaf = 'leaf' } = {}) {
 }
 export { tree };
 
+// All pickets have the same section and both ends are hidden in the rails.
+// Write just the exposed sides into one buffer instead of merging thousands
+// of small BoxGeometries and processing invisible caps in every shadow pass.
+function railingPickets(iron, x, centres) {
+  const section = new THREE.CylinderGeometry(.0163, .0163, .66, 4, 1, true);
+  section.rotateY(Math.PI / 4 + .34);
+  section.translate(x, Y + .76, 0);
+  const picket = section.toNonIndexed();
+  picket.computeVertexNormals();
+  const g = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(picket.attributes)) {
+    const src = attr.array, data = new Float32Array(src.length * centres.length);
+    for (let i = 0; i < centres.length; i++) {
+      const offset = i * src.length;
+      data.set(src, offset);
+      if (name === 'position') {
+        for (let k = 2; k < src.length; k += 3) data[offset + k] += centres[i];
+      }
+    }
+    g.setAttribute(name, new THREE.BufferAttribute(data, attr.itemSize));
+  }
+  iron.push(g);
+}
+
 export function createPromenade(M) {
   const group = new THREE.Group(); group.name = 'promenade';
   const st = L.stair, hw = st.halfW;
   const B = batchSet(['deck', 'granite', 'iron', 'lampGlass', 'hedge', 'topiary', 'wood', 'steel', 'bark', 'leaf', 'binBlue', 'binGrey']);
+
+  const greenery = streetLeaves(B.topiary, 8744);
 
   // deck surface (three slabs around the stair recess) and its granite body
   B.deck.floor(L.wallX, L.deckEdgeX, -FAR, -hw, Y, 4.8);
@@ -77,11 +127,14 @@ export function createPromenade(M) {
     for (let z = hw + 0.6; z < FAR; z += 1.8) B.steel.box(L.wallX + 0.06, Y + 0.28, s * z, 0.05, 0.82, 0.05);
     B.granite.box(3.1, Y, zc, 1.8, 0.42, len);                   // hedge trough behind it
     B.hedge.box(3.1, Y + 0.42, zc, 1.5, 0.3, len - 0.3);
+    greenery.edge(3.85, Y + .72, zc - len / 2, zc + len / 2);
     // and clipped balls of box along it, one every 3 m
     for (let z = hw + 1.5; z < FAR - 1; z += 3) {
-      const g = new THREE.IcosahedronGeometry(0.46, 1); g.scale(1, 0.85, 1);
-      B.topiary.add(g, { x: 3.1, y: Y + 0.9, z: s * z });
+      greenery.shrub(B.hedge, 3.1, Y + .9, s * z);
     }
+    // The newel's cap and projecting nosing break up the stair silhouette.
+    B.granite.box(L.wallX - .05, 1.25, s * (hw + .18), .758, .072, .758);
+    B.granite.box(L.wallX - .05, 1.322, s * (hw + .18), .68, .036, .68);
     B.granite.box((st.x0 + st.x1) / 2 + 0.1, Y, s * (hw + 0.18), st.x1 - st.x0 + 0.2, 1.05, 0.36);
     B.granite.box((st.x0 + st.x1) / 2 + 0.1, Y + 1.05, s * (hw + 0.18), st.x1 - st.x0 + 0.3, 0.1, 0.5);
     B.granite.box(st.x1 + 0.2, Y, s * (hw + 0.18), 0.6, 1.3, 0.6);  // newel at the head of the stair
@@ -95,29 +148,51 @@ export function createPromenade(M) {
     const [a, b] = s < 0 ? [-FAR, -hw - 0.7] : [hw + 0.7, FAR];
     for (const [p, q] of runs(a, b)) {
       B.granite.box(L.wallX - 0.1, 0, (p + q) / 2, 0.2, 0.6, q - p);
-      B.granite.box(L.wallX - 0.08, Y - 0.3, (p + q) / 2, 0.3, 0.3, q - p);
+      B.granite.box(L.wallX - .08, Y - .3, (p + q) / 2, .30, .30, q - p);
+      B.granite.box(L.wallX - .107, Y - .12, (p + q) / 2, .36, .084, q - p);
+      B.granite.box(L.wallX - .11, .554, (p + q) / 2, .282, .064, q - p);
     }
     for (let z = hw + 3.4; z < FAR; z += 6) if (s * z < ARCADE.zN - 0.5 || s * z > ARCADE.zS + 0.5) B.granite.box(L.wallX - 0.12, 0.6, s * z, 0.24, Y - 0.9, 0.8);
   }
 
-  // river railing: plinth, posts, rails, pickets
-  const rx = L.deckEdgeX + 0.08;
-  // (open at the cruise pier's gate: PIER.z0..z1, with a granite pillar each side)
-  const gap = (z) => z > PIER.z0 - 0.05 && z < PIER.z1 + 0.05;
+  // A continuous oval handrail, cast pickets and wider shoe plates.
+  // Repeat whole bays up to the pier. The old run lost its pickets north
+  // of the arcade and had a post hanging in mid-air at the pier opening.
+  const rx = L.deckEdgeX + .08, pickets = [];
+  const finial = new THREE.LatheGeometry([
+    [.078,0], [.079,.008], [.076,.014], [.065,.018], [.054,.044], [.040,.057], [.021,.063], [0,.065],
+  ].map(([r,h]) => new THREE.Vector2(r,h)), 16);
   for (const [a, b] of [[-FAR, PIER.z0], [PIER.z1, FAR]]) {
     const zc = (a + b) / 2, len = b - a;
-    B.granite.box(rx + 0.12, Y, zc, 0.5, 0.26, len);
-    B.iron.box(rx, Y + 1.14, zc, 0.11, 0.06, len);
-    B.iron.box(rx, Y + 1.04, zc, 0.05, 0.05, len);
-    B.iron.box(rx, Y + 0.38, zc, 0.05, 0.05, len);
+    B.granite.box(rx + .12, Y, zc, .50, .225, len);
+    B.granite.box(rx + .12, Y + .225, zc, .533, .035, len);
+    // Hands wear the crown smoother than the dark enamel below. Join
+    // the two arcs at common vertices to keep a single continuous profile.
+    for (const [batch, start, segments] of [[B.steel, 5, 2], [B.iron, 7, 10]]) {
+      const rail = new THREE.CylinderGeometry(.054, .054, len, segments, 1, true,
+        start * Math.PI / 6, segments * Math.PI / 6);
+      const uv = rail.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len);
+      rail.rotateX(Math.PI / 2);
+      batch.add(rail, { x: rx, y: Y + 1.17, z: zc, sy: .73 });
+    }
+    B.iron.box(rx, Y + 1.09, zc, .042, .045, len);
+    B.iron.box(rx, Y + .39, zc, .045, .04, len);
+    const count = Math.round(len / 2.4), bay = len / count;
+    for (let i = 0; i <= count; i++) {
+      const z = a + i * bay;
+      B.iron.box(rx, Y + .26, z, .091, .964, .091);
+      if (z < L.zNorth - 40 || z > L.zSouth + 40) continue;
+      B.iron.box(rx, Y + .26, z, .155, .045, .155);
+      B.iron.box(rx, Y + .305, z, .123, .134, .123);
+      B.iron.box(rx, Y + 1.208, z, .142, .025, .142);
+      B.iron.add(finial, {x:rx, y:Y+1.233, z});
+      if (i === count) continue;
+      for (let j = 1; j < 15; j++) pickets.push(z + j * bay / 15);
+    }
   }
-  for (let z = -FAR; z <= FAR; z += 2.4) {
-    if (gap(z)) continue;
-    B.iron.box(rx, Y + 0.26, z, 0.1, 0.96, 0.1);
-    if (Math.abs(z) < 200) B.iron.add(new THREE.SphereGeometry(0.07, 8, 6), { x: rx, y: Y + 1.26, z });
-  }
-  for (let z = -150; z <= 170; z += 0.16) if (!gap(z)) B.iron.box(rx, Y + 0.4, z, 0.022, 0.64, 0.022);
-  for (const z of [PIER.z0 - 0.25, PIER.z1 + 0.25]) B.granite.box(rx + 0.05, Y, z, 0.6, 1.5, 0.6);
+  railingPickets(B.iron, rx, pickets);
+  for (const z of [PIER.z0 - .25, PIER.z1 + .25]) B.granite.box(rx + .05, Y, z, .6, 1.5, .6);
 
   // lamps along the river
   for (const z of deckLamps) lampGeometry(B, DECK_LAMP_X, Y, z);
@@ -138,8 +213,10 @@ export function createPromenade(M) {
     B.granite.box(cx, Y, cz, w, 0.46, d);
     B.granite.box(cx, Y + 0.46, cz, w + 0.06, 0.06, d + 0.06);
     B.hedge.box(cx, Y + 0.52, cz, w - 0.7, 0.38, d - 0.7);
-    // (its camphor tree comes from trees.js)
+    for (const s of [-1, 1]) greenery.edge(cx + s * (w - .7) / 2, Y + .90, p.z0 + .35, p.z1 - .35);
   });
+
+  greenery.finish();
 
   // coin telescope, pointed at Lujiazui
   const t = telescope;
@@ -159,8 +236,8 @@ export function createPromenade(M) {
 
   const std = (o) => new THREE.MeshStandardMaterial(o);
   flush(B, {
-    ...M, granite: M.waterfrontStone ?? M.granite, bark: std({ color: 0x3a3229, roughness: 0.9 }), leaf: std({ color: 0x2c4a2c, roughness: 0.8, emissive: 0x0b140a }),
-    topiary: std({ color: 0x3a5a2e, roughness: 0.9 }), binBlue: std({ color: 0x1c4f8f, roughness: 0.5, metalness: 0.3 }), binGrey: std({ color: 0x16171a, roughness: 0.5, metalness: 0.3 }),
+    ...M, ...streetFinishes(M), bark: std({ color: 0x3a3229, roughness: 0.9 }), leaf: std({ color: 0x2c4a2c, roughness: 0.8, emissive: 0x0b140a }),
+    binBlue: std({ color: 0x1c4f8f, roughness: 0.5, metalness: 0.3 }), binGrey: std({ color: 0x16171a, roughness: 0.5, metalness: 0.3 }),
   }, group, 'prom-');
   return { group };
 }

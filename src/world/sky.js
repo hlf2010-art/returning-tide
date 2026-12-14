@@ -11,11 +11,27 @@ const FOG_NIGHT = new THREE.Color(0.04, 0.045, 0.065), FOG_DAY = new THREE.Color
 // the fog's colour at an hour: the blue hour's, the deep night's, the day's haze
 export function fogColorAt(s, out = new THREE.Color()) { return out.copy(FOG_COLOR).lerp(FOG_NIGHT, s.night).lerp(FOG_DAY, s.daylight); }
 export const REFLECT_LAYER = 1;   // far scenery that the river mirrors
+// Shared with glazing in the far-bank model. Clock, solar azimuth and
+// alignment must be identical whichever side of a reflection we see.
+export const skyScan = { skyMap: { value: null }, loaded: { value: 0 }, time: { value: 0 } };
+export const skyRadiance = /* glsl */ `
+  vec3 readSkyScan(sampler2D scan, vec3 ray, vec3 sun, float time, float mip) {
+    vec2 axis = normalize(sun.xz + 1e-5);
+    float az = atan(axis.x * ray.z - axis.y * ray.x, dot(axis,ray.xz) + 1.e-7);
+    vec2 uv = vec2(0.595 + az * 0.15915494 + 0.0014 * sin(time * 0.04),
+                   asin(clamp(ray.y, 0., 1.)) * 0.63661977);
+    vec3 c = (exp2(textureLod(scan, uv, mip).rgb * 5.0) - 1.0) * 0.125;
+    // The clock supplies the direct solar disc.
+    c /= 1.0 + 0.39 * max(0.0, c.g - 0.75);
+    return c * mix(vec3(1.16,1.71,1.41), vec3(1.35,1.36,1.38), smoothstep(0.19,0.61,c.r));
+  }`;
 
 export function createSky() {
+  const { skyMap, loaded } = skyScan;
+  let requested = false;
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { time: { value: 0 }, haze: SKY.haze, cover: SKY.cover, day: SKY.day, glow: SKY.glow, side: SKY.side, night: SKY.night, sunDir: SKY.sunDir },
+    uniforms: { ...skyScan, haze: SKY.haze, cover: SKY.cover, day: SKY.day, glow: SKY.glow, side: SKY.side, night: SKY.night, sunDir: SKY.sunDir },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -24,7 +40,9 @@ export function createSky() {
         gl_Position = p.xyww;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float time, haze, cover, day, glow, side, night; uniform vec3 sunDir; varying vec3 vDir;
+      uniform float time, haze, cover, day, glow, side, night, loaded; uniform vec3 sunDir; varying vec3 vDir;
+      uniform sampler2D skyMap;
+      ${skyRadiance}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -65,7 +83,18 @@ export function createSky() {
         cloud = mix(cloud, vec3(0.95, 0.96, 0.98) + vec3(0.25, 0.2, 0.12) * pow(sd, 8.0), day);   // a few white fair-weather clouds
         cloud *= 1.0 - day * 0.32 * smoothstep(0.6, 0.85, field);
         col = mix(col, cloud, c * mix(0.8, 0.7, day));
-        if (d.y < 0.0) col = mix(col, mix(vec3(0.03, 0.05, 0.09), vec3(0.55, 0.62, 0.7), day), smoothstep(0.0, -0.2, d.y));
+        // Upper hemisphere in log radiance. Orient the bright bank of clouds
+        // by solar azimuth, leaving the moving solar disc to the clock.
+        if (loaded * day > 0.0 && d.y > 0.0) {
+          // Avoid undefined azimuth derivatives across the wrap seam.
+          float footprint = max(length(dFdx(d)),length(dFdy(d))) * 320.;
+          vec3 radiance = readSkyScan(skyMap,d,sunDir,time,max(0.,log2(footprint)));
+          radiance += vec3(1.0,0.85,0.65) * (pow(sd,1800.0)*6.0 + pow(sd,18.0)*0.38) * up;
+          float mask = loaded * day * smoothstep(0.0,0.18,h);
+          radiance = mix(radiance,vec3(.75,.78,.82),.085*(1.-h));
+          col = mix(col, radiance + lowSun * vec3(.22,.11,.04) * (.15 + .85*toward), mask);
+        }
+        if (d.y < 0.0) col = mix(col, mix(vec3(0.03, 0.05, 0.09), vec3(0.55, 0.62, 0.7), day), smoothstep(0.0, 0.2, -d.y));
         // drizzle: a thin grey-blue veil low on the horizon only; the zenith keeps its blue hour
         col = mix(col, mix(vec3(0.075, 0.11, 0.2), vec3(0.6, 0.62, 0.64), day), haze * 0.4 * (1.0 - smoothstep(0.0, 0.3, h)));
         // overcast (the day's weather: engine/climate.js): a grey deck over everything, the sun lost in it; by night
@@ -86,6 +115,16 @@ export function createSky() {
     mesh,
     update(t, haze = 0, cover = 0) { u.time.value = t; u.haze.value = haze; u.cover.value = cover; },
     // the hour (engine/timeOfDay.js todState)
-    setTime(s) { u.day.value = s.daylight; u.glow.value = s.glow; u.side.value = s.side; u.night.value = s.night; u.sunDir.value.set(s.sun.x, s.sun.y, s.sun.z); },
+    setTime(s) {
+      u.day.value = s.daylight; u.glow.value = s.glow; u.side.value = s.side; u.night.value = s.night; u.sunDir.value.set(s.sun.x, s.sun.y, s.sun.z);
+      if (!requested && s.daylight > 0.05) {
+        requested = true;
+        new THREE.TextureLoader().load('/skyline/day.webp', map => {
+          map.wrapS = THREE.RepeatWrapping;
+          skyMap.value = map;
+          loaded.value = 1;
+        });
+      }
+    },
   };
 }

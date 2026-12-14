@@ -10,6 +10,7 @@
 // No shadow-map casting: a soft blob underneath, as for the far crowd.
 import * as THREE from 'three';
 import { PEOPLE_LAYER } from './peopleReflect.js';
+import { fitGear, instancedGear } from './crowdGear.js';
 import { patchLook, lookPartOf } from './crowdLooks.js';
 import { phoneMesh, phoneCase } from './photoPose.js';
 
@@ -65,7 +66,7 @@ export function createCrowdMid({ group, people, bake, roles, max = 150 }) {
     const b = bake[role]; if (!b) continue;
     const src = []; people.avatars[role].traverse((o) => { if (o.isSkinnedMesh) src.push(o); });
     const cap = Math.max(8, Math.min(max, 64));
-    const R = { b, cap, n: 0, meshes: [], body: null };
+    const R = { b, cap, n: 0, meshes: [], body: null, gear: fitGear(src.find(s => /_body$/i.test(s.material.name))) };
     R.iAnim = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
     R.iMat = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage);
     R.ref = people.avatars[role].userData.zoneRef || null;             // (world/crowdLooks.js markZones, done by the crowd view)
@@ -87,6 +88,7 @@ export function createCrowdMid({ group, people, bake, roles, max = 150 }) {
     byRole[role] = R;
   }
   function setLook(g, lk) { g.setAttribute('iLkTop', lk[0]); g.setAttribute('iLkBot', lk[1]); g.setAttribute('iLkHair', lk[2]); }
+  const gear = instancedGear(group, max);
   const stats = { drawn: 0, roles: 0 };
   // the phones in people's hands (where the clip has one: world/crowdBake.js phones), all in one mesh
   const phones = phoneMesh(Math.max(32, max)); phones.count = 0; phones.name = 'crowd-mid-phones'; group.add(phones);
@@ -126,7 +128,7 @@ export function createCrowdMid({ group, people, bake, roles, max = 150 }) {
     roles: () => Object.keys(byRole),
     has: (role) => !!byRole[role],
     clipsOf: (role) => byRole[role] && byRole[role].b,
-    begin() { for (const k in byRole) byRole[k].n = 0; nPhones = 0; },
+    begin() { for (const k in byRole) byRole[k].n = 0; nPhones = 0; gear.begin(); },
     // one person: x, y, z, yaw, size; clip (a baked name), t (0..1 through it), fade 0..1, coat (THREE.Color or null)
     push(role, x, y, z, yaw, size, clip, t, fade, coat, phoneId = 0) {
       const R = byRole[role]; if (!R) return false;
@@ -150,8 +152,10 @@ export function createCrowdMid({ group, people, bake, roles, max = 150 }) {
       const i = R.n - 1;
       if (R.lk) { R.lk[0].array.set(look.top, i * 4); R.lk[1].array.set(look.bottom, i * 4); R.lk[2].array.set(look.hair, i * 4); }
       if (look.w && look.w !== 1) { const e = R.iMat.array, o = i * 16; for (const k of [0, 1, 2, 8, 9, 10]) e[o + k] *= look.w; }
+      gear.dress(R, i, look.acc);
     },
     end() {
+      gear.end();
       let drawn = 0, used = 0;
       for (const k in byRole) {
         const R = byRole[k];

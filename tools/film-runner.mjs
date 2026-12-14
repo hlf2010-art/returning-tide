@@ -11,7 +11,7 @@ let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ['--enable-unsafe-swiftshader'] });
   const page = await browser.newPage();
-  await page.goto(server.resolvedUrls.local[0] + 'film/pearl.jpg');
+  await page.goto(server.resolvedUrls.local[0] + 'skyline/shanghai.jpg');
   const image = await page.evaluate(async () => {
     const T = await import('/node_modules/three/build/three.module.js');
     const { GLTFLoader } = await import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js');

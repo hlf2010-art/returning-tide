@@ -37,7 +37,14 @@ import { createPeaceGuests } from './peaceGuests.js';
 import { getLang } from '../ui/i18n.js';
 import { waitingAt } from '../engine/shopping.js';
 import { JAZZ } from './jazzBar.js';
+import { dressLounge } from './lobbyTea.js';
+import { finishLeather, loungeBack, loungeCurtain } from './lobbyUpholstery.js';
+import { hotelJoinery } from './lobbyJoinery.js';
+import { crystalDove } from './lobbyDove.js';
+import { peaceColumns } from './lobbyColumns.js';
+import { lightLobby } from './lobbyLight.js';
 import { beamSpans, stoneFloor } from './lobbyStone.js';
+import { footContacts } from './footContacts.js';
 import { contactShadow } from './contactShadow.js';
 import { createManner, claspHands, bowLean } from './staffManner.js';
 import { lobbyRoom, lobbyGlass, updateLobbyGlass, captureLobbies, lobbyRooms } from './lobbyGlass.js';
@@ -379,7 +386,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   const wd = woodTextures('walnut'), pl = plasterTextures(), br = brushedTextures();
   const walnut = new THREE.MeshStandardMaterial({ map: wd.map, normalMap: wd.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughnessMap: wd.roughnessMap, color: 0xf0dcc8, roughness: 0.55, metalness: 0.05, emissive: 0x070302 });
   const plaster = new THREE.MeshStandardMaterial({ map: pl.map, normalMap: pl.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), color: 0xece0c8, roughness: 0.9, emissive: 0x22180c });   // warm: lamplight, not the blue night outside
-  const brass = new THREE.MeshStandardMaterial({ color: 0xc89b4a, roughness: 0.55, roughnessMap: br.roughnessMap, normalMap: br.normalMap, normalScale: new THREE.Vector2(0.3, 0.3), metalness: 1, envMapIntensity: 1.4 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xe6b56d, roughness: 0.42, roughnessMap: br.roughnessMap, normalMap: br.normalMap, normalScale: new THREE.Vector2(0.3, 0.3), metalness: 1, envMapIntensity: 1.4 });
   const granite = new THREE.MeshStandardMaterial({ map: tx('granite_tile_04_diff_1k.jpg', 1, true), color: 0xb9b2a6, roughness: 0.5, emissive: 0x0d0c0a });
   const frosted = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.22, 0.9) });             // lit glass (bloom makes it glow)
   // the glass (world/lobbyGlass.js): Fresnel reflection added over what shows through; from the street by day a
@@ -423,11 +430,12 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   const rbox = (w, h, d, r, mat, x, y, z) => add(new RoundedBoxGeometry(w, h, d, 3, r), mat, x, y + h / 2, z);
   // A second UV set on the arcade walls follows real metres along each
   // wall. Sconces paint their return light here, even outside the lamp pool.
-  const plasterWall = plaster.clone(), wallLight = canvasTex(512, 196, (ctx, w, h) => {
+  const plasterWall = plaster.clone(), wallLight = canvasTex(1024, 400, (ctx, w, h) => {
     ctx.fillStyle = '#1d130c'; ctx.fillRect(0, 0, w, h);
   });
   wallLight.channel = 1; wallLight.colorSpace = THREE.NoColorSpace;
-  plasterWall.lightMap = wallLight; plasterWall.lightMapIntensity = 2.6;
+  plasterWall.lightMap = wallLight; plasterWall.lightMapIntensity = 3.25;
+  plasterWall.emissive.setHex(0x130d08);
   const wallBand = (x, z) => z === PEACE.z0 ? 0 : x === PEACE.x0 ? 1 : 2;
   // an inward-facing wall from (ax, az) to (bx, bz), y0..y1, facing the point (cx, cz)
   function wall(ax, az, bx, bz, y0, y1, mat, cx, cz) {
@@ -460,24 +468,48 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   const clerestory = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 0.62, 0.45) });   // dim glazing round the drum
   // a club armchair in oxblood leather (the Jasmine Lounge's): a rounded plinth, a loose cushion, a back that leans a
   // little with a stitched panel line, rolled arms, short tapered walnut legs on brass cups; geometry shared
-  const chairMat = new THREE.MeshPhysicalMaterial({ color: 0x5a1a17, roughness: 0.45, clearcoat: 0.3, clearcoatRoughness: 0.45, sheen: 0.25, sheenColor: new THREE.Color(0x8a4a40) });
+  // Poly Haven leather_white (CC0), the existing local PBR set in public/textures.
+  const chairMat = new THREE.MeshPhysicalMaterial({ map: tx('leather_white_diff_1k.jpg', 1, true), normalMap: tx('leather_white_nor_gl_1k.jpg', 1, false), roughnessMap: tx('leather_white_rough_1k.jpg', 1, false), color: 0xab4d3a, roughness: .74, clearcoat: .16, clearcoatRoughness: .41, sheen: .30, sheenColor: new THREE.Color(0xa36951), envMapIntensity: 1.32 });
   const legWood = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.45 }), seamMat = new THREE.MeshStandardMaterial({ color: 0x2a0b09, roughness: 0.7 });
-  const CHR = { body: new RoundedBoxGeometry(0.74, 0.3, 0.72, 4, 0.05), cushion: new RoundedBoxGeometry(0.52, 0.12, 0.54, 4, 0.05), back: new RoundedBoxGeometry(0.74, 0.46, 0.17, 4, 0.07),
-    arm: new RoundedBoxGeometry(0.13, 0.24, 0.68, 4, 0.05), roll: new THREE.CylinderGeometry(0.08, 0.08, 0.68, 20, 1).rotateX(Math.PI / 2), seam: new THREE.BoxGeometry(0.5, 0.008, 0.012),
-    leg: new THREE.CylinderGeometry(0.022, 0.014, 0.09, 10), cup: new THREE.CylinderGeometry(0.016, 0.016, 0.02, 10) };
-  function armchair(x, z, ry) {
-    const g = new THREE.Group(); g.position.set(x, Y0, z); g.rotation.y = ry; group.add(g);
-    const put = (geo, mat, px, py, pz, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(px, py, pz); m.rotation.x = rx; m.castShadow = m.receiveShadow = true; g.add(m); };
-    contactShadow(group, x, Y0, z, 0.95, 0.95, 0.45, ry);
-    put(CHR.body, chairMat, 0, 0.24, 0); put(CHR.cushion, chairMat, 0, 0.45, 0.06); put(CHR.back, chairMat, 0, 0.62, -0.28, -0.12); put(CHR.seam, seamMat, 0, 0.64, -0.19, -0.12);
-    for (const sx of [-1, 1]) { put(CHR.arm, chairMat, sx * 0.305, 0.48, 0); put(CHR.roll, chairMat, sx * 0.305, 0.61, 0); }
+  const CHR = {
+    ...loungeBack(),
+    body: new RoundedBoxGeometry(.715, .288, .702, 2, .091),
+    cushion: new RoundedBoxGeometry(.518, .133, .547, 2, .061),
+    arm: new RoundedBoxGeometry(.145, .252, .527, 2, .069),
+    leg: new THREE.CylinderGeometry(.024, .015, .09, 10),
+    cup: new THREE.CylinderGeometry(.017, .017, .022, 10),
+  };
+  for (const g of [CHR.body, CHR.cushion, CHR.arm]) metricUV(g, .5);
+  const upholstery = new Map();
+  function armchair(x, z, ry, index) {
+    const dye = Math.sin(index * 2.44), age = .81 + .19 * Math.cos(index * 3.73);
+    const shade = new THREE.Color(age, age * (.88 + .28 * dye), age * (1 - .14 * dye));
+    const frame = new THREE.Matrix4().makeRotationY(ry).setPosition(x, Y0, z);
+    function put(geometry, material, px, py, pz, rx = 0) {
+      if (!upholstery.has(geometry)) upholstery.set(geometry, { material, frames: [], colours: [] });
+      const part = new THREE.Matrix4().makeRotationX(rx).setPosition(px, py, pz);
+      const pieces = upholstery.get(geometry);
+      pieces.frames.push(part.premultiply(frame));
+      if (geometry === CHR.cup) peaceFloor.foot(part.elements[12], part.elements[14]);
+      if (material === chairMat) pieces.colours.push(shade);
+    }
+    peaceFloor.contact(x, z, .59, .59, true, .78);
+    peaceFloor.shade(x - .124, z, .87, .67, .74);
+    put(CHR.body, chairMat, 0, .237, 0);
+    put(CHR.cushion, chairMat, 0, .444, .061, -.032);
+    put(CHR.back, chairMat, 0, 0, 0); put(CHR.seam, seamMat, 0, 0, 0);
+    for (const sx of [-1, 1]) {
+      put(CHR.arm, chairMat, sx * .302, .475, .076);
+      put(CHR.roll, chairMat, sx * .306, .607, .076, .137);
+    }
     for (const sx of [-0.3, 0.3]) for (const sz of [-0.29, 0.29]) { put(CHR.leg, legWood, sx, 0.045, sz); put(CHR.cup, brass, sx, 0.008, sz); }
   }
 
   // ================= THE PEACE HOTEL =================
   const P = PEACE, pcx = (P.x0 + P.x1) / 2, pcz = (P.z0 + P.z1) / 2;
+  const peaceSurfaces = [plaster, plasterWall, walnut, chairMat], peaceMetals = [];
   const peaceFloor = stoneFloor(peaceRoom, marble, floorInlay(), P.oct, P.oct.r * 2.6);
-  add(peaceFloor.geometry, peaceFloor.material, pcx, Y0 + 0.004, pcz, 0, -Math.PI / 2);
+  const peaceStone = add(peaceFloor.geometry, peaceFloor.material, pcx, Y0 + 0.004, pcz, 0, -Math.PI / 2);
   peaceFloor.bounce(P.oct.x, P.oct.z, 9, 9, 0.91);
   peaceFloor.bounce(P.oct.x, P.oct.z, 7, 7, 0.22, true);
   peaceFloor.bounce(P.oct.x, P.z1, 4, 8, 0.65, true);
@@ -489,8 +521,9 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   // the lounge's windows onto the Bund: bronze frames in three lights with a transom, a marble upstand, drapes tied back
   {
     const bronzeW = new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 0.35, metalness: 0.85, envMapIntensity: 1.2 });
-    const drapeTex = canvasTex(256, 64, (x, w, h) => { for (let i = 0; i < w; i++) { const v = 0.78 + 0.22 * Math.sin(i / w * Math.PI * 14) * Math.sin(i / w * Math.PI * 3 + 1); x.fillStyle = `rgb(${Math.round(222 * v)},${Math.round(200 * v)},${Math.round(160 * v)})`; x.fillRect(i, 0, 1, h); } });
-    const drape = new THREE.MeshStandardMaterial({ map: drapeTex, roughness: 0.85 });
+    const drape = new THREE.MeshStandardMaterial({ map: pl.map, color: 0xd5bb8d, vertexColors: true, roughness: .91, side: THREE.DoubleSide });
+    const pelmet = new THREE.MeshStandardMaterial({ map: pl.map, color: 0xae8c62, roughness: .86 });
+    peaceSurfaces.push(drape, pelmet);
     for (const [a, b] of [[16, 19], [22, 25], [27.5, 30.5]]) {
       const z0 = P.z1 - a, z1 = P.z1 - b, zc2 = (z0 + z1) / 2, W = Math.abs(z1 - z0), xw = P.x1 - 0.12;
       peaceFloor.bounce(xw, zc2, 8, 3.7, 0.9, true);
@@ -501,8 +534,15 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       for (const k of [1, 2]) box(0.1, 3.4, 0.05, bronzeW, xw, Y0 + 0.15, z0 - Math.sign(z0 - z1) * 0 + (z1 - z0) * k / 3);   // mullions
       box(0.1, 0.05, W, bronzeW, xw, Y0 + 0.9, zc2);                                                        // a guard rail across the lower lights
       // the drapes, tied back either side, and a pelmet over
-      for (const s2 of [-1, 1]) { const d = add(new THREE.BoxGeometry(0.14, 3.9, 0.55), drape, P.x1 - 0.32, Y0 + 1.95, zc2 + s2 * (W / 2 + 0.25)); d.castShadow = true; box(0.18, 0.05, 0.6, brass, P.x1 - 0.32, Y0 + 1.1, zc2 + s2 * (W / 2 + 0.25)); }
-      box(0.24, 0.34, W + 1.3, drape, P.x1 - 0.28, Y0 + 3.85, zc2);
+      for (const side of [-1, 1]) {
+        const z = zc2 + side * (W / 2 + .25);
+        const cloth = add(loungeCurtain(side, z), drape, P.x1 - .32, Y0, z);
+        cloth.castShadow = true;
+        box(.21, .048, .46, brass, P.x1 - .39, Y0 + 1.103, z);
+        peaceFloor.contact(P.x1 - .31, z, .18, .65, false, .66);
+      }
+      box(.55, .31, W + 1.45, pelmet, P.x1 - .275, Y0 + 3.85, zc2);
+      box(.055, .029, W + 1.45, bronzeW, P.x1 - .537, Y0 + 3.86, zc2);
     }
   }
   // ceiling with the octagon open to the drum and the laylight
@@ -529,6 +569,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     ceil.material = new THREE.MeshStandardMaterial({ map: cofferTex(), roughness: 0.92, color: 0xffffff, emissive: 0x3d3424, side: THREE.DoubleSide });
     ceil.material.map.repeat.set(1 / CELL, 1 / CELL); ceil.material.map.offset.set(-P.x0 / CELL, -P.z0 / CELL);
     const beamMat = new THREE.MeshStandardMaterial({ color: 0xf1e7cf, roughness: 0.85, emissive: 0x3a3020 });
+    peaceSurfaces.push(ceil.material, beamMat, paleBeam);
     // the beam's section (half of it, centre out; y down from the ceiling): soffit, bead, ovolo, face, cove
     const half = [[0, -0.36], [0.1, -0.36], [0.1, -0.345]];
     for (let k = 0; k <= 4; k++) { const a = Math.PI / 2 * k / 4; half.push([0.1 + 0.012 * Math.sin(a), -0.345 + 0.012 - 0.012 * Math.cos(a)]); }   // the bead
@@ -546,7 +587,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       if (len < 0.05) return;
       const g = new THREE.ExtrudeGeometry(sec, { depth: len, bevelEnabled: false, curveSegments: 1 });   // (extruded along +z)
       if (dir === 'x') g.rotateY(Math.PI / 2);
-      g.translate(x, ceilY, z); beams.push(g);
+      g.translate(x, ceilY + (dir === 'x' ? -.004 : 0), z); beams.push(g);
     };
     // the beams run wall to wall on the grid; where they meet the octagon's opening they stop at its ring
     const span = (a0, a1, fixed, dir) => {   // split a run where it passes the octagon
@@ -579,12 +620,14 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     parts.bronze.push(new THREE.SphereGeometry(0.028, 8, 6).translate(0, lt - 0.12 - LH - 0.165, 0));               // the finial
     const lanternBronze = new THREE.MeshStandardMaterial({ color: 0x5a3e1f, roughness: 0.45, metalness: 0.9, envMapIntensity: 1.2 });
     const lanternGlass = new THREE.MeshBasicMaterial({ map: lanternTex(), color: new THREE.Color(1.5, 1.25, 0.9), side: THREE.DoubleSide });
+    peaceMetals.push(lanternBronze, bronzeDark, blackMetal);
     const inst = (geos, mat) => { const g = mergeGeometries(geos.map((q) => q.index ? q.toNonIndexed() : q)); const m = new THREE.InstancedMesh(g, mat, spots.length); spots.forEach(([x, z], n) => m.setMatrixAt(n, new THREE.Matrix4().makeTranslation(x, ceilY, z))); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); group.add(m); return m; };
     if (spots.length) { inst(parts.bronze, lanternBronze); inst(parts.glass, lanternGlass); }
     // the drum: eight panels rising from the ceiling to the laylight; on each, a stretch of the silver-leaf relief of
     // the Bund, framed in brass; clerestory glazing above, a moulded ring at the foot
     const relief = bundRelief(), top = Y0 + P.oct.top;
-    const silver = new THREE.MeshStandardMaterial({ map: relief, color: 0xebe7df, roughness: 0.45, metalness: 0.35, envMapIntensity: 0.7, emissive: 0x4a4640, emissiveMap: relief });   // (silver leaf under warm lamplight)
+    const silver = new THREE.MeshStandardMaterial({ map: relief, bumpMap: relief, bumpScale: .024, color: 0xb19e83, roughness: .37, metalness: .56, envMapIntensity: .94, emissive: 0x3b2d20, emissiveMap: relief });   // (silver leaf under warm lamplight)
+    peaceSurfaces.push(silver); peaceMetals.push(silver);
     for (let i = 0; i < 8; i++) {
       const [ax, az] = ringPt(i, R0), [bx, bz] = ringPt(i + 1, R0);
       wall(ax, az, bx, bz, ceilY, top - 0.9, plaster, P.oct.x, P.oct.z);
@@ -595,8 +638,18 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       const len = Math.hypot(bx - ax, bz - az) * (1 - 2 * ins), g = new THREE.PlaneGeometry(len, 1.6), uv = g.attributes.uv;
       for (let j = 0; j < uv.count; j++) uv.setX(j, ((i % 4) + uv.getX(j)) / 4);   // (the skyline twice round the drum)
       const m = new THREE.Mesh(g, silver); m.position.set(cx + nx * 0.03, ceilY + 2.05, cz + nz * 0.03); m.rotation.y = Math.atan2(nx, nz); group.add(m);
-      const frame = (w, h, y, off) => { const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), brass); f.position.set(cx + nx * 0.05, y, cz + nz * 0.05); f.rotation.y = Math.atan2(nx, nz); f.translateX(off); group.add(f); };
-      frame(len + 0.1, 0.06, ceilY + 2.88, 0); frame(len + 0.1, 0.06, ceilY + 1.22, 0); frame(0.06, 1.72, ceilY + 2.05, -len / 2 - 0.02); frame(0.06, 1.72, ceilY + 2.05, len / 2 + 0.02);
+      const frame = (w, h, y, off, depth, mat) => box(w, h, .054, mat,
+        cx + nx * depth + nz * off, y - h / 2, cz + nz * depth - nx * off, Math.atan2(nx, nz));
+      for (const side of [-1, 1]) {
+        frame(len + .26, .12, ceilY + 2.05 + side * .883, 0, .036, bronzeDark);
+        frame(len + .12, .038, ceilY + 2.05 + side * .823, 0, .07, brass);
+        frame(.116, 1.66, ceilY + 2.05, side * (len / 2 + .08), .041, bronzeDark);
+        frame(.038, 1.63, ceilY + 2.05, side * (len / 2 + .013), .068, brass);
+        frame(.185, 3.56, ceilY + 2.11, side * (len / 2 + .382), .074, paleBeam);
+        frame(.044, 3.54, ceilY + 2.11, side * (len / 2 + .38), .116, bronzeDark);
+      }
+      // Bronze mullions along the transom break up the clerestory light.
+      for (let k = -4; k <= 4; k++) frame(.036, .45, top - .675, k * .561, .016, bronzeDark);
       // A continuous bearing under the drum bridges the capital heads.
       // Cut the inner edge back at each mitre, keeping the original batches.
       const bearing = (offset, width, drop, height, mat) => {
@@ -612,8 +665,19 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       };
       bearing(0.29, 1.22, 0.28, 0.28, paleBeam);
       bearing(0.31, 1.12, 0.32, 0.04, bronzeDark);
-      bearing(0.31, 1.04, 0.37, 0.05, brass);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(bx - ax, bz - az) + 0.1, 0.3, 0.16), paleBeam); foot.position.set(cx + nx * 0.08, ceilY + 0.15, cz + nz * 0.08); foot.rotation.y = Math.atan2(nx, nz); group.add(foot);
+      bearing(.31, 1.04, .37, .05, bronzeDark);
+      for (const off of [-.139, .758]) bearing(off, .042, .386, .016, brass);
+      bearing(.31, .53, .384, .014, walnut);
+      bearing(.31, .073, .391, .01, brass);
+      bearing(.088, .176, 0, .29, paleBeam);
+      bearing(.131, .24, -.29, .086, bronzeDark);
+      bearing(.166, .196, -.376, .026, brass);
+      bearing(.127, .109, -.402, .026, frosted);
+      bearing(.044, .144, -3.76, .128, paleBeam);
+      bearing(.084, .121, -3.876, .036, brass);
+      bearing(.053, .14, -4.45, .08, bronzeDark);
+      bearing(.094, .24, -4.53, .18, paleBeam);
+      bearing(.103, .232, -4.71, .033, brass);
     }
     // the laylight: the stained glass in a shallow faceted octagonal dome on eight steel ribs, lit from behind
     // (daylight by day, the cavity's lamps at night); a plain ring of plaster round it at the drum's head
@@ -622,7 +686,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       const vtx = (i, ring) => { const [x, z] = ring === 2 ? [P.oct.x, P.oct.z] : ringPt(i, radii[ring]); pos.push(x - P.oct.x, rise[ring], z - P.oct.z); uvs.push(0.5 + (x - P.oct.x) / (2 * R0), 0.5 - (z - P.oct.z) / (2 * R0)); return pos.length / 3 - 1; };
       for (let i = 0; i < 8; i++) { const a0 = vtx(i, 0), a1 = vtx(i + 1, 0), b0 = vtx(i, 1), b1 = vtx(i + 1, 1), c = vtx(i, 2); idx.push(a0, a1, b1, a0, b1, b0, b0, b1, c); }
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); lg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); lg.setIndex(idx); lg.computeVertexNormals();
-      const lay = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ map: stainedGlass(), side: THREE.DoubleSide, color: new THREE.Color(1.3, 1.18, 1.0) })); lay.position.set(P.oct.x, top, P.oct.z); group.add(lay);
+      const lay = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ map: stainedGlass(), side: THREE.DoubleSide, color: new THREE.Color(2.38, 2.24, 2.04) })); lay.position.set(P.oct.x, top, P.oct.z); group.add(lay);
       for (let i = 0; i < 8; i++) {                                                                         // the ribs
         const [x0, z0] = ringPt(i, R0), [x1, z1] = ringPt(i, R0 * 0.55);
         for (const [pa, pb] of [[[x0, top, z0], [x1, top + 0.55, z1]], [[x1, top + 0.55, z1], [P.oct.x, top + 1.0, P.oct.z]]]) {
@@ -638,18 +702,27 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     // a stepped crown and a pointed finial, on a rod from the laylight's heart
     {
       const ch = new THREE.Group(); ch.position.set(P.oct.x, Y0 + 7.0, P.oct.z); group.add(ch);
-      const glassM = new THREE.MeshBasicMaterial({ map: chandelierGlass(), color: new THREE.Color(1.5, 1.32, 1.05), side: THREE.DoubleSide });
-      const rr = 0.72, hh = 1.15, side = 2 * rr * Math.tan(Math.PI / 8);
+      const glassM = new THREE.MeshBasicMaterial({ map: chandelierGlass(), color: new THREE.Color(2.2, 1.76, 1.32), side: THREE.DoubleSide });
+      const rr = .76, hh = 1.15, side = 2 * rr * Math.tan(Math.PI / 8);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2, px = Math.sin(a) * rr, pz = Math.cos(a) * rr;
+        for (const sign of [-1, 1]) {
+          box(.021, hh, .022, bronzeDark, P.oct.x + px + Math.cos(a) * sign * .225, Y0 + 7 - hh / 2, P.oct.z + pz - Math.sin(a) * sign * .225, a);
+          box(side + .012, .025, .026, brass, P.oct.x + px, Y0 + 7 + sign * .451, P.oct.z + pz, a);
+        }
         const pane = new THREE.Mesh(new THREE.PlaneGeometry(side, hh), glassM); pane.position.set(px, 0, pz); pane.rotation.y = a; ch.add(pane);
         const ca = a + Math.PI / 8, rc = rr / Math.cos(Math.PI / 8), post = new THREE.Mesh(new THREE.BoxGeometry(0.05, hh + 0.1, 0.05), blackMetal); post.position.set(Math.sin(ca) * rc, 0, Math.cos(ca) * rc); post.rotation.y = ca; ch.add(post);
       }
       const band = (r, h, y, m, r2 = r) => { const b = new THREE.Mesh(new THREE.CylinderGeometry(r, r2, h, 8, 1), m); b.rotation.y = Math.PI / 8; b.position.y = y; ch.add(b); return b; };
       band(rr / Math.cos(Math.PI / 8) + 0.05, 0.1, hh / 2 + 0.05, brass); band(rr / Math.cos(Math.PI / 8) + 0.05, 0.1, -hh / 2 - 0.05, brass);
       band(0.62, 0.16, hh / 2 + 0.18, blackMetal, 0.8); band(0.4, 0.16, hh / 2 + 0.34, brass, 0.6); band(0.18, 0.2, hh / 2 + 0.52, blackMetal, 0.36);        // the stepped crown
-      band(0.05, 0.4, -hh / 2 - 0.28, brass, 0.72);                                                                             // the finial, a glass point in brass
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.5, 8), glassM); tip.rotation.set(Math.PI, Math.PI / 8, 0); tip.position.y = -hh / 2 - 0.36; ch.add(tip);
+      band(.87, .052, -hh / 2 - .117, bronzeDark);
+      band(.824, .054, -hh / 2 - .166, glassM, .761);
+      band(.766, .046, -hh / 2 - .214, bronzeDark, .703);
+      band(.703, .038, -hh / 2 - .256, brass, .652);
+      band(.657, .141, -hh / 2 - .345, glassM, .292);
+      band(.304, .036, -hh / 2 - .434, bronzeDark, .291);                                                                             // the finial, a glass point in brass
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(.279, .183, 8), glassM); tip.rotation.set(Math.PI, Math.PI / 8, 0); tip.position.y = -hh / 2 - .539; ch.add(tip);
       const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), brass); knob.position.y = -hh / 2 - 0.64; ch.add(knob);
       const rodLen = top + 1.0 - (Y0 + 7.0 + hh / 2 + 0.62), rod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, rodLen, 8), blackMetal); rod.position.y = hh / 2 + 0.62 + rodLen / 2; ch.add(rod);
       lights.push({ x: P.oct.x, y: Y0 + 6.6, z: P.oct.z, intensity: 22, distance: 15, color: new THREE.Color(1.0, 0.84, 0.6) });
@@ -657,66 +730,99 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   }
   // the eight pillars round the octagon: octagonal shafts of cream marble on black Marquina plinths, a stepped
   // bronze Deco capital with a band of frosted glass, lit from within
-  const marbleCream = new THREE.MeshStandardMaterial({ map: marble.map, normalMap: marble.normalMap, roughnessMap: marble.roughnessMap, color: 0xf3ead9, roughness: 0.35, envMapIntensity: 1.3 });
+  const marbleCream = new THREE.MeshStandardMaterial({ map: marble.map, normalMap: marble.normalMap, roughnessMap: marble.roughnessMap, color: 0xfff9f7, roughness: 0.33, envMapIntensity: 2.5 });
   const spill = canvasTex(4, 128, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     for (const [t, color] of [[0, '#ffe1a1'], [0.04, '#98612a'], [0.16, '#492d18'], [0.7, '#24190e'], [1, '#100b06']]) grad.addColorStop(t, color);
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
   });
   spill.channel = 1; spill.colorSpace = THREE.NoColorSpace;
-  marbleCream.lightMap = spill; marbleCream.lightMapIntensity = 3;
-  // Cut the facing from a single slab of the source, between the tile joints.
-  const shaftGeo = new THREE.CylinderGeometry(0.4, 0.4, P.h - 1.45, 8);
-  const shaftUV = shaftGeo.attributes.uv;
-  shaftGeo.setAttribute('uv1', shaftUV.clone());
-  for (let i = 0; i < shaftUV.count; i++) shaftUV.setXY(i, (0.08 + 0.36 * shaftUV.getX(i)) / 3, (0.57 + 0.2 * shaftUV.getY(i)) / 3);
-  const marquina = new THREE.MeshStandardMaterial({ map: marble.map, normalMap: marble.normalMap, color: 0x1d1e21, roughness: 0.2, envMapIntensity: 1.4 });
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8, x = P.oct.x + Math.cos(a) * P.oct.r, z = P.oct.z + Math.sin(a) * P.oct.r;
-    const shaft = add(shaftGeo, marbleCream, x, Y0 + 0.55 + (P.h - 1.45) / 2, z); shaft.rotation.y = Math.PI / 8;
-    const pl0 = add(new THREE.CylinderGeometry(0.52, 0.56, 0.5, 8), marquina, x, Y0 + 0.25, z); pl0.rotation.y = Math.PI / 8;
-    peaceFloor.contact(x, z, 1.06, 1.06, true);
-    const pl1 = add(new THREE.CylinderGeometry(0.46, 0.5, 0.06, 8), brass, x, Y0 + 0.53, z); pl1.rotation.y = Math.PI / 8;
-    [[0.44, 0.06, P.h - 0.9, brass], [0.47, 0.2, P.h - 0.84, frosted], [0.5, 0.06, P.h - 0.64, brass], [0.56, 0.1, P.h - 0.58, bronzeDark], [0.64, 0.12, P.h - 0.48, brass]]
-      .forEach(([r, h, y, m]) => { const c = add(new THREE.CylinderGeometry(r, r, h, 8), m, x, Y0 + y + h / 2, z); c.rotation.y = Math.PI / 8; });
-  }
+  marbleCream.lightMap = spill; marbleCream.lightMapIntensity = 1.4;
+  const marquina = new THREE.MeshStandardMaterial({ map: marble.map, normalMap: marble.normalMap, color: 0x454347, roughness: 0.19, envMapIntensity: 1.42 });
+  // The bronze collar masks the edges of the opal glass. A diffuse lamp
+  // behind each pane leaves warmer glass at the sides and under the lip.
+  const opal = canvasTex(128, 64, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    for (const [t, col] of [[0, '#85613f'], [.16, '#e7ba7e'], [.44, '#fff2ce'],
+      [.72, '#f8dcac'], [.92, '#d39a54'], [1, '#67452d']]) grad.addColorStop(t, col);
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+    const edge = ctx.createLinearGradient(0, 0, w, 0);
+    edge.addColorStop(0, '#56280887'); edge.addColorStop(.23, '#56280800');
+    edge.addColorStop(.79, '#56280800'); edge.addColorStop(1, '#56280887');
+    ctx.fillStyle = edge; ctx.fillRect(0, 0, w, h);
+  });
+  opal.wrapS = THREE.RepeatWrapping; opal.repeat.x = 8;
+  const capitalGlass = new THREE.MeshBasicMaterial({ map: opal, color: new THREE.Color(1.23, 1.11, .92) });
+  peaceColumns(group, Y0, P, peaceFloor, { stone: marbleCream, black: marquina, brass, bronze: bronzeDark, glass: capitalGlass });
   // the peace dove (和平鸽): a glass dove taking wing on a black marble plinth at the heart of the octagon, given to
   // the hotel by the glass artist Shi Senbin (施森彬) for its ninetieth year
   {
-    const plinth = add(new THREE.CylinderGeometry(0.5, 0.55, 0.95, 8), marquina, P.oct.x, Y0 + 0.475, P.oct.z); plinth.rotation.y = Math.PI / 8;
-    peaceFloor.contact(P.oct.x, P.oct.z, 1.04, 1.04, true);
-    const lip = add(new THREE.CylinderGeometry(0.56, 0.56, 0.05, 8), brass, P.oct.x, Y0 + 0.97, P.oct.z); lip.rotation.y = Math.PI / 8;
-    const block = add(new THREE.BoxGeometry(0.34, 0.1, 0.34), new THREE.MeshStandardMaterial({ color: 0xdfeaf0, roughness: 0.05, transparent: true, opacity: 0.55, envMapIntensity: 2 }), P.oct.x, Y0 + 1.05, P.oct.z); block.rotation.y = 0.4;   // a clear glass base
-    const dove = new THREE.Group(); dove.position.set(P.oct.x, Y0 + 1.3, P.oct.z); dove.rotation.y = 0.4; dove.scale.setScalar(1.7); group.add(dove);   // (facing the door, a little turned)
-    const crystal = new THREE.MeshStandardMaterial({ color: 0xeaf3f8, roughness: 0.05, metalness: 0.15, transparent: true, opacity: 0.82, envMapIntensity: 2.6, emissive: 0x2a3a42 });
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 14), crystal); body.scale.set(0.8, 0.75, 1.6); body.rotation.x = -0.35; dove.add(body);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.092, 0.135, 16, 1, true), crystal);
-    neck.rotation.x = 0.7; neck.position.set(0, 0.115, 0.193); dove.add(neck);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), crystal); head.position.set(0, 0.17, 0.25); dove.add(head);
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.07, 8), crystal); beak.rotation.x = Math.PI / 2; beak.position.set(0, 0.16, 0.34); dove.add(beak);
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.3, 10, 1, true), crystal); tail.scale.set(1, 1, 0.25); tail.rotation.x = -Math.PI / 2 - 0.5; tail.position.set(0, -0.12, -0.32); dove.add(tail);
-    // the wings: a feathered outline (scalloped trailing edge), raised in a V and swept back
-    const wing = new THREE.Shape(); wing.moveTo(0, 0); wing.bezierCurveTo(0.18, 0.12, 0.42, 0.2, 0.62, 0.16);
-    for (let f = 0; f < 5; f++) { const x0 = 0.62 - f * 0.12, x1 = x0 - 0.12; wing.quadraticCurveTo(x0 - 0.02, 0.02 - f * 0.012, x1, 0.05 - f * 0.01); }
-    wing.lineTo(0, -0.06); wing.closePath();
-    const wg = new THREE.ExtrudeGeometry(wing, { depth: 0.012, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 1 });
-    for (const s2 of [1, -1]) { const w = new THREE.Mesh(wg, crystal); w.scale.x = s2; w.position.set(s2 * 0.05, 0.04, 0.02); w.rotation.set(-0.1, s2 * 0.5, s2 * 0.42); dove.add(w); }
+    const turned = (y, h, r0, r1, m) => add(new THREE.CylinderGeometry(r1, r0, h, 56), m, P.oct.x, Y0 + y + h / 2, P.oct.z);
+    turned(0, .055, .563, .563, marquina);
+    turned(.055, .019, .55, .53, brass);
+    turned(.074, .032, .531, .498, marquina);
+    turned(.106, .726, .497, .485, marquina);
+    turned(.832, .019, .499, .499, brass);
+    turned(.851, .053, .499, .535, bronzeDark);
+    turned(.904, .036, .54, .54, brass);
+    turned(.94, .054, .54, .528, marquina);
+    turned(.994, .027, .431, .424, frosted);
+    peaceFloor.contact(P.oct.x, P.oct.z, 1.16, 1.16, true);
+    const inscription = new THREE.MeshStandardMaterial({
+      map: signTex([['和 平 鸽', 44], ['D O V E   O F   P E A C E', 20]], { w: 452, h: 140, bg: '#b6904e', fg: '#301c09' }),
+      roughness: .32, metalness: .67,
+    });
+    add(new THREE.CylinderGeometry(.498, .501, .116, 16, 1, true, -.36, .72), inscription,
+      P.oct.x, Y0 + .663, P.oct.z);
+    const dove = new THREE.Group();
+    dove.position.set(P.oct.x, Y0 + 1.302, P.oct.z); dove.rotation.y = .48;
+    dove.scale.setScalar(1.64); group.add(dove);
+    const crystal = new THREE.MeshStandardMaterial({
+      color: 0x8ab2bd, roughness: .115, metalness: .24, transparent: true, opacity: .70,
+      envMapIntensity: 1.88, emissive: 0x17252c,
+    });
+    turned(1.021, .124, .175, .105, crystal);
+    peaceMetals.push(crystal, inscription);
+    crystalDove(dove, crystal, bronzeDark);
     lights.push({ x: P.oct.x, y: Y0 + 2.4, z: P.oct.z, intensity: 4, distance: 4, color: new THREE.Color(0.95, 0.97, 1.0) });   // a pin spot on it
   }
   // wall lights: antique bronze openwork (古铜镂花) half-lanterns on every wall, a dim warm glow through the fret
   const fret = fretwork(), fretMat = new THREE.MeshStandardMaterial({ color: 0x5a3e22, metalness: 0.9, roughness: 0.4, alphaMap: fret, alphaTest: 0.5, side: THREE.DoubleSide });
-  const glowIn = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.15, 0.7) });
+  const glowIn = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.1, 1.05) });
   const sconce = (x, z, ry) => {
-    const ctx = wallLight.image.getContext('2d');
+    const ctx = wallLight.image.getContext('2d'), { width, height } = wallLight.image;
     ctx.save();
-    ctx.translate(16 * (ry ? z - P.z0 : x - P.x0), 196 * 0.3 * ((ry ? 1 : 0) + (P.h - 2.5) / 6));
-    ctx.scale(1, 0.95);
-    const wash = ctx.createRadialGradient(0, 0, 1, 0, 0, 19);
-    wash.addColorStop(0, '#ffcc75'); wash.addColorStop(0.45, '#654022'); wash.addColorStop(1, '#1d130c');
-    ctx.fillStyle = wash; ctx.fillRect(-19, -19, 38, 38); ctx.restore();
+    // Work in metres like the wall's second UV set. Light escapes through
+    // the grille and both ends of the shade. Overlap broad penumbras with a
+    // local hot core rather than projecting a sharp-edged triangle.
+    const u = ry ? z - P.z0 : x - P.x0;
+    ctx.translate(width * u / 32, height * .3 * ((ry ? 1 : 0) + (P.h - 2.5) / 6));
+    ctx.scale(width / 32, height * .3 / 6);
+    const spread = Math.sin(1.73 * u + ry), patina = Math.cos(.81 * u + ry);
+    // Daylight in the last bay reduces contrast there. A shallow, tarnished
+    // shade leaks more upwards and scatters less into the lower plaster.
+    const cast = .81 + .18 * patina - .23 * (x > -41 ? 1 : 0);
+    const hue = patina > 0 ? '255,193,127' : '250,153,73';
+    ctx.globalCompositeOperation = 'lighter';
+    function spillLight(dx, dy, rx, rz, power, tint) {
+      ctx.save(); ctx.translate(dx, dy); ctx.scale(rx, rz);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (const t of [0, .15, .28, .43, .62, .81, 1]) {
+        const energy = cast * power * Math.pow(1 - t * t, 3) / (1 + 3 * t * t);
+        g.addColorStop(t, `rgba(${tint},${energy})`);
+      }
+      ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
+    }
+    spillLight(.05 * patina, -.08, 1.8 + .20 * spread, 2.19, .19, '242,161,92');
+    spillLight(0, 0, .88 + .18 * patina, 1.03, .44 + .10 * patina, hue);
+    spillLight(.11 * spread, -.57, .83 + .21 * patina, 1.61 + .4 * spread, .38 + .19 * spread, hue);
+    spillLight(-.39, -.12, .84, .6, .09 * (1 + patina), hue);
+    spillLight(-.031 * patina, .34, .56, .92 - .17 * spread, .21, '250,160,83');
+    ctx.restore();
     const g = new THREE.Group(); g.position.set(x, Y0 + 2.5, z); g.rotation.y = ry; group.add(g);
     const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.12, 0.5, 12, 1, true, -Math.PI / 2, Math.PI), fretMat); sh.position.z = 0.02; g.add(sh);
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.07, 0.4, 10, 1, true, -Math.PI / 2, Math.PI), glowIn); core.position.z = 0.02; g.add(core);
+    const shadeLamp = glowIn.clone(); shadeLamp.color.multiplyScalar(.6 + .46 * cast);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(.162, .112, .494, 12, 1, true, -Math.PI / 2, Math.PI), shadeLamp); core.position.z = 0.02; g.add(core);
     for (const [y, r] of [[0.27, 0.19], [-0.27, 0.14]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.04, 12, 1, false, -Math.PI / 2, Math.PI), bronzeDark); c.position.set(0, y, 0.02); g.add(c); }
     const back = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.7, 0.03), bronzeDark); back.position.z = 0.015; g.add(back);
   };
@@ -724,10 +830,27 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   for (let z = P.z1 - 4; z > P.z0 + 3; z -= 4) { if (Math.abs(z - (P.z1 - 21.1)) > 1.2 && Math.abs(z - -228.9) > 4.4) sconce(P.x0 + 0.03, z, Math.PI / 2); }   // (clear of the desk's sign and its glass panels)
   // the Lalique-manner glass: tall frosted relief panels, backlit, between the lift doors and flanking the desk's sign
   {
-    const lal = new THREE.MeshBasicMaterial({ map: laliqueGlass(), color: new THREE.Color(1.15, 1.08, 0.98) });
-    const panel = (x, z, ry) => { const g = new THREE.Group(); g.position.set(x, Y0 + 1.6, z); g.rotation.y = ry; group.add(g);
-      const p2 = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.86), lal); p2.position.z = 0.05; g.add(p2);
-      for (const [w, h, px, py] of [[0.74, 0.06, 0, 0.96], [0.74, 0.06, 0, -0.96], [0.06, 1.98, -0.37, 0], [0.06, 1.98, 0.37, 0]]) { const f = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), brass); f.position.set(px, py, 0.05); g.add(f); } };
+    const lal = new THREE.MeshBasicMaterial({ map: laliqueGlass(), color: new THREE.Color(.94, .83, .71) });
+    const panel = (x, z, ry) => {
+      const mount = (w, h, base, mat, depth, dx = 0) => {
+        box(w, h, depth, mat, x + Math.cos(ry) * dx + Math.sin(ry) * depth / 2,
+          Y0 + base, z - Math.sin(ry) * dx + Math.cos(ry) * depth / 2, ry);
+      };
+      mount(.854, .563, 0, marquina, .137);
+      mount(.889, .098, 0, bronzeDark, .157);
+      mount(.878, .039, .563, brass, .149);
+      mount(.832, .083, .602, bronzeDark, .124);
+      mount(.804, 1.897, .685, walnut, .062);
+      add(new THREE.PlaneGeometry(.614, 1.821), lal, x + Math.sin(ry) * .078, Y0 + 1.59, z + Math.cos(ry) * .078, ry);
+      for (const side of [-1, 1]) {
+        mount(.063, 1.85, .672, bronzeDark, .112, side * .344);
+        mount(.022, 1.85, .672, brass, .124, side * .327);
+      }
+      mount(.803, .04, 2.507, brass, .133);
+      mount(.864, .083, 2.547, bronzeDark, .156);
+      mount(.723, .058, 2.63, brass, .132);
+      peaceFloor.bounce(x, z, 1.52, 1.64, .35);
+    };
     for (const x of [-50, -46]) panel(x, P.z0 + 0.04, 0);
     for (const z of [-224.9, -232.45]) panel(P.x0 + 0.04, z, Math.PI / 2);   // (clear of the staff door's architrave at -233)
   }
@@ -748,15 +871,14 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       const m = add(g, friezeMat, (ax + bx) / 2 + nx * 0.035, fy, (az + bz) / 2 + nz * 0.035, Math.atan2(nx, nz)); return m;
     };
     strip(P.x0, P.z0, P.x1, P.z0, 0, 1); strip(P.x0, P.z1, JAZZ.x0, P.z1, 0, -1); strip(P.x0, P.z0, P.x0, P.z1, 1, 0);
-    for (const [ax, az, bx, bz] of [[P.x0, P.z0, P.x1, P.z0], [P.x0, P.z1, JAZZ.x0, P.z1]]) {
-      const inward = az < -230 ? 1 : -1, zz = az + inward * 0.03, L = Math.abs(bx - ax);
-      box(L, 0.05, 0.05, brass, (ax + bx) / 2, Y0 + 1.28, zz + inward * 0.02);                              // dado rail
-      box(L, 0.16, 0.04, marbleDark, (ax + bx) / 2, Y0, zz + inward * 0.015);                              // skirting
-    }
-    box(0.05, 0.05, P.z1 - P.z0, brass, P.x0 + 0.05, Y0 + 1.28, pcz); box(0.04, 0.16, P.z1 - P.z0, marbleDark, P.x0 + 0.045, Y0, pcz);
+    strip(P.x1, P.z0, P.x1, P.z1, -1, 0);
+    hotelJoinery({ box, room: P, y: Y0, bar: JAZZ.x0, wood: walnut, dark, stone: marbleDark,
+      bronze: bronzeDark, gold: brass, plaster: paleBeam, light: frosted });
     // moulded panels between the pilasters (shorter over the lifts, none where the door or the bar is)
     const mould = (cx, z, y0, y1, w, inward) => {
-      const t = 0.035, zz = z + inward * 0.05;
+      const t = .038, zz = z + inward * .052;
+      for (const y of [y0 - .052, y1]) box(w + .105, .052, .066, paleBeam, cx, y, z + inward * .034);
+      for (const s of [-1, 1]) box(.052, y1 - y0, .066, paleBeam, cx + s * (w / 2 + .026), y0, z + inward * .034);
       box(w, t, t, brass, cx, y0, zz); box(w, t, t, brass, cx, y1 - t, zz);
       box(t, y1 - y0, t, brass, cx - w / 2 + t / 2, y0, zz); box(t, y1 - y0, t, brass, cx + w / 2 - t / 2, y0, zz);
       const inner = 0.12;                                                                                     // an inner fillet, finer
@@ -774,7 +896,11 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   for (let x = P.x0 + 2; x < P.x1 - 1; x += 4) for (const z of [P.z0 + 0.12, P.z1 - 0.12]) { if (z > -213 && ((x > P.door[0] - 1 && x < P.door[1] + 1) || x > JAZZ.x0 - 0.5)) continue;
     const lal = z < -230 && [-50, -46].some((lx) => Math.abs(lx - x) < 0.5);   // (between the lifts the Lalique panels stand in the pilaster's place; it carries on above them)
     if (lal) box(0.34, P.h - 0.4 - 2.6, 0.14, walnut, x, Y0 + 2.6, z); else box(0.34, P.h - 0.4, 0.14, walnut, x, Y0, z);
-    box(0.4, 0.14, 0.18, brass, x, Y0 + P.h - 0.54, z); }
+    const side = z < -230 ? 1 : -1;
+    for (const n of [-1, 1]) box(.021, lal ? 2.39 : 4.79, .023, brass, x + n * .124, Y0 + (lal ? 2.6 : .20), z + side * .078);
+    box(.39, .068, .186, bronzeDark, x, Y0 + P.h - .618, z);
+    box(.43, .047, .218, brass, x, Y0 + P.h - .55, z);
+    box(.49, .103, .239, bronzeDark, x, Y0 + P.h - .502, z); }
   // the cornice: plaster, pale like the beams (it was walnut, which read as a dark industrial band round the room)
   for (const [ax, az, bx, bz] of [[P.x0, P.z0, P.x1, P.z0], [P.x0, P.z1, P.x1, P.z1]]) box(Math.abs(bx - ax), 0.22, 0.3, paleBeam, (ax + bx) / 2, Y0 + P.h - 0.26, az + (az < -230 ? 0.15 : -0.15));
   for (const x of [P.x0, P.x1]) box(0.3, 0.22, P.z1 - P.z0, paleBeam, x + (x < -50 ? 0.15 : -0.15), Y0 + P.h - 0.26, pcz);
@@ -858,16 +984,45 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   const callUp = [];
   for (const x of [-50.85, -46.85]) { box(0.12, 0.28, 0.02, brass, x, Y0 + 1.0, P.z0 + 0.03); for (const dy of [0.07, -0.07]) { const b2 = add(new THREE.CylinderGeometry(0.02, 0.02, 0.012, 16), callUnlit, x, Y0 + 1.14 + dy, P.z0 + 0.045); b2.rotation.x = Math.PI / 2; if (dy > 0) callUp.push(b2); } }
   // the Jasmine Lounge: round tables, chairs, a grand piano by the windows
-  for (const [x, z] of [[-38.2, -230], [-38.4, -234.5], [-38.2, -238], [-41.5, -232], [-41.6, -236.4]]) {
-    add(new THREE.CylinderGeometry(0.45, 0.45, 0.04, 24), marbleDark, x, Y0 + 0.74, z); add(new THREE.CylinderGeometry(0.05, 0.12, 0.72, 10), brass, x, Y0 + 0.36, z);
-    for (const a of [0, Math.PI]) armchair(x + Math.sin(a) * 0.85, z + Math.cos(a) * 0.85, a + Math.PI);
+  const pedestal = brass.clone();
+  pedestal.color.setHex(0xaf8550); pedestal.envMapIntensity = .87;
+  peaceMetals.push(pedestal);
+  const tables = [[-38.2, -230], [-38.4, -234.5], [-38.2, -238], [-41.5, -232], [-41.6, -236.4]];
+  // Keep the hips on peaceGuests' seat anchors. The chairs themselves
+  // may have been pulled back a few centimetres or turned toward the aisle.
+  const angles = [.20, -.09, -.23, -.04, -.12, .18, .055, -.26, -.21, .14];
+  for (const [i, [x, z]] of tables.entries()) {
+    peaceFloor.contact(x, z, .42, .42, true);
+    add(new THREE.CylinderGeometry(.45, .45, .04, 44), marbleDark, x, Y0 + .74, z);
+    add(new THREE.CylinderGeometry(.05, .12, .72, 18), pedestal, x, Y0 + .36, z);
+    for (const sign of [1, -1]) {
+      const index = 2 * i + (sign < 0 ? 1 : 0), turn = angles[index];
+      const pull = .028 * Math.cos(index * 2.76);
+      armchair(x + .028 * Math.sin(index * 1.82) + (index === 6 ? .045 : 0), z + sign * (.868 + pull),
+        (sign > 0 ? Math.PI : 0) + turn, index);
+    }
   }
+  for (const [geometry, { material, frames, colours }] of upholstery) {
+    const mesh = new THREE.InstancedMesh(geometry, material, frames.length);
+    frames.forEach((frame, index) => mesh.setMatrixAt(index, frame));
+    colours.forEach((colour, index) => mesh.setColorAt(index, colour));
+    mesh.computeBoundingSphere(); mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  upholstery.clear();
+  dressLounge(group, Y0, tables, { canvasTex, brass: pedestal, surfaces: peaceSurfaces, metals: peaceMetals });
   // the grand piano (a parlour grand, 1.9 m): the case with its straight bass side and curved treble side, open,
   // showing the soundboard and the gilt iron frame and strings; the lid hinged along the straight side and propped
   // on its stick; the keyboard out in front with its cheeks and fallboard, the music desk, three tapered legs on brass
   // castors, the pedal lyre with three brass pedals, and a bench. Keyboard to the north, the pianist's back to the wall.
   {
-    const PX = -40.4, PZ = -242.6, lacquer = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.14, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.12, envMapIntensity: 0.75 });
+    // The lid sees the room and the windows, not the city's open sky.
+    const PX = -40.4, PZ = -242.6;
+    const lacquer = new THREE.MeshPhysicalMaterial({
+      color: 0x181510, roughness: .245, clearcoat: .64, clearcoatRoughness: .16,
+      envMapIntensity: .55, normalMap: wd.normalMap, normalScale: new THREE.Vector2(.028, .028),
+    });
+    peaceMetals.push(lacquer); peaceSurfaces.push(lacquer);
     const pg = new THREE.Group(); pg.position.set(PX, Y0, PZ); group.add(pg);
     // the outline, in plan (x across, y = distance back from the keyboard)
     const outline = (k = 1) => { const sh = new THREE.Shape(), c = (x, y) => [x * k, 0.95 + (y - 0.95) * k]; const m = (x, y) => sh.moveTo(...c(x, y)), l = (x, y) => sh.lineTo(...c(x, y)), bz = (a1, b1, a2, b2, a3, b3) => sh.bezierCurveTo(...c(a1, b1), ...c(a2, b2), ...c(a3, b3));
@@ -886,13 +1041,13 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     }
     // the lid: the same outline, hinged on the straight (bass) side, propped open about 38 degrees
     const hinge = new THREE.Group(); hinge.position.set(-0.745, RT + 0.012, 0); pg.add(hinge);
-    const lidG = toPlan(new THREE.ExtrudeGeometry(outline(1.005), { depth: 0.022, bevelEnabled: false, curveSegments: 24 })); lidG.translate(0.745, 0, 0);
+    const lidG = toPlan(new THREE.ExtrudeGeometry(outline(1.005), { depth: .024, bevelEnabled: true, bevelThickness: .004, bevelSize: .005, bevelSegments: 2, curveSegments: 24 })); lidG.translate(0.745, 0, 0);
     const lid = new THREE.Mesh(lidG, lacquer); lid.position.y = 0.022; lid.castShadow = true; hinge.add(lid); hinge.rotation.z = 0.66;
     { const tip = new THREE.Vector3(0.5, RT, 0.95), top = new THREE.Vector3(0.5, 0, 0.95); top.x = -0.745 + Math.cos(0.66) * (0.5 + 0.745); top.y = RT + 0.012 + Math.sin(0.66) * (0.5 + 0.745);
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, tip.distanceTo(top), 8), lacquer); stick.position.copy(tip).add(top).multiplyScalar(0.5); stick.lookAt(top); stick.rotateX(Math.PI / 2); pg.add(stick); }
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(.013, .015, tip.distanceTo(top), 10), bronzeDark); stick.position.copy(tip).add(top).multiplyScalar(0.5); stick.lookAt(top); stick.rotateX(Math.PI / 2); pg.add(stick); }
     // the keyboard: keybed, keys (white with raised black), cheeks, the fallboard, the music desk
     const keyTex = canvasTex(1024, 64, (x, w, h) => { x.fillStyle = '#f4f1e8'; x.fillRect(0, 0, w, h); x.fillStyle = '#9a968c'; for (let i = 0; i <= 52; i++) x.fillRect(Math.round(i * w / 52), 0, 1, h); });
-    const keybed = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.34), lacquer); keybed.position.set(0, 0.66, -0.15); pg.add(keybed);
+    const keybed = new THREE.Mesh(new RoundedBoxGeometry(1.5, .103, .34, 2, .014), lacquer); keybed.position.set(0, 0.66, -0.15); pg.add(keybed);
     const keys = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.024, 0.15), [lacquer, lacquer, new THREE.MeshStandardMaterial({ map: keyTex, roughness: 0.35 }), lacquer, lacquer, new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.35 })]);
     keys.position.set(0, 0.722, -0.2); pg.add(keys);
     const blackKeys = []; for (let i = 0; i < 52 - 1; i++) { const n = i % 7; if (n === 2 || n === 6) continue; const g = new THREE.BoxGeometry(0.0125, 0.02, 0.095); g.translate(-0.62 + (i + 1) * (1.24 / 52), 0.744, -0.17); blackKeys.push(g); }
@@ -904,6 +1059,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     // legs on brass castors; the pedal lyre
     for (const [lx, lz] of [[-0.62, 0.1], [0.62, 0.1], [-0.42, 1.62]]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.04, RB - 0.04, 14), lacquer); leg.position.set(lx, 0.04 + (RB - 0.04) / 2, lz); leg.castShadow = true; pg.add(leg);
+      peaceFloor.foot(PX + lx, PZ + lz, 1.78);
       const cs = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), brass); cs.position.set(lx, 0.035, lz); pg.add(cs);
     }
     for (const sx of [-0.06, 0.06]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.025, RB - 0.1, 0.05), lacquer); r.position.set(sx, 0.08 + (RB - 0.1) / 2, 0.22); pg.add(r); }
@@ -915,7 +1071,11 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       const pad = new THREE.Mesh(new RoundedBoxGeometry(0.72, 0.04, 0.3, 3, 0.015), new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 })); pad.position.y = 0.55; bench.add(pad);
       for (const sx of [-0.34, 0.34]) for (const sz of [-0.14, 0.14]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.47, 10), lacquer); l.position.set(sx, 0.235, sz); bench.add(l); } }
     pg.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
-    contactShadow(group, PX, Y0, PZ + 0.9, 1.9, 2.6, 0.4);
+    peaceFloor.contact(PX, PZ - .72, .69, .31);
+    // A grand is raised well above the floor. Only the castors have hard contact.
+    peaceFloor.shade(PX - .16, PZ + .33, 1.69, 1.44, .80);
+    peaceFloor.shade(PX - .47, PZ + 1.29, 1.04, 1.3, .74);
+    for (const sx of [-.34, .34]) for (const sz of [-.14, .14]) peaceFloor.foot(PX + sx, PZ - .72 + sz);
   }
   // (the Jazz Bar, in the hall's south-east corner, is world/jazzBar.js)
   // the staff door
@@ -967,14 +1127,14 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   const A = AIA, acx = (A.x0 + A.x1) / 2, acz = (A.z0 + A.z1) / 2, DOME = { x: -38.1, z: (A.door[0] + A.door[1]) / 2, r: 2.9 };
   const whiteMarble = new THREE.MeshStandardMaterial({ map: marble.map, normalMap: marble.normalMap, roughnessMap: marble.roughnessMap, color: 0xf6f3ec, roughness: 0.28, envMapIntensity: 1.3 });
   const blackMarble = new THREE.MeshStandardMaterial({ map: marble.map, normalMap: marble.normalMap, color: 0x1b1b1e, roughness: 0.18, envMapIntensity: 1.5 });
-  let aiaFloor;
+  let aiaFloor, aiaStone;
   { // a black marble border round the room, and a roundel under the dome: black ring, brass, a star
     for (const [w, d, x, z] of [[A.x1 - A.x0 - 0.6, 0.3, acx, A.z0 + 0.45], [A.x1 - A.x0 - 0.6, 0.3, acx, A.z1 - 0.45], [0.3, A.z1 - A.z0 - 0.6, A.x0 + 0.45, acz], [0.3, A.z1 - A.z0 - 0.6, A.x1 - 0.45, acz]]) add(new THREE.PlaneGeometry(w, d), blackMarble, x, Y0 + 0.007, z, 0, -Math.PI / 2);
     const rt = canvasTex(512, 512, (x, w) => { const c = w / 2; x.clearRect(0, 0, w, w); x.fillStyle = '#18181b'; x.beginPath(); x.arc(c, c, c * 0.98, 0, Math.PI * 2); x.fill(); x.fillStyle = '#f2eee6'; x.beginPath(); x.arc(c, c, c * 0.84, 0, Math.PI * 2); x.fill();
       x.fillStyle = '#18181b'; x.beginPath(); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? c * 0.3 : c * 0.78; x.lineTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr); } x.closePath(); x.fill();
       x.strokeStyle = '#c8a050'; x.lineWidth = 5; for (const rr of [0.98, 0.84]) { x.beginPath(); x.arc(c, c, c * rr, 0, Math.PI * 2); x.stroke(); } });
     aiaFloor = stoneFloor(aiaRoom, whiteMarble, rt, DOME, 3.2);
-    add(aiaFloor.geometry, aiaFloor.material, acx, Y0 + 0.004, acz, 0, -Math.PI / 2);
+    aiaStone = add(aiaFloor.geometry, aiaFloor.material, acx, Y0 + 0.004, acz, 0, -Math.PI / 2);
     aiaFloor.bounce(DOME.x, DOME.z, 5.4, 5.4, 0.84);
     aiaFloor.bounce(A.x1, DOME.z, 8, 4, 0.96, true);
     aiaFloor.bounce(-44.5, acz, 3.2, 6.3, 0.46);
@@ -983,6 +1143,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   }
   // the walls: black marble and gold mosaic (UVs: 2.2 m a bay along, the room's height up)
   const NERO = nero(), neroMat = new THREE.MeshStandardMaterial({ map: NERO.map, metalnessMap: NERO.metal, metalness: 1, roughness: 0.22, color: 0xffffff, envMapIntensity: 1.5, emissive: 0x67502e, emissiveMap: NERO.map });
+  const aiaSurfaces = [neroMat], aiaMetals = [neroMat, blackMarble];
   const aiaWall = (ax, az, bx, bz, cx, cz, gaps = []) => {
     const len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len; let t0 = 0;
     for (const [g0, g1, gh] of [...gaps, [len, len, 0]]) {
@@ -998,7 +1159,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     const sh = new THREE.Shape(); sh.moveTo(A.x0, A.z0); sh.lineTo(A.x1, A.z0); sh.lineTo(A.x1, A.z1); sh.lineTo(A.x0, A.z1); sh.closePath();
     const hole = new THREE.Path(); hole.absarc(DOME.x, DOME.z, DOME.r, 0, Math.PI * 2, true); sh.holes.push(hole);
     const cg = new THREE.ShapeGeometry(sh, 32), uv = cg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 2.2, uv.getY(i) / 2.2);
-    add(cg, new THREE.MeshStandardMaterial({ map: plasterRelief(), roughness: 0.85, color: 0xf4eee2, emissive: 0x1c1810, side: THREE.DoubleSide }), 0, Y0 + A.h, 0, 0, Math.PI / 2);
+    const upperWall = add(cg, new THREE.MeshStandardMaterial({ map: plasterRelief(), roughness: 0.85, color: 0xf4eee2, emissive: 0x1c1810, side: THREE.DoubleSide }), 0, Y0 + A.h, 0, 0, Math.PI / 2);
     // a moulded cornice round the room, gilt-edged
     const corn = new THREE.MeshStandardMaterial({ color: 0xece4d2, roughness: 0.7 });
     for (const [w, d, x, z] of [[A.x1 - A.x0, 0.32, acx, A.z0 + 0.16], [A.x1 - A.x0, 0.32, acx, A.z1 - 0.16], [0.32, A.z1 - A.z0, A.x0 + 0.16, acz], [0.32, A.z1 - A.z0, A.x1 - 0.16, acz]]) { box(w, 0.3, d, corn, x, Y0 + A.h - 0.3, z); box(w > d ? w : 0.04, 0.03, w > d ? 0.04 : d, brass, x + (w > d ? 0 : (x < acx ? 0.16 : -0.16)), Y0 + A.h - 0.33, z + (w > d ? (z < acz ? 0.16 : -0.16) : 0)); }
@@ -1009,6 +1170,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     dome.scale.y = 0.5;
     // Warm reflected cove light grazes the lowest tesserae.
     dome.material.emissive.setRGB(0.73, 0.49, 0.24);
+    aiaSurfaces.push(upperWall.material, corn, dome.material);
     const rim = add(new THREE.TorusGeometry(DOME.r - 0.06, 0.016, 5, 64), frosted, DOME.x, Y0 + A.h + 0.04, DOME.z, 0, Math.PI / 2);
     rim.receiveShadow = false;
     const ring = add(new THREE.TorusGeometry(DOME.r, 0.09, 8, 64), corn, DOME.x, Y0 + A.h - 0.04, DOME.z, 0, Math.PI / 2); ring.castShadow = false;
@@ -1093,6 +1255,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     const GL = 1.5, GH = 0.98, GW = 0.2, gx = A.gateX, TOP = GH + 0.025;   // TOP: the lid's top; the wings and the balustrades keep to it
     const steel = new THREE.MeshStandardMaterial({ color: 0xd6d9dd, metalness: 0.9, roughness: 0.42, roughnessMap: br.roughnessMap, normalMap: br.normalMap, normalScale: new THREE.Vector2(0.25, 0.25), envMapIntensity: 1.3 });
     const lid = new THREE.MeshStandardMaterial({ color: 0x08090b, metalness: 0.2, roughness: 0.06, envMapIntensity: 1.6 });
+    aiaMetals.push(steel, lid);
     const wingGlass = lobbyGlass(aiaRoom, { interior: true, roughness: 0.02 });   // (in the room: it shows the room)
     const tex2 = (w, h, f) => canvasTex(w, h, (x) => f(x, w, h));
     const arrowTex = tex2(64, 64, (x, w) => { x.fillStyle = '#050805'; x.fillRect(0, 0, w, w); x.fillStyle = '#3dff7a'; x.beginPath(); x.moveTo(14, 26); x.lineTo(34, 26); x.lineTo(34, 14); x.lineTo(54, 32); x.lineTo(34, 50); x.lineTo(34, 38); x.lineTo(14, 38); x.closePath(); x.fill(); });
@@ -1153,7 +1316,11 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       for (let zz = za + 0.05; zz <= zb + 0.01; zz += Math.max(0.9, len / Math.ceil(len / 1.4))) add(new THREE.CylinderGeometry(0.022, 0.026, TOP - 0.025, 12), steel, gx, Y0 + (TOP - 0.025) / 2, Math.min(zz, zb - 0.05));
     }
   }
-  const steelDoor = new THREE.MeshStandardMaterial({ map: steelDoorTexture(), color: 0xffffff, metalness: 1, roughness: 0.32 });
+  const steelDoor = new THREE.MeshStandardMaterial({
+    map: steelDoorTexture(), color: 0xffffff, metalness: .84, roughness: .32,
+    normalMap: br.normalMap, normalScale: new THREE.Vector2(.15, .15), envMapIntensity: 1.6,
+  });
+  aiaSurfaces.push(steelDoor);
   for (const z of [-148.5, -145.5, -142.5]) {
     box(1.4, 2.7, 0.08, new THREE.MeshStandardMaterial({ color: 0x8b9096, metalness: 1, roughness: 0.3 }), A.x0 + 0.06, Y0, z, Math.PI / 2);   // lift doors
     add(new THREE.PlaneGeometry(1.36, 2.66), steelDoor, A.x0 + 0.105, Y0 + 1.33, z, Math.PI / 2);
@@ -1162,11 +1329,16 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   // the lifts' fittings: a steel architrave round each door, a floor display over it (amber digits on black glass),
   // call buttons between the doors
   {
-    const frameM = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, metalness: 1, roughness: 0.3 });
+    const frameM = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, metalness: .86, roughness: .3 });
+    aiaSurfaces.push(frameM);
+    aiaMetals.push(frameM, steelDoor);
     const disp = (txt) => new THREE.MeshBasicMaterial({ map: canvasTex(160, 64, (x, w, h) => { x.fillStyle = '#050506'; x.fillRect(0, 0, w, h); x.fillStyle = '#ffb02e'; x.font = '700 40px "Noto Sans SC", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, w / 2, h / 2 + 2); }), color: new THREE.Color(1.3, 1.3, 1.3) });
     [['5 ▲', -148.5], ['1', -145.5], ['3 ▼', -142.5]].forEach(([txt, z]) => {
       for (const dz of [-0.76, 0.76]) box(0.1, 2.82, 0.08, frameM, A.x0 + 0.07, Y0, z + dz);
       box(0.1, 0.1, 1.62, frameM, A.x0 + 0.07, Y0 + 2.76, z);
+      box(.245, .067, 1.65, frameM, A.x0 + .124, Y0 + 2.856, z);
+      box(.119, .019, 1.41, frosted, A.x0 + .182, Y0 + 2.837, z);
+      aiaFloor.bounce(A.x0 + .35, z, 2.67, 1.37, .39);
       box(0.04, 0.16, 0.4, dark, A.x0 + 0.04, Y0 + 3.0, z);
       add(new THREE.PlaneGeometry(0.36, 0.13), disp(txt), A.x0 + 0.065, Y0 + 3.08, z, Math.PI / 2);
     });
@@ -1178,7 +1350,18 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   }
   for (const [x, z] of [[-44.5, -145.5], [-38, -150.2], [-38, -140.8]]) lights.push({ x, y: Y0 + A.h - 0.4, z, intensity: 11, distance: 9, color: new THREE.Color(1.0, 0.88, 0.7) });
 
+  peaceSurfaces.push(marbleCream, marquina);
+  peaceMetals.push(marbleCream, marquina, liftDoor, chairMat, brass);
+  const peaceLight = lightLobby(peaceRoom, P.oct, peaceSurfaces, peaceMetals);
+  finishLeather(chairMat);
+  const aiaLight = lightLobby(aiaRoom, DOME, aiaSurfaces, aiaMetals);
   peaceFloor.finish(); aiaFloor.finish();
+  walnut.userData.lobbyAlbedo = new THREE.Color(0x55341f);
+  peaceRoom.mechanisms = [vanes, ...liftLeaves.map(entry => entry.leaf)];
+  aiaRoom.mechanisms = flaps.flatMap(flap => flap.wings.map(wing => wing.pivot));
+  const moving = new Set([...peaceRoom.mechanisms, ...aiaRoom.mechanisms]);
+  peaceFloor.reflect(peaceStone, group, moving);
+  aiaFloor.reflect(aiaStone, group, moving);
   for (const boxes of [peaceBoxes, aiaBoxes]) {
     for (const [mat, parts] of boxes) {
       group.add(new THREE.Mesh(parts.length === 1 ? parts[0] : mergeGeometries(parts), mat));
@@ -1189,10 +1372,13 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
 
   // ================= people =================
   const ppl = {};
+  peaceRoom.staff = []; aiaRoom.staff = [];
   const placePerson = (id, role, x, z, yaw, clip = 'idle') => {
     if (!people) return null;
     const p = createPerson(people, people.manifest.cast[role] ? role : 'p1'); p.root.position.set(x, Y0, z); p.root.rotation.y = yaw; p.play(clip, 0);
-    p.root.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(p.root); ppl[id] = p; p.home = { x, z, yaw }; return p;
+    p.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    (z < -180 ? peaceRoom : aiaRoom).staff.push(p.root);
+    scene.add(p.root); ppl[id] = p; p.home = { x, z, yaw }; return p;
   };
   { const r = placePerson('receptionist', 'p2', P.x0 + 0.7, -227.6, Math.PI / 2); if (r) dressReceptionist(r, { scarf: false, badge: true }); }   // the hotel's front-desk dark suit, a gold name badge
   { const c = placePerson('concierge', 'p3', P.x0 + 0.7, -237.5, Math.PI / 2); if (c) dressConcierge(c); }                                     // the concierge: dark suit, the golden crossed keys on his lapels
@@ -1261,6 +1447,12 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   // the hall's comings and goings: check-ins and check-outs, the museum tours, couples taking photos, the evening's
   // jazz crowd, the lounge at mealtimes, the bellman and his cart (world/peaceGuests.js)
   const guests = createPeaceGuests({ scene: group, people, Y0, player, getMinute: nowMin, getDay: () => (getLife && getLife() ? getLife().clock.day : 1) });
+  if (pianist) {
+    peaceRoom.pianist = pianist.frame;
+    moving.add(pianist.frame);
+  }
+  peaceRoom.visitors = guests.group;
+  moving.add(guests.group);
   const part = () => { const m = nowMin(); return m < 4 * 60 ? 'evening' : m < 11 * 60 ? 'morning' : m < 13 * 60 ? 'noon' : m < 18 * 60 ? 'afternoon' : 'evening'; };
   const DOOR_HELLO = { morning: ['hotelguard', '早上好，纪先生。', 'Good morning, Mr Ji.'], noon: ['hotelguard', '中午好，纪先生。', 'Good afternoon, Mr Ji.'], afternoon: ['hotelguard', '下午好，纪先生。', 'Good afternoon, Mr Ji.'], evening: ['hotelguard', '晚上好，纪先生。', 'Good evening, Mr Ji.'] };
   const DESK_KEY = {
@@ -1338,12 +1530,58 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     else if (a.id === 'guestC') guestLine(ppl.doorman, a.leaving ? '您慢走。' : '欢迎光临。', a.leaving ? 'Have a good evening.' : 'Welcome.');
   } });
 
+  // Staff walk only along their own side of a counter. Break off the
+  // errand when a visitor approaches and resume the usual greeting.
+  const rounds = {
+    receptionist: { wait: 1.5, offset: -1.68 },
+    concierge: { wait: 4.4, offset: 1.02 },
+  };
+  function deskRound(p, route, dt, actors) {
+    const h = p.home, pos = p.root.position;
+    const near = actors.some(a => Math.hypot(a.x - h.x, a.z - h.z) < 6.2);
+    if (!route.stage) {
+      if (near || (route.wait -= dt) > 0) return false;
+      route.stage = 'out';
+    }
+    if (near) route.stage = 'back';
+    p.setReach('R', null, 0); p.setReach('L', null, 0);
+    p.setFlinch(null);
+    if (route.stage === 'check') {
+      turnTo(p, route.offset > 0 ? -1.34 : 1.24, dt, 4);
+      if ((route.wait -= dt) <= 0) route.stage = 'back';
+    } else {
+      const back = route.stage === 'back', z = h.z + (back ? 0 : route.offset);
+      p.play('walk', .26);
+      if (walkTo(p, h.x, z, dt, near ? 1.18 : .91)) {
+        p.play(back ? 'idle' : 'look', .32);
+        if (back) {
+          pos.z = h.z;
+          route.stage = null; route.wait = 14 + 18 * Math.random();
+        } else {
+          route.stage = 'check'; route.wait = 2.55;
+        }
+      }
+    }
+    p.update(dt);
+    return true;
+  }
   function updatePeace(dt, pp) {
     const actors = [{ id: 'player', x: pp.x, z: pp.z, y: pp.y }];
     const gc = ppl.guestC; if (gc && gc.root.visible && GC.phase !== 'inCar') actors.push({ id: 'guestC', x: gc.root.position.x, z: gc.root.position.z, leaving: GC.phase === 'out' });
     const mannerActors = actors.concat(guests.actors());
-    for (const [id, m] of Object.entries(manners)) m.update(dt, mannerActors);
-    for (const id of ['guestA', 'guestB']) if (ppl[id]) ppl[id].update(dt, null);
+    for (const [id, m] of Object.entries(manners)) {
+      if (rounds[id] && deskRound(ppl[id], rounds[id], dt, mannerActors)) continue;
+      m.update(dt, mannerActors);
+    }
+    if (ppl.guestA && ppl.guestB) {
+      S.chat = ((S.chat || 0) + dt) % 11.8;
+      const a = ppl.guestA, b = ppl.guestB;
+      const speaking = S.chat < 4.7 || S.chat > 10.8;
+      a.play(speaking ? 'talk1' : 'idle', .56);
+      b.play(speaking ? 'idle' : 'talk2', .54);
+      a.update(dt, [b.home.x, b.home.z]);
+      b.update(dt, S.chat > 9 && S.chat < 10.6 ? [doorX, P.z1] : [a.home.x, a.home.z]);
+    }
     // the revolving door turns as anyone goes through
     const inDoor = (x, z) => Math.abs(x - doorX) < 1.4 && Math.abs(z - -212.2) < 1.6;
     const turning = actors.some((a) => inDoor(a.x, a.z)) || guests.inDoor(inDoor);
@@ -1426,6 +1664,10 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     for (const b of callUp) b.material = callUnlit;
     if (nearPlayer(ppl.liftMan, 14) || player.body.z < -230) audio && audio.cue && audio.cue('ping', 0, 0.5);
   }
+  // While no one needs assistance, the attendant checks the desk and the
+  // lounge between glances down the aisle. The greeting always takes priority.
+  const watch = { seconds: 0, index: 0 };
+  const sightLines = [[-56.5, -237.5], [P.oct.x, P.oct.z], [-40.4, -242.6], [-48, -218]];
   function updateLift(dt, pp, actors) {
     const L1 = S.lift, a = ppl.liftMan, l = L0(), hasKey = S.key || (l && l.flags.hotelKey);
     const dx = pp.x - LIFT.x, dz = pp.z - P.z0, upstairs = pp.y > Y0 + 3;
@@ -1465,7 +1707,17 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     let reachR = 0, reachL = 0, lean = 0, look = near ? [near.x, near.z] : null;
     switch (L1.phase) {
       case 'idle': {
-        turnTo(a, near && distTo(near) < 4 ? home.yaw + wrapA(faceYaw(near) - home.yaw) * 0.4 : home.yaw, dt, 2);
+        let yaw = home.yaw;
+        if (!near) {
+          watch.seconds -= dt;
+          if (watch.seconds <= 0) {
+            watch.index = (watch.index + 1) % sightLines.length;
+            watch.seconds = 1.7 + Math.random() * 3.1;
+          }
+          look = sightLines[watch.index];
+          yaw += .32 * wrapA(Math.atan2(look[0] - home.x, look[1] - home.z) - home.yaw);
+        } else if (distTo(near) < 4) yaw += .4 * wrapA(faceYaw(near) - home.yaw);
+        turnTo(a, yaw, dt, near ? 2 : .48);
         // someone comes up to the lifts: a greeting and a bow, then he calls it for them
         const q = actors.find((x) => !L1.greeted[x.id] && distTo(x) < (x.id === 'player' ? 4.2 : 3.3) && (x.id !== 'player' ? GC.phase === 'waitLift' || GC.phase === 'in' : !upstairs && pp.z < P.z0 + 6));
         if (q) {
@@ -1519,6 +1771,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   }
 
   // ---------- what E does ----------
+  const staffShadows = footContacts(group, Object.keys(ppl).length);
   const targets = [
     { id: 'pReception', x: P.x0 + 3.6, y: Y0 + 1.4, z: -227.6, reach: 2.6 },
     { id: 'pConcierge', x: P.x0 + 3.3, y: Y0 + 1.4, z: -237.5, reach: 2.6 },
@@ -1594,13 +1847,15 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     },
     update(dt, pp) {
       captureLobbies(renderer, scene, pp, false, dt); updateLobbyGlass(dt, pp);
-      peaceFloor.useProbe(); aiaFloor.useProbe();
+      peaceFloor.useProbe(dt); aiaFloor.useProbe(dt); peaceLight(); aiaLight();
       const nearPeace = pp.z < -200 && pp.z > -262, nearAia = pp.z < -125 && pp.z > -165;
       if (nearPeace) updatePeace(dt, pp);
       if (nearAia) updateAia(dt, pp);
       for (const p of Object.values(ppl)) if (p !== worker && p !== ppl.guestC) p.root.visible = p.home.z < -200 ? pp.z < -170 : Math.abs(pp.z - -145) < 60;   // only when you could see them
       // No.17's receptionist keeps office hours (8:30-18:30); the guard is there round the clock
       { const L = getLife && getLife(), m = L ? L.clock.minute : 720; if (ppl.aiaDesk && (m < 510 || m >= 1110)) ppl.aiaDesk.root.visible = false; }
+      staffShadows.begin();
+      if (nearPeace || nearAia) for (const person of Object.values(ppl)) staffShadows.add(person);
     },
   };
 }

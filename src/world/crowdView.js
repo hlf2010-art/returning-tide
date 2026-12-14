@@ -8,6 +8,7 @@
 // Far figures are lit by where they stand: the gold wash off the Bund's façades, the promenade
 // lamps, the blue of the night sky.
 import * as THREE from 'three';
+import { crowdContactMatrix, footContacts } from './footContacts.js';
 import { PEOPLE_LAYER } from './peopleReflect.js';
 import { createPerson } from './people.js';
 import { holdPhone } from './pedestriansReal.js';
@@ -254,6 +255,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   }
 
   // the near people: skinned, from per-avatar pools
+  const contacts = footContacts(group, nearCount);
   const pools = {}, live = new Map();            // agent id -> body
   let made = 0; const cap = Math.max(nearCount * 2, nearCount + 8);
   const phoneMat = new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.3, metalness: 0.5 });
@@ -403,6 +405,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       }
       for (const id of pendNear) if (midFade[id] >= 1) promote(id);   // (dissolved in: the full person takes over)
       // full people
+      contacts.begin();
       for (const [id, b] of live) {
         const a = crowd.agents[id], root = b.person.root;
         if (a.gone || a.out || a.inside) { demote(id, b); nearSet.delete(id); continue; }
@@ -423,6 +426,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         const fp = a.flinch ? flinchPose(a.flinch) : null;
         b.person.setFlinch(fp);
         b.person.update(dt, fp && fp.look ? fp.look : (a.glance && a.glance.until > a.glance.now && a.glance.now > a.glance.from ? a.glance.at : null) || a.faceTo || a.photoAt || (Math.hypot(eye.x - a.x, eye.z - a.z) < 3.5 ? [eye.x, eye.z] : null));
+        contacts.add(b.person);
         b.umb.visible = u > 0.02;
         if (b.umb.visible) {
           b.canopy.material.color.copy(UMB_COLORS[Math.floor(hash(a.id, 3) * UMB_COLORS.length)]);
@@ -499,9 +503,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       let n = 0, nu = 0;
       for (const a of crowd.agents) {
         if (a.gone || a.out || a.inside) continue;
-        // the full people near you: a contact shadow under them too (the sun's shadow map only reaches them
-        // where the sun does; in Nanjing Road's shade, at night and indoors, this is what grounds them)
-        if (live.has(a.id)) { _m.makeTranslation(a.x, a.y + 0.02, a.z); blobs.setMatrixAt(n, _m); iPos.setXYZW(n, a.x, -1000, a.z, a.heading); iCell.setXYZW(n, 0, 0, 8, 0); iTint.setXYZ(n, 0, 0, 0); n++; continue; }
+        if (live.has(a.id)) continue;  // near figures have animated contacts in the batch above
         const inMid = midFade[a.id] >= 1;
         const dx = a.x - eye.x, dz = a.z - eye.z;
         if (dx * dx + dz * dz > 330 * 330) continue;
@@ -509,7 +511,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         const fr = a.v > 0.2 ? null : railPose(a, nowS);
         const pose = a.v > 0.2 ? Math.floor(a.phase * 8) % 8 : fr && fr.phone && fr.kind ? 9 : 8;
         if (inMid) {                                          // (drawn in the middle tier: only its umbrella and blob here)
-          _m.makeTranslation(a.x, a.y + 0.02, a.z); blobs.setMatrixAt(n, _m);
+          blobs.setMatrixAt(n, crowdContactMatrix(_m, a.x, a.y, a.z));
           const u = umbrellaFor(a, dt);
           if (u > 0.02) {
             const h = (a.child ? 1.42 : 2.1) * (a.scale || 1);
@@ -527,7 +529,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         if (tintAt[a.id] < 0 || ((frameNo + a.id) & 7) === 0) { const t3 = lightAt(a.x, a.z, a.y); tint[a.id * 3] = t3[0]; tint[a.id * 3 + 1] = t3[1]; tint[a.id * 3 + 2] = t3[2]; tintAt[a.id] = frameNo; }
         const cc = cardTint(look(a), _ct);                  // (their top's colour, paler: the card is the whole figure, face and all)
         iTint.setXYZ(n, tint[a.id * 3] * cc[0], tint[a.id * 3 + 1] * cc[1], tint[a.id * 3 + 2] * cc[2]);
-        _m.makeTranslation(a.x, a.y + 0.02, a.z); blobs.setMatrixAt(n, _m);
+        blobs.setMatrixAt(n, crowdContactMatrix(_m, a.x, a.y, a.z));
         // an umbrella over the card: up in the raised hand, held a little forward
         const u = umbrellaFor(a, dt);
         if (u > 0.02) {

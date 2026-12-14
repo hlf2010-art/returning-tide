@@ -25,7 +25,7 @@ for (const id of ['A', 'B', 'C']) {
   assert.equal(statSync('dist/film/' + id + '.bin').size, 385 * 217);
   assert.ok(statSync('dist/film/' + id + '.webp').size > 0);
 }
-for (const asset of ['film/pearl.jpg', 'film/run.webp', 'film/ambience.mp3', 'skyline/panels.webp', 'textures/clean_asphalt_diff_1k.jpg']) {
+for (const asset of ['skyline/shanghai.jpg', 'film/run.webp', 'film/ambience.mp3', 'skyline/panels.webp', 'skyline/day.webp', 'textures/clean_asphalt_diff_1k.jpg']) {
   assert.ok(statSync('dist/' + asset).size > 0);
 }
 assert.ok(size(title) < 64 * 1024, 'Title JS including static dependencies should stay under 64 KiB');

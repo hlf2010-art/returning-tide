@@ -2,11 +2,12 @@
 import * as THREE from 'three';
 import { L, roadLamps, ROAD_LAMP_WEST_OFFSET, taxi, sedan, bikes, stall, streetTrees, bundTrees, crossing, sideStreets } from './layout.js';
 import { batchSet, flush, Batch } from './geo.js';
-import { makeCanvas, tex, rng, FONT, glowTexture, fitText, grain } from './canvas.js';
-import { streetContacts } from './streetSurfaces.js';
+import { makeCanvas, tex, rng, FONT, glowTexture, fitText } from './canvas.js';
+import { streetContacts, planterFootings } from './streetSurfaces.js';
 import { createRoadMarkings } from './roadMarkings.js';
 import { sharedFleet } from './fleet.js';
-const grainOver = (ctx) => grain(ctx, 256, 256, 14, 5);
+import { streetLeaves } from './streetPlanting.js';
+import { streetFinishes } from './streetFinishes.js';
 import { T } from './text.js';
 
 const FAR = 430, S = L.street, CH = L.curbH, K = 0.16;   // K: a granite kerb's width
@@ -57,8 +58,8 @@ function ground(B) {
   B.sidewalk.box((L.eastCurbX + L.wallX) / 2, -0.3, 0, 6, 0.3 + CH, FAR * 2, { tile: 2.4 });           // east sidewalk
   B.granite.box(L.eastCurbX - 0.08, -0.3, 0, 0.16, 0.3 + CH + 0.005, FAR * 2);
   // the furniture strip along the river-side kerb (trees, planters, cabinets): dark granite setts, as laid
-  B.setts.floor(L.eastCurbX, L.eastCurbX + 1.85, -FAR, -3.6, CH + 0.003, 0.6);
-  B.setts.floor(L.eastCurbX, L.eastCurbX + 1.85, 3.6, FAR, CH + 0.003, 0.6);
+  B.setts.floor(L.eastCurbX, L.eastCurbX + 1.85, -FAR, -3.6, CH + 0.003, 2.5);
+  B.setts.floor(L.eastCurbX, L.eastCurbX + 1.85, 3.6, FAR, CH + 0.003, 2.5);
 
   // markings: six lanes, double yellow, zebra at the foot of the stair
   const y = 0.012, xs = [-23.2, -19.6, -12.4, -8.8];
@@ -92,22 +93,49 @@ function ground(B) {
   const hump = (x, z0, z1) => { for (let z = z0, k = 0; z < z1 - 0.01; z += 0.5, k++) (k % 2 ? B.humpK : B.humpY).box(x, 0, z + 0.25, 0.36, 0.045, 0.49); };
   hump(-38.5, -S.roadHalfW + 0.1, S.roadHalfW - 0.1);
   for (const st of sideStreets) if (!st.pedestrian) hump(-38.5, st.zc - st.roadHalfW + 0.1, st.zc + st.roadHalfW - 0.1);
-  // manholes
-  for (const [x, z] of [[-20, 9], [-10.5, -22], [-62, 1.2], [-44, -1.5], [-14, 48]]) B.iron.cyl(x, 0.002, z, 0.36, 0.36, 0.012, 20);
+  // Catch basins on either side of the crossing. Recess the slots into
+  // heavy cast iron frames. Reuse the dark paint batch for the openings.
+  for (const side of [-1, 1]) {
+    const x = side > 0 ? L.eastCurbX - .56 : L.westCurbX + .56;
+    for (let z = -6.4; z > L.zNorth; z -= 26) drain(x, z);
+    for (let z = 6.4; z < L.zSouth; z += 26) drain(x, z);
+  }
+  function drain(x, z) {
+    B.iron.box(x, .001, z, .39, .009, .70);
+    for (const side of [-1, 1]) {
+      for (let i = -5; i <= 5; i++) {
+        B.kerbBlack.floor(x + side * .08 - .061, x + side * .08 + .061, z + i * .055 - .017, z + i * .055 + .017, .011);
+      }
+    }
+  }
+  // Manholes have a recessed seam and raised concentric wear bands.
+  for (const [x, z] of [[-20, 9], [-10.5, -22], [-62, 1.2], [-44, -1.5], [-14, 48]]) {
+    B.iron.cyl(x, .002, z, .36, .36, .012, 28);
+    for (const r of [.07, .26, .324]) {
+      B.iron.add(new THREE.TorusGeometry(r, .006, 4, 28), { x, y: .014, z, rx: -Math.PI / 2 });
+    }
+    for (const s of [-1, 1]) B.kerbBlack.floor(x + s * .283 - .014, x + s * .283 + .014, z - .036, z + .036, .015);
+  }
 }
 
-function roadLamp(B, x, z, armDir) {
+function roadLamp(B, x, z) {
+  const segments = z > L.zNorth - 24 && z < L.zSouth + 24 ? 18 : 8;
   B.granite.box(x, CH, z, 0.5, 0.45, 0.5);
   B.iron.cyl(x, CH + 0.45, z, 0.085, 0.14, 8.2, 10);
+  B.iron.cyl(x, CH + .45, z, .225, .23, .043, 10);
+  B.iron.cyl(x, CH + .493, z, .139, .198, .22, 10);
+  B.iron.cyl(x, CH + .713, z, .147, .166, .038, 10);
   B.iron.cyl(x, CH + 2.6, z, 0.17, 0.17, 0.12, 10);
   for (const s of [-1, 1]) {
     B.iron.box(x + s * 0.85, CH + 8.3, z, 1.7, 0.07, 0.07);
     const arc = new THREE.TorusGeometry(0.5, 0.025, 6, 10, Math.PI / 2);
     B.iron.add(arc, { x: x + s * 0.35, y: CH + 7.8, z, ry: s > 0 ? 0 : Math.PI });
     B.iron.cyl(x + s * 1.6, CH + 7.98, z, 0.16, 0.2, 0.3, 10);
-    B.lampGlass.add(new THREE.SphereGeometry(0.26, 12, 8), { x: x + s * 1.6, y: CH + 7.82, z });
+    B.lampGlass.add(new THREE.SphereGeometry(.26, segments, 9), { x: x + s * 1.6, y: CH + 7.82, z });
   }
-  B.lampGlass.add(new THREE.SphereGeometry(0.2, 10, 8), { x, y: CH + 8.85, z });
+  B.iron.cyl(x, CH + 8.58, z, .136, .086, .132, 10);
+  B.lampGlass.add(new THREE.SphereGeometry(.2, segments, 9), { x, y: CH + 8.85, z });
+  B.iron.cyl(x, CH + 9.01, z, .027, .124, .117, 10);
 }
 
 // a parked car: the real model from the shared fleet (world/fleet.js), the code-built car only where there's no
@@ -219,6 +247,7 @@ export function createStreet(M) {
   const B = batchSet(['asphalt', 'sidewalk', 'setts', 'granite', 'paint', 'paintYellow', 'kerbBlack', 'humpY', 'humpK', 'leafGold', 'iron', 'lampGlass', 'steel', 'wood',
     'hoarding', 'red', 'white', 'bikeY', 'bikeB', 'rubber', 'bark', 'leafAutumn', 'leafLitter', 'canvas', 'glassDark2', 'shutter']);
   ground(B);
+  planterFootings(B.granite, B.iron);
   for (const z of roadLamps) { roadLamp(B, L.eastCurbX + 0.5, z); roadLamp(B, L.westCurbX - 0.5, z + ROAD_LAMP_WEST_OFFSET); }
 
   // ---- boundaries you can read at a glance ----
@@ -406,7 +435,7 @@ export function createStreet(M) {
   shopSpill.rotation.x = -Math.PI / 2; shopSpill.position.set(-69.2, CH + 0.02, wz + 1.6); group.add(shopSpill);
 
   // plane trees in their November yellow, and what they've dropped
-  const lr = rng(404);
+  const lr = rng(404), litter = streetLeaves(B.leafLitter, 7331);
   streetTrees.forEach((t, i) => {
     // (the tree itself comes from trees.js)
     B.iron.box(t.x, CH, t.z, 1.2, 0.012, 1.2);
@@ -414,53 +443,42 @@ export function createStreet(M) {
       const a = lr() * 6.283, d = 0.4 + lr() * lr() * 6, lx = t.x + Math.cos(a) * d, lz = t.z + Math.sin(a) * d * 0.7;
       if (Math.abs(lz) > S.halfW - 0.1) continue;
       const y = (Math.abs(lz) > S.roadHalfW ? CH : 0) + 0.014, s = 0.07 + lr() * 0.06;
-      const g = new THREE.CircleGeometry(s, 5); g.rotateX(-Math.PI / 2); g.rotateY(lr() * 6.283);
-      B.leafLitter.add(g, { x: lx, y, z: lz, sx: 1.5 });
+      litter.fallen(lx, y, lz, 1.62 * s);
     }
   });
 
   // under the Bund's kerb trees: plane leaves and ginkgo fans on the paving, a drift of them in the gutter
   bundTrees.forEach((t) => {
-    const batch = t.species === 'ginkgo' ? B.leafGold : B.leafLitter;
+    const gold = t.species === 'ginkgo';
     for (let k = 0; k < 46; k++) {
       const a = lr() * 6.283, d = 0.5 + lr() * lr() * 5, lz = t.z + Math.sin(a) * d * 1.3;
       let lx = t.x + Math.cos(a) * d * 0.6;
       if (lx < L.eastCurbX - 0.5 || lx > L.wallX - 0.2) continue;
       if (lx < L.eastCurbX && lx > L.eastCurbX - 0.12) lx -= 0.15;
       const y = (lx < L.eastCurbX ? 0 : CH) + 0.014, sz = (t.species === 'ginkgo' ? 0.045 : 0.07) + lr() * 0.05;
-      const g = new THREE.CircleGeometry(sz, 5); g.rotateX(-Math.PI / 2); g.rotateY(lr() * 6.283);
-      batch.add(g, { x: lx, y, z: lz, sx: 1.4 });
+      if (!gold) litter.fallen(lx, y, lz, 1.62 * sz);
+      else {
+        const g = new THREE.CircleGeometry(sz, 7, 0, 1.83);
+        g.rotateX(-Math.PI / 2);
+        B.leafGold.add(g, { x: lx, y, z: lz, ry: lr() * 6.283 });
+      }
     }
   });
 
-  // setts: 10 x 15 cm grey granite blocks in stretcher courses, each its own shade, dark joints
-  const settTex = (() => {
-    const [c, ctx] = makeCanvas(256, 256), r = rng(77);
-    ctx.fillStyle = '#2a2a2a'; ctx.fillRect(0, 0, 256, 256);
-    const rows = 6, cols = 4, rh = 256 / rows, cw = 256 / cols;
-    for (let j = 0; j < rows; j++) for (let i = -1; i < cols; i++) {
-      const x = i * cw + (j % 2 ? cw / 2 : 0), v = 92 + r() * 40, w = r() * 6;
-      ctx.fillStyle = `rgb(${v + w},${v + w},${v + 2})`; ctx.fillRect(x + 2.5, j * rh + 2.5, cw - 5, rh - 5);
-      ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(x + 3, j * rh + 3, cw - 8, 3);
-    }
-    grainOver(ctx);
-    return tex(c);
-  })();
+  litter.finish();
   const shutterTex = (() => {
     const [c, ctx] = makeCanvas(64, 256);
     for (let y = 0; y < 256; y += 8) { const g = ctx.createLinearGradient(0, y, 0, y + 8); g.addColorStop(0, '#8b9094'); g.addColorStop(1, '#3f4447'); ctx.fillStyle = g; ctx.fillRect(0, y, 64, 8); }
     return tex(c);
   })();
   flush(B, {
-    ...M, hoarding: std({ color: 0x1b4c9c, roughness: 0.45, metalness: 0.3 }),
+    ...M, ...streetFinishes(M), hoarding: std({ color: 0x1b4c9c, roughness: 0.45, metalness: 0.3 }),
     red: std({ color: 0xb3261c, roughness: 0.5 }), white: std({ color: 0xcfcfc8, roughness: 0.5 }),
     bikeY: std({ color: 0xe9bd12, roughness: 0.4, metalness: 0.2 }), bikeB: std({ color: 0x1778d6, roughness: 0.4, metalness: 0.2 }),
     bark: std({ color: 0x77705e, roughness: 0.9 }), leafAutumn: std({ color: 0xa88a2c, roughness: 0.8, emissive: 0x2a1d06 }),
-    leafLitter: std({ color: 0x9a7a1e, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     canvas: std({ color: 0x24406a, roughness: 0.9 }), glassDark2: std({ color: 0x0b1014, roughness: 0.08, metalness: 0.8 }),
     shutter: std({ map: shutterTex, roughness: 0.5, metalness: 0.5 }),
     leafGold: std({ color: 0xd9a92a, roughness: 0.7, emissive: 0x231806, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
-    setts: std({ map: settTex, color: 0xd8d8d4, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     humpY: std({ color: 0xd9a514, roughness: 0.6 }), humpK: std({ color: 0x1a1b1d, roughness: 0.8 }),
     kerbBlack: std({ color: 0x1c1d1f, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
   }, group, 'street-');

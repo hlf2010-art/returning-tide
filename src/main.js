@@ -290,7 +290,7 @@ export async function start(titleScreen) {
   if (BENCH_URL) photos();
   else titleUp.then(photos);
   await yieldBoot();
-  const sky = createSky(), skyline = createSkyline(), river = createRiver(), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
+  const sky = createSky(), skyline = createSkyline(), river = createRiver({ pulse: params.get('pulse') !== '0' }), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
   river.setMirrorSize(gfx.mirror);
   await kitLoading;                                                      // the Bund's columns and cornices, modelled in Blender (world/bund.js)
   performance.mark('tide-sky');
@@ -329,7 +329,12 @@ export async function start(titleScreen) {
   await yieldBoot();
   const trees = createTrees([
     ...streetTrees.map((t, i) => ({ x: t.x, y: L.curbH, z: t.z, h: 8.4 + (i % 2) * 0.7, species: 'plane', seed: 31 + i, bare: 0.12, away: [0, -Math.sign(t.z)] })),
-    ...planterIslands.map((p, i) => ({ x: (p.x0 + p.x1) / 2, y: L.deckY + 0.5, z: (p.z0 + p.z1) / 2 + (i % 2 ? 1.5 : -1.5), h: 4.2 + (i % 3) * 0.3, species: 'camphor', seed: 1 + i })),
+    ...planterIslands.map((p, i) => ({
+      x: (p.x0 + p.x1) / 2, y: L.deckY + 0.5, z: (p.z0 + p.z1) / 2 + (i % 2 ? 1.5 : -1.5),
+      h: [4.8, 5.55, 3.95, 4.3, 5.25][i] ?? 4.5, species: 'camphor', seed: 1 + i,
+      // The river side gets more light, extending the branches towards the water.
+      riverside: true, bare: .04 + .035 * (i % 3),
+    })),
     ...nanjing.trees,                                                     // Century Square's planes, People's Park
     ...bundTreeClusters(),                                                // the Bund's kerb: planes and ginkgos, a mesh pair per 96 m and species
   ], { wetBoost: weatherUniforms.wetBoost });
@@ -431,7 +436,7 @@ export async function start(titleScreen) {
   const dressing = params.get('dress') === '0' ? null : createDressing({ scene, addCollider: addDynamicCollider });   // bikes, bins, bollards... (world/dressing.js)
   const lamps = params.get('lamps') === '0' ? null : createVehicleLamps({ scene });   // night traffic as lamps (world/vehicleLamps.js)
   lampSources = [{ list: traffic.vehicles, z: 0 }, { list: henan.traffic.vehicles, z: NJ.zc }];
-  const pulse = params.get('pulse') === '0' ? null : createPulse({ scene, getCrowd: () => world && world.crowd, getTraffic: () => lampSources,
+  const pulse = params.get('pulse') === '0' ? null : createPulse({ scene, barges: river.barges, getCrowd: () => world && world.crowd, getTraffic: () => lampSources,
     cameras: dressing ? dressing.spots.camera : [], police: dressing ? dressing.spots.police : [] });   // flashes, strobes, barges, leaves (world/pulse.js)
   if (pulse && audio.onHorn) audio.onHorn((x, z) => pulse.horn(x, z, camera.position));   // a ship's horn turns heads toward the river
   // e-bikes and couriers on Henan Road, Hankou Road and Jiujiang Road (engine/ebikes.js, world/ebikeView.js)

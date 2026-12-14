@@ -1,6 +1,6 @@
 // Small, fixed features of the Bund. All dimensions in metres.
 import * as THREE from 'three';
-import { L, roadLamps, ROAD_LAMP_WEST_OFFSET, crossing, deckLamps, DECK_LAMP_X, planterIslands, benches, PIER, telescope, stall } from './layout.js';
+import { L, roadLamps, ROAD_LAMP_WEST_OFFSET, crossing, deckLamps, DECK_LAMP_X, planterIslands, benches, PIER, telescope, stall, streetTrees, bundTrees, taxi, sedan } from './layout.js';
 import { dressingProps, FOOT } from './dressingData.js';
 
 // Fold a continuous stone strip up the flight. A recessed foot, a worn chamfer
@@ -61,6 +61,20 @@ export function buildSteps(deck, steel) {
   }
 }
 
+// The planter wings are 43 cm above ground, with a central tapered foot.
+// Seat it in a low stone plinth with a recessed metal skirt. Keep both
+// within the planter's existing collision footprint, including its ends.
+const planter = kind => kind === 'planter' || kind === 'planterEnd';
+export function planterFootings(stone, metal) {
+  for (const p of dressingProps()) {
+    if (!planter(p.kind)) continue;
+    const [w, d] = FOOT[p.kind];
+    metal.box(p.x, L.curbH, p.z, 2 * w - .042, .041, 2 * d - .125);
+    stone.box(p.x, L.curbH + .041, p.z, 2 * w, .062, 2 * d - .055);
+    metal.box(p.x, L.curbH + .103, p.z, 2 * w - .072, .016, 2 * d - .136);
+  }
+}
+
 // Static contact darkening, one transparent batch. No textures, shadow passes
 // or per-frame updates. Rings follow the footprints instead of round blobs.
 export function streetContacts() {
@@ -71,11 +85,11 @@ export function streetContacts() {
       rgba.push(0, 0, 0, a);
     }
   };
-  function base(x, y, z, w, d, spread = .38) {
+  function base(x, y, z, w, d, spread = .38, strength = 1) {
     if (z < L.zNorth - 15 || z > L.zSouth + 15) return;
     const n = pos.length / 3;
-    ring(x, y, z, w, d, .53);
-    ring(x, y, z, w + spread * .26, d + spread * .26, .19);
+    ring(x, y, z, w, d, .53 * strength);
+    ring(x, y, z, w + spread * .26, d + spread * .26, .19 * strength);
     ring(x, y, z, w + spread, d + spread, 0);
     indices.push(n, n + 1, n + 2, n, n + 2, n + 3);
     for (let j = n; j < n + 8; j++) {
@@ -91,13 +105,38 @@ export function streetContacts() {
   }
   for (const p of [...crossing.vehPoles, ...crossing.pedPoles]) base(p.x, ch, p.z, .11, .11, .26);
   for (const p of dressingProps()) {
-    if (p.x < L.westCurbX || p.x >= L.wallX || !FOOT[p.kind]) continue;
-    base(p.x, ch, p.z, ...FOOT[p.kind], .3);
+    if (p.x < L.street.xEnd || p.x >= L.deckEdgeX || !FOOT[p.kind] || p.kind === 'stakes') continue;
+    const [w, d] = FOOT[p.kind], y = p.x > L.wallX ? Y : ch;
+    if (planter(p.kind)) {
+      base(p.x, y, p.z, w, d - .035, .56, 1.33);
+      base(p.x, y + .119, p.z, .222, .242, .14, .94);
+    } else if (p.kind === 'bike') base(p.x, y, p.z, w * .85, d * .4, .28, .56);
+    else base(p.x, y, p.z, w, d, .3);
+  }
+  for (const t of [...streetTrees, ...bundTrees]) {
+    base(t.x, ch + .01, t.z, .15, .15, .46);
+  }
+  for (const car of [taxi, sedan]) {
+    base(car.x, 0, car.z, .74, 2.09, .66, 1.18);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      base(car.x + sx * .81, 0, car.z + sz * 1.46, .105, .09, .18);
+    }
   }
   base(stall.x, ch, stall.z, .75, .31);
   for (const z of deckLamps) base(DECK_LAMP_X, Y, z, .28, .28);
   for (const p of planterIslands) base((p.x0 + p.x1) / 2, Y, (p.z0 + p.z1) / 2, (p.x1 - p.x0) / 2, (p.z1 - p.z0) / 2, .6);
-  for (const b of benches) base(b.x, Y, b.z, .21, .94);
+  for (const b of benches) {
+    base(b.x, Y, b.z, .17, .94, .53, .47);
+    for (const s of [-1, 1]) base(b.x - .02, Y, b.z + s * .95, .25, .03, .22);
+  }
+  for (const s of [-1, 1]) {
+    base(L.wallX - .05, ch, s * (L.stair.halfW + .18), .35, .35);
+    // Only the visible east edge needs the trough shadow. Keep its whole
+    // penumbra on the landing, including the corners over the flight.
+    const end = s < 0 ? -L.zNorth : L.zSouth, start = L.stair.halfW + .55;
+    base(3.5, Y, s * (start + end) * .5, .5, (end - start) * .5, .49);
+    base(L.stair.x1 + .4, Y, s * (L.stair.halfW + .18), .1, .3, .26);
+  }
   base(telescope.x, Y, telescope.z, .16, .16);
   for (const s of [-1, 1]) base(L.stair.x1 + 1.4, Y, s * (L.stair.halfW + 1.2), .21, .45);
   for (const [a, b] of [[L.zNorth - 15, PIER.z0], [PIER.z1, L.zSouth + 15]]) {
