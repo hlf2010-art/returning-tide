@@ -76,6 +76,8 @@ try {
     ]) {
       R.apply({ ...gfx, msaa, ao, ssr });
       const draw = () => {
+        R.aerial.uniforms.sigma.value = .00022;
+        R.aerial.uniforms.shutter.value = .32;
         R.frame(0.125);
         R.composer.render(0.05);
         const pixels = new Uint8Array(canvas.width * canvas.height * 4);
@@ -90,6 +92,8 @@ try {
       const projection = camera.projectionMatrix.clone();
       camera.position.x += 0.018;
       const third = draw();
+      if (R.aerial.uniforms.shutter.value !== .32)
+        throw Error('Short camera motion unexpectedly treated as a cut');
       if (!projection.equals(camera.projectionMatrix)) throw Error('Projection changed during resolve');
       if (ao && (!R.temporal.uniforms.valid.value || !third.some((v, i) => i % 4 === 0 && v > 0)))
         throw Error('Temporal history did not accumulate');
@@ -97,6 +101,7 @@ try {
       camera.position.z += 3;
       draw();
       if (ao && R.temporal.uniforms.valid.value) throw Error('Stale history after teleport');
+      if (R.aerial.uniforms.shutter.value !== 0) throw Error('Exposure swept across a camera cut');
       camera.position.z -= 3;
       let light = 0,
         changed = 0;
@@ -145,6 +150,8 @@ try {
       }
       return Math.sqrt(total / (24 * 240));
     }
+    R.aerial.uniforms.sigma.value = 0;
+    R.aerial.uniforms.shutter.value = 0;
     const motion = [0,2].map(msaa => ({msaa, single:shimmer(msaa,false), temporal:shimmer(msaa,true)}));
     return { tests, motion };
   });

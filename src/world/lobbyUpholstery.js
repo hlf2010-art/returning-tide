@@ -62,6 +62,12 @@ export function finishLeather(m) {
       #ifdef USE_INSTANCING
         vec2 cut = fract(instanceMatrix[3].xz * vec2(.717, .419));
         vWear = cut.x;
+        // Avoid repeating wear and grain scale on adjacent chairs.
+        if (cut.y < .47) {
+          vMapUv *= .84;
+          vNormalMapUv *= .84;
+          vRoughnessMapUv *= .84;
+        }
         vMapUv += cut;
         vNormalMapUv += cut;
         vRoughnessMapUv += cut;
@@ -75,20 +81,20 @@ export function finishLeather(m) {
 // Full-height pleats gather under a tie at waist level and flare towards
 // the pelmet. The hem hangs just above the window's sill.
 export function loungeCurtain(side, phase) {
-  const g = new THREE.PlaneGeometry(1, 1, 36, 16);
+  const g = new THREE.PlaneGeometry(1, 1, 60, 24);
   const { position, uv } = g.attributes, colours = [];
   for (let i = 0; i < position.count; i++) {
     const u = uv.getX(i), v = uv.getY(i);
     const y = .016 + 3.91 * v;
-    const pinch = Math.exp(-((y - 1.14) ** 2) * 3.2);
+    const pinch = Math.exp(-((y - 1.14 - .09*Math.sin(phase)) ** 2) * 3.2);
     const spread = .75 - .34 * pinch + .15 * v;
-    const wave = 12 * Math.PI * u + .42 * Math.sin(phase + v * 4.2 + 3.37 * u);
+    const wave = 12 * Math.PI * u + 1.2 * Math.sin(phase + v * 3.6 + 4.37 * u) + .41 * Math.sin(11*u + phase);
     const pleat = Math.sin(wave) * (.89 + .11 * Math.cos(v * 4 + phase));
-    const depth = (.076 - .031 * pinch) * pleat + .038 * Math.sin(v * 5) + .03;
+    const depth = (.119 - .055 * pinch) * pleat + .038 * Math.sin(v * 5) + .03;
     const z = (u - .5) * spread - side * (.14 - .14 * pinch);
-    const value = (.85 + .14 * pleat) * (1 - .64 * v ** 13) * (1 - .35 * pinch);
+    const value = (.70 + .29 * pleat) * (1 - .64 * v ** 13) * (1 - .35 * pinch);
     colours.push(value, value, value);
-    position.setXYZ(i, -depth, y, z);
+    position.setXYZ(i, -depth, y + .028 * (1 + pleat) * (1-v)**9, z + side * .037 * Math.sin(8*v + phase));
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
   g.computeVertexNormals();

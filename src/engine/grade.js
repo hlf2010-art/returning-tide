@@ -16,8 +16,8 @@ const LensShader = {
     tDiffuse: { value: null }, time: { value: 0 },
     texel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },     // one pixel of the internal image
     aspect: { value: 16 / 9 },
-    vignette: { value: 0.2 }, fringe: { value: 0.0005 }, barrel: { value: 0.035 },
-    sharpen: { value: 0.45 }, grain: { value: 0.018 }, chroma: { value: 0.012 }, iso: { value: 1 },
+    vignette: { value: 0.2 }, fringe: { value: 0.00021 }, barrel: { value: 0.012 },
+    sharpen: { value: 0.29 }, grain: { value: 0.018 }, chroma: { value: 0.012 }, iso: { value: 1 },
     lift: { value: 0.04 }, sat: { value: 1.06 },
   },
   vertexShader: /* glsl */ `

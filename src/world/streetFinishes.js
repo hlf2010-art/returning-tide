@@ -164,14 +164,23 @@ export function streetFinishes(M) {
   // cladding. The linear mask averages .31, close to satin enamel.
   const iron = new THREE.MeshStandardMaterial({ color: 0x384240, roughnessMap: runoff.value, roughness: 1, metalness: .16 });
   const steel = new THREE.MeshStandardMaterial({ color: 0xb8bec1, roughnessMap: runoff.value, roughness: .92, metalness: .64 });
+  for (const enamel of [iron, steel]) {
+    enamel.bumpMap = runoff.value;
+    enamel.bumpScale = .0024;
+  }
   const lampGlass = new THREE.MeshStandardMaterial({
-    color: 0xe1dfd7, roughness: .28, emissive: new THREE.Color(2.2, 1.6, .9),
+    // Worn opal glass with a cooler rim and a textured satin highlight.
+    color: 0xd9d8d1, roughness: .9, roughnessMap: runoff.value, emissive: new THREE.Color(2.2, 1.6, .9),
   });
   lampGlass.onBeforeCompile = shader => {
     shader.uniforms.streetLamps = TOD.lamps;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float streetLamps;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= streetLamps;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= streetLamps;')
+      .replace('#include <opaque_fragment>', `
+        float rim = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
+        outgoingLight *= mix(vec3(1.), vec3(.59,.65,.73), rim * rim * (1.-streetLamps));
+        #include <opaque_fragment>`);
   };
   const setts = new THREE.MeshStandardMaterial({
     map: scan('pavement_03', '#646363', true), normalMap: scan('pavement_03_nor_gl', '#8080ff'),

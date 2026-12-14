@@ -98,6 +98,7 @@ export function peaceColumns(group, origin, room, floor, { stone, black, brass, 
   for (let i = 0; i < 8; i++) {
     const a = Math.PI * (i + .5) / 4;
     const x = room.oct.x + room.oct.r * Math.cos(a), z = room.oct.z + room.oct.r * Math.sin(a);
+    floor.block(x, z, .445, room.h);
     floor.contact(x, z, 1.066, 1.066, true);
     placements.push(new THREE.Matrix4().makeRotationY(i * Math.PI / 4).setPosition(x, origin, z));
   }

@@ -295,9 +295,9 @@ function grow(spec, twigsOut, out, leaves) {
   const lean = [R(-0.06, 0.06), 1, R(-0.06, 0.06)];
   // Different pruning heights and prevailing growth directions for exposed
   // planter trees. Keep the trunk foot fixed and extend the whole bough.
-  const habit = spec.riverside ? { spread: R(.76, 1.22), bearing: R(-1.2, 1.2), tone: R(.92, 1.24) } : null;
-  if (habit) lean[2] += .09 * Math.sin(habit.bearing);
-  const trunkPts = path([spec.x, spec.y, spec.z], lean.map((v) => v / Math.hypot(...lean)), h * S.trunkH + 0.25, 6, 0, 0, 0.06);
+  const habit = spec.riverside ? { spread: R(.72, 1.29), bearing: R(-1.48, 1.48), tone: R(.92, 1.24) } : null;
+  if (habit) lean[2] += .135 * Math.sin(habit.bearing);
+  const trunkPts = path([spec.x, spec.y, spec.z], lean.map((v) => v / Math.hypot(...lean)), h * S.trunkH * (habit ? 1.05 + .18 * Math.sin(spec.z * .43) : 1) + .25, 6, 0, 0, 0.06);
   const tr = S.trunkR * (h / 7.5) ** 0.8;
   const top = trunkPts[trunkPts.length - 1];
   const bole = RINGS.map(([t]) => along(trunkPts, t));
@@ -494,7 +494,7 @@ export function createTrees(specs, { wetBoost = null } = {}) {
       const wd = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
       wd.onBeforeCompile = patchWood; wd.customProgramCacheKey = () => 'tree-wood-depth';
       const leafMat = new THREE.MeshStandardMaterial({
-        map: atlas, alphaTest: ATLAS.alphaTest, side: THREE.DoubleSide, roughness: species === 'camphor' ? 0.64 : 0.8, metalness: 0,
+        map: atlas, alphaTest: ATLAS.alphaTest, alphaToCoverage: true, side: THREE.DoubleSide, roughness: species === 'camphor' ? 0.64 : 0.8, metalness: 0,
       });
       leafMat.onBeforeCompile = (sh) => patchLeaves(sh, false);
       leafMat.customProgramCacheKey = () => 'tree-leaves';

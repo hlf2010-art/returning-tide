@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { visibleEmitter } from '../src/world/lobbyBounce.js';
 import { pillarSection } from '../src/world/lobbyColumns.js';
 import { withLobbyCapture } from '../src/world/lobbyGlass.js';
 import { floorReflection, lobbyMotion } from '../src/world/lobbyReflection.js';
@@ -134,3 +135,15 @@ assert.equal(stage.children.find(child => child.isSkinnedMesh).skeleton, nextSki
 movement.dispose();
 assert.equal(stage.children.length, 0); assert.equal(sourceDisposed, false);
 console.log('lobby moving reflections and ownership ok');
+
+{
+  const lamp = { x: 4, z: 0, h: 3, radius: .44 };
+  const visibility = (z, h, x = 2) => visibleEmitter(0, 0, lamp, [{ x, z, h, r: .31 }]);
+  assert.equal(visibility(0, .4), 1);
+  assert.equal(visibility(0, 3.5, 6), 1);
+  assert.equal(visibility(0, 3.5, -1), 1);
+  assert.equal(visibility(.65, 2), 1);
+  assert.ok(visibility(0, 2) < .12);
+  assert.ok(visibility(.3, 2) > .4 && visibility(.3, 2) < .7);
+}
+console.log('PASS  lobby penumbra respects finite height, light direction and emitter width');

@@ -1739,6 +1739,7 @@ function nanjingDin(b) {
   return ends * (0.55 + 0.45 * (hourState.crowd ?? 1));
 }
 let lampSources = [];
+let exposureTarget = 1;
 let crowdHear = 0, envCaptures = 0, world0 = null, hourState = todState(17 * 60 + 42), hourAt = -1, hourTick = 0, envAt = null, envWait = 0, lastHourMin = null;
 const _hazeFog = new THREE.Color(), DAY_HAZE_FOG = new THREE.Color(0.64, 0.66, 0.68), FOG_WX_DENSITY = 0.0065;
 // ---- the day's weather (engine/climate.js): Shanghai's climate for the date the game stands on, the same each time
@@ -1791,7 +1792,12 @@ function applyHour(dt, { force = false } = {}) {
   const dim = roomLit ? Math.max(under, 0) : inside;
   w.lighting.setCover(weather.cover); w.lighting.setTime(s, inside, under, dim);
   INDOOR.amb.value = 0.2; INDOOR.sun.value = 0.0;
-  R.renderer.toneMappingExposure = THREE.MathUtils.lerp(s.exposure * (roomLit ? 1 + 1.15 * s.daylight + 0.2 * (1 - s.daylight) : 1 + 0.25 * inside * s.daylight), 0.92, under);
+  // The lobby has a luminous laylight and wall lamps in addition to the
+  // local probe. Expose for those highlights as the player enters.
+  const gain = world?.upper.here ? 1.15 : .43;
+  const roomExposure = 1 + gain * s.daylight + .2 * (1 - s.daylight);
+  exposureTarget = THREE.MathUtils.lerp(s.exposure * (roomLit ? roomExposure : 1 + .25 * inside * s.daylight), .92, under);
+  if (force || jump) R.renderer.toneMappingExposure = exposureTarget;
   weatherUniforms.dayGround.value = s.daylight;
   R.bloom.strength = s.bloom;
   if (world) {
@@ -1818,15 +1824,20 @@ function applyHour(dt, { force = false } = {}) {
 // the floor of the picture lifted by stray light).
 const _camFwd = new THREE.Vector3(), _probeAt = new THREE.Vector3();
 const _airClear = new THREE.Color(0.66, 0.74, 0.86), _airGrey = new THREE.Color(0.7, 0.71, 0.72), _sunAir = new THREE.Color(1.0, 0.82, 0.6);
-function updateAirAndSensor() {
+function updateAirAndSensor(dt) {
   const s = hourState, d = s.daylight, cov = weather.cover, under = world.metro ? world.metro.under : 0;
   const b = player.body, inR = (r) => b.x > r.x0 && b.x < r.x1 && b.z > r.z0 && b.z < r.z1;
   const inside = Math.max(under, world.upper.here || world.dest.here || world.makerspace.here ? 1 : inR(PEACE) || inR(AIA) ? 0.8 : 0);
-  const vis = THREE.MathUtils.lerp(16000, 11000, cov) / (1 + 1.5 * weather.haze + 8 * weather.fog);
+  const vis = THREE.MathUtils.lerp(23100, 11000, cov) / (1 + 1.5 * weather.haze + 8 * weather.fog);
   const sigma = d * (1 - under) * 3.9 / vis, u = R.aerial.uniforms;
+  // Shorter exposure outside. Reduced-motion and scaled-down quality
+  // profiles keep the single colour sample.
+  const shutter = (1 + 2.25 * inside + .55 * cov) / 240;
+  u.shutter.value = !player.reducedMotion && R.quality.scale >= .95 && dt > 0
+    ? Math.min(.46, shutter / dt) : 0;
   u.sigma.value = sigma; R.aerial.enabled = sigma > 1e-7;
   const up = Math.max(0, Math.min(1, s.sun.y / 0.3));
-  u.airColor.value.copy(_airClear).lerp(_airGrey, cov).multiplyScalar(SKY_DAY_GAIN * 0.85 * (0.55 + 0.45 * up));
+  u.airColor.value.copy(_airClear).lerp(_airGrey, cov).multiplyScalar(SKY_DAY_GAIN * (.67 + .18 * cov) * (0.55 + 0.45 * up));
   u.sunColor.value.copy(_sunAir).multiplyScalar((1 - 0.85 * cov) * Math.max(0, Math.min(1, s.sun.y / 0.08)) * 1.4);
   u.sunDir.value.set(s.sun.x, s.sun.y, s.sun.z);
   // the room's reflection probe (world/indoor.js): taken once you're in, again when the light has changed
@@ -1836,8 +1847,8 @@ function updateAirAndSensor() {
     if (key !== probeKey || !room.env) { probeKey = key; probeWait = 30; room.capture(R.renderer, _probeAt.set(b.x, b.y + L.eye * 0.9, b.z)); }
   }
   const g = R.grade.uniforms;
-  g.iso.value = 1 + 3.0 * (1 - d) + 1.1 * inside;   // (a phone at night runs ISO in the thousands: the dark sky mottles)
-  g.lift.value = THREE.MathUtils.lerp(0.022, 0.05, d * (1 - 0.5 * inside));
+  g.iso.value = 1 + 2.35 * (1 - d) + .61 * inside;   // (a phone at night runs ISO in the thousands: the dark sky mottles)
+  g.lift.value = THREE.MathUtils.lerp(0.012, 0.025, d * (1 - 0.5 * inside));
 }
 // 10 pm: the Bund goes over to its late-night lighting. If you're out by the river you see it, and
 // so do the people round you
@@ -1984,7 +1995,11 @@ function frame(now) {
   scene.fog.density = FOG_DENSITY * hourState.fog + HAZE_DENSITY * weather.haze + FOG_WX_DENSITY * weather.fog;   // (a morning fog: thick, grey)
   fogColorAt(hourState, scene.fog.color).lerp(_hazeFog.copy(HAZE_FOG).lerp(DAY_HAZE_FOG, hourState.daylight), Math.min(1, weather.haze + weather.fog));
   if (world.metro.under > 0) { const u = world.metro.under; scene.fog.density = THREE.MathUtils.lerp(scene.fog.density, 0.0026, u); scene.fog.color.lerp(_metroFog, u); }   // a long platform's own haze
-  updateAirAndSensor();
+  // Match adaptation in stops across both high and low frame rates.
+  const meter = R.renderer.toneMappingExposure;
+  const rate = exposureTarget < meter ? 10 : 4.8;
+  R.renderer.toneMappingExposure = meter * Math.pow(exposureTarget / meter, 1 - Math.exp(-rate * dt));
+  updateAirAndSensor(dt);
   audio.setRain(Math.min(1.5, weather.rain * (1 + 0.5 * weather.heavy)), underCover(player.body.x, player.body.z, player.body.y + L.eye) || world.belongings.umbrellaUp);
   // the light shows (the Pearl's colours, LED façades, boats' strips, screens); debug.freezeShow holds them for tools
   const showT = debug.freezeShow ? 0 : t;

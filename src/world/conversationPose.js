@@ -26,6 +26,7 @@ export function conversationPose(person) {
     offset: new THREE.Vector3(), rotation: new THREE.Quaternion(),
     target: new THREE.Vector3(), pole: new THREE.Vector3(),
   }));
+  const wrist = new THREE.Vector3(), waist = new THREE.Vector3(), lateral = new THREE.Vector3();
   const hands = ['L', 'R'].map(s => ({
     side: s, hand: bone(s + '_Hand'), arm: bone(s + '_UpperArm'), fore: bone(s + '_Forearm'),
     fingers: [0, 1, 2, 3, 4].map(i => ['', '1', '2'].map(j => bone(s + '_Finger' + i + j))),
@@ -47,7 +48,8 @@ export function conversationPose(person) {
     clock += dt;
     if (engaged !== attending) {
       engaged = attending;
-      delay = su ? 0.18 : 0.055;
+      // The listener first looks up, then shifts their feet.
+      delay = attending ? (talking ? .06 : su ? .46 : .34) : (su ? .36 : .14);
     }
     delay -= dt;
     umbrella = cover;
@@ -58,7 +60,7 @@ export function conversationPose(person) {
       start = root.rotation.y;
       // Leave the stance open toward the other member of the pair.
       arc = clamp(delta - (engaged ? Math.sign(delta) * (su ? 0.35 : 0.27) : 0), -1.32, 1.32);
-      duration = 0.62 + Math.abs(arc) * 0.22;
+      duration = (su ? .71 : .56) + Math.abs(arc) * .22;
       progress = 0; stepping = true;
       root.updateMatrixWorld(true);
       for (const leg of legs) {
@@ -110,19 +112,37 @@ export function conversationPose(person) {
     yawBone(spine, shoulder * 0.43);
     yawBone(chest, shoulder * 0.57);
     yawBone(neck, neckTurn);
+    if (su) {
+      spine.getWorldPosition(waist);
+      lateral.set(1, 0, 0).applyAxisAngle(up, root.rotation.y + shoulder);
+    }
     for (const h of hands) {
       const free = h.side === person.umbrellaHand ? 1 - umbrella : 1;
       if (free < 0.001) continue;
       const left = h.side === 'L', phase = clock + (left ? 1.74 : 0);
-      const weight = free * (left ? 0.47 : 1);
+      const weight = free * ((left === su) ? 1 : .41);
+      const release = emphasis * (.5 + .5 * Math.sin((clock - .11) * 4.9 + .7 * Math.sin(clock * 2.3)));
+      // In the relaxed clip the forearms pass through Su's fitted jacket.
+      // Abduct around the torso's forward axis, retaining the umbrella
+      // grip and easing out as a speaking gesture takes over.
+      if (su) {
+        h.arm.parent.getWorldQuaternion(inv).invert();
+        axis.set(0, 0, 1).applyAxisAngle(up, root.rotation.y + shoulder).applyQuaternion(inv);
+        const clearance = h.hand.getWorldPosition(wrist).sub(waist).dot(lateral) * (left ? 1 : -1);
+        // Wrist arc length is approximately .47 m per radian. Apply
+        // only the missing clearance, even with a different idle phase.
+        const rest = .208 + .008 * Math.sin(phase * 2.63) + .011 * Math.sin(progress * Math.PI);
+        const ease = clamp((rest - clearance) / .47, 0, .29);
+        h.arm.quaternion.premultiply(q.setFromAxisAngle(axis, (left ? 1 : -1) * ease * free * (1 - .72 * emphasis)));
+      }
       // A small forearm beat underlines a phrase while the captured gesture
       // carries the larger action. Let the wrist settle slightly later.
       h.arm.rotateZ((0.033 * Math.sin(phase * 1.85) + beat * 0.075) * weight);
-      h.fore.rotateZ((0.045 + 0.11 * beat) * weight);
-      h.hand.rotateX((0.075 * Math.sin(phase * 2.3) + 0.12 * beat) * weight);
+      h.fore.rotateZ((0.045 + 0.16 * beat) * weight);
+      h.hand.rotateX((0.075 * Math.sin(phase * 2.3) + 0.18 * release) * weight);
       for (let i = 0; i < h.fingers.length; i++) {
         const chain = h.fingers[i];
-        const opening = emphasis * (.5 + .5 * Math.sin(clock*4.9 + .7*Math.sin(clock*2.3) - i*.39));
+        const opening = emphasis * (.5 + .5 * Math.sin(phase*4.9 + .7*Math.sin(clock*2.3) - i*.39));
         const relax = .88 + .16 * Math.sin(phase*2.3 + i*.47) - 1.05*opening;
         const curl = free * relax * (i === 0 ? .13 : .14 + i*.055);
         chain[0]?.rotateY((left ? -1 : 1)*free*(i-2)*(.012+.041*opening));

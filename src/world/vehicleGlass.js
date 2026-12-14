@@ -22,13 +22,32 @@ const projectedRadiance = ShaderChunk.envmap_physical_pars_fragment.replace(
    envMapColor.rgb *= 1.0 + coachDay * coatBoost;`,
 );
 
-export function finishCoachwork(mat, glass) {
+// Bus panes already have a ceramic border and a visible cabin. Share
+// the projected probe lookup without re-applying the car interior shader.
+export function busGlazing(mat) {
+  mat.customProgramCacheKey = () => 'raked-bus-glass';
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.coachDay = TOD.day;
+    shader.uniforms.coatBoost = { value: 6.35 };
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',
+      'uniform float coachDay, coatBoost;\n' + projectedRadiance);
+  };
+}
+
+export function finishCoachwork(mat, glass, near = false, profile = null) {
   mat.color.set(glass ? 0x25333b : 0xffffff);
   mat.roughness = glass ? .052 : .142;
   mat.metalness = glass ? .14 : .28;
-  mat.customProgramCacheKey = () => glass ? 'fleet-window' : 'fleet-body';
+  const through = glass && near;
+  if (through) {
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.forceSinglePass = true;
+  }
+  mat.customProgramCacheKey = () => through ? 'fleet-interior' : glass ? 'fleet-window' : 'fleet-body';
   mat.onBeforeCompile = shader => {
     shader.uniforms.coachDay = TOD.day;
+    shader.uniforms.carRise = { value: profile?.rise || 0 };
     shader.uniforms.coatBoost = { value: glass ? 5.8 : 3.65 };
     const local = 'varying vec3 carPoint;\n' + (glass ? 'varying vec3 cabinRay;\n' : '');
     shader.vertexShader = local + shader.vertexShader.replace('#include <project_vertex>',
@@ -39,8 +58,8 @@ export function finishCoachwork(mat, glass) {
         #endif
         cabinRay = mvPosition.xyz * carToView;` : ''));
     shader.fragmentShader = local + shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',
-      'uniform float coachDay, coatBoost;\n' + projectedRadiance)
-      .replace('#include <opaque_fragment>', (glass ? cabin : shutLines) + '\n#include <opaque_fragment>');
+      'uniform float coachDay, coatBoost, carRise;\n' + projectedRadiance)
+      .replace('#include <opaque_fragment>', (through ? transmission : glass ? cabin : shutLines) + '\n#include <opaque_fragment>');
   };
 }
 
@@ -49,6 +68,14 @@ export function finishCoachwork(mat, glass) {
 // including the rounded, flush handles just beneath the belt line.
 const shutLines = /* glsl */ `
   float y = carPoint.y, z = carPoint.z;
+  // A dark lower valance, slatted intake and satin sill on the high roof variants.
+  float trim = smoothstep(.02,.24,carRise);
+  float edge = abs(carPoint.x);
+  float front = smoothstep(2.22,2.43,z) * (1.-smoothstep(.55,.73,edge));
+  float grille = front * smoothstep(.30,.34,y) * (1.-smoothstep(.61,.71,y));
+  float slat = .5 + .5 * cos(y*158.) * (1.-smoothstep(.008,.029,fwidth(y)));
+  outgoingLight *= 1. - trim * (grille*(.91-.24*slat) + .52*(1.-smoothstep(.27,.31,y)));
+  outgoingLight *= 1. - trim*.78*smoothstep(1.49,1.55,y);
   float forward = 1.049 - .056 * (1. - smoothstep(.27, .6, y)) - .047 * smoothstep(.9, 1.03, y);
   float centre = -.158 - .042 * smoothstep(.68, 1.03, y);
   float aft = -.817 - .732 * (y - .28);
@@ -65,6 +92,19 @@ const shutLines = /* glsl */ `
   float wear = (1. - smoothstep(.25, .53, y)) * .21;
   outgoingLight *= 1. - side * (.87 * seam + .28 * lip + wear) * (1. - .32 * seam);
   outgoingLight += side * lip * coachDay * vec3(.105, .115, .129) * smoothstep(-.004,.012,handle.y);
+`;
+
+// Keep the lamps opaque. Only the windscreen and greenhouse transmit.
+// Output is source-over, so divide the specular term by coverage to retain
+// the full sky reflection at grazing angles.
+const transmission = /* glsl */ `
+  float incidence = abs(dot(normalize(vViewPosition),normal));
+  float glazing = smoothstep(.92,1.04,carPoint.y) * (1. - smoothstep(1.52,1.84,abs(carPoint.z)));
+  float rear = 1. - smoothstep(-.42,-.15,carPoint.z);
+  float light = glazing * (.63 - .22*rear) * (1. - pow(1.-incidence,3.));
+  float coverage = 1. - light;
+  diffuseColor.a = coverage;
+  outgoingLight *= mix(1.,.68,glazing) / coverage;
 `;
 
 // Trace the sightline inside the tinted cabin to the opposite window.

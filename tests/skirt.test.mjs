@@ -73,7 +73,7 @@ for (const dt of [1 / 20, 1 / 60]) {
     .find(o => o.material.name === 'f016_opacity');
   assert.ok(hair);
   const response = { hair: 0, fabric: 0, hem: 0 };
-  for (let frame = -35; frame < Math.ceil(1.2 / dt); frame++) {
+  for (let frame = -35; frame < Math.ceil(1.8 / dt); frame++) {
     pose.prepare(dt, frame < 0 ? spec.yaw : yaw, false, frame >= 0, 0);
     actor.play('idle', 0.5);
     actor.update(dt, null, pose.apply);
@@ -82,6 +82,13 @@ for (const dt of [1 / 20, 1 / 60]) {
     response.hem = Math.max(response.hem, Math.abs(mesh.morphTargetInfluences[2]));
     if (frame < 0) continue;
     actor.root.updateMatrixWorld(true);
+    const waist = actor.root.getObjectByName('Bip01_Spine1').getWorldPosition(new THREE.Vector3());
+    const lateral = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), actor.root.rotation.y + pose.twist);
+    for (const side of ['L', 'R']) {
+      const wrist = actor.root.getObjectByName('Bip01_' + side + '_Hand').getWorldPosition(new THREE.Vector3());
+      const clearance = (side === 'L' ? 1 : -1) * wrist.sub(waist).dot(lateral);
+      assert.ok(clearance > .158, side + ' wrist enters jacket: ' + clearance);
+    }
     mesh.skeleton.update();
     for (const [k, p] of points) mesh.getVertexPosition(k, p).applyMatrix4(mesh.matrixWorld);
     let checked = 0;

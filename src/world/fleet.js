@@ -10,6 +10,7 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fitText, makeCanvas, tex, FONT } from './canvas.js';
 import { T } from './text.js';
 import { finishCoachwork } from './vehicleGlass.js';
+import { reshape, cab, wagon, cabinMesh } from './fleetCabin.js';
 import { rollingAxles } from './fleetWheels.js';
 
 const NEAR = 38, MAX = 64;            // m to the lighter version; cars of one model at most
@@ -23,7 +24,8 @@ export const tyreSeat = [0, .009].map(drop =>
   new THREE.Matrix4().makeRotationX(.01299).setPosition(0, -.027 - drop, 0));
 export const FLEET_MODELS = {
   'byd-han': HAN,
-  'taxi-han': { ...HAN, taxi: true },
+  'taxi-han': { ...HAN, taxi: true, profile: cab, height: HAN.height + cab.rise },
+  'touring': { ...HAN, profile: wagon, height: HAN.height + wagon.rise },
 };
 // the roof sign of a Shanghai taxi: a lit box reading 出租 TAXI both ways, on the roof a little behind its middle
 function taxiRoof(M) {
@@ -74,7 +76,7 @@ export function createFleet({ base = './models/cars/' } = {}) {
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0);
   const plateMats = [];
 
-  function parts(scene, castShadow, wheels = null) {
+  function parts(scene, castShadow, wheels = null, profile = null) {
     // each mesh of the processed model becomes an InstancedMesh; paint takes instance colours,
     // the tail lamps become unlit so braking can brighten them per car
     const out = [];
@@ -86,9 +88,10 @@ export function createFleet({ base = './models/cars/' } = {}) {
       if (kind === 'tail') mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
       else if (kind === 'paint' || kind === 'glass') {
         mat = mat.clone();
-        finishCoachwork(mat, kind === 'glass');
+        finishCoachwork(mat, kind === 'glass', castShadow, profile);
       }
       const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      reshape(geo, profile);
       const im = new THREE.InstancedMesh(geo, mat, MAX); im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.castShadow = castShadow && kind !== 'glass'; im.receiveShadow = true; im.name = `fleet-${kind || 'part'}`;
       im.userData.kind = kind;
@@ -108,7 +111,9 @@ export function createFleet({ base = './models/cars/' } = {}) {
     const [near, far] = await Promise.all([fetchFile(M.file), fetchFile(M.far)]);
     const rec = models[id];
     rec.nearWheels = rollingAxles(MAX); rec.farWheels = rollingAxles(MAX);
-    rec.near = parts(near.scene, true, rec.nearWheels); rec.far = parts(far.scene, false, rec.farWheels);
+    rec.near = parts(near.scene, true, rec.nearWheels, M.profile);
+    rec.far = parts(far.scene, false, rec.farWheels, M.profile);
+    rec.near.push(...parts(cabinMesh(M.profile), false));
     if (M.taxi && typeof document !== 'undefined') { const roof = taxiRoof(M); rec.near.push(...parts(roof, true)); rec.far.push(...parts(roof, false)); }
     rec.plates = plateGeo.map((g, i) => {
       if (!plateMats[i]) plateMats[i] = new THREE.MeshBasicMaterial({ map: plateTex, toneMapped: true });

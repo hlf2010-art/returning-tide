@@ -50,6 +50,7 @@ Object.defineProperty(window, '__bund', {
         C: [20.5, -20, -1.67, 0.103],
         D: [21.2, -15, -1.235, -0.095],
         E: [0.72, -4.72, -1.57, 0.14],
+        F: [-5.04, 2.31, 2.42, -0.115], // walk from the east curb towards the stopped northbound lanes
       };
       let paths = [...opts.paths],
         id = '',
@@ -117,6 +118,8 @@ Object.defineProperty(window, '__bund', {
         if (f >= 0) {
           let row = {
             mode: g.mode,
+            drawCalls: r.info.render.calls,
+            triangles: r.info.render.triangles,
             dt,
             renderedMs: performance.now(),
             body: [p.body.x, p.body.y, p.body.z],
@@ -189,7 +192,7 @@ Object.defineProperty(window, '__bund', {
           return;
         }
         let h = id === 'C' ? -155 : id === 'A' ? 155 : 186,
-          v = id === 'B' ? -95 : id === 'C' ? -73 : -34;
+          v = id === 'F' ? 39 : id === 'B' ? -95 : id === 'C' ? -73 : -34;
         let x = Math.round(h * s),
           y = Math.round(v * Math.sin(Math.PI * t * 0.82));
         mouse(x - angle, y - up);

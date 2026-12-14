@@ -589,7 +589,11 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
     const right = [-dz, dx];                                         // heading (dx,dz): right-hand side is (-dz, dx)
     // two-way walks: most people on their right-hand half, a few a little left of the middle (so the
     // two directions mostly pass in their own halves instead of meeting head-on)
-    const spread = Math.min(n.w, p.w) * (0.4 + 0.6 * a.off);
+    // Use the wide stair once clear of the short pavement connectors.
+    // Keep each landing and the kerbs within their existing walkable bounds.
+    const onSteps = (p.id === 'ST' && n.id === 'SB') || (n.id === 'ST' && p.id === 'SB');
+    const width = onSteps ? L.stair.halfW - 1.55 : Math.min(n.w, p.w);
+    const spread = width * (onSteps ? .46 + .53 * a.off : .4 + .6 * a.off);
     const keep = Math.min(n.w, p.w) > 0.8 ? 0.25 : 0;                // and a little more on wide walks
     if (a.stuck > 1) return [n.x, n.z, n];                           // hemmed in: back to the middle of the lane
     return [n.x + right[0] * (spread + keep), n.z + right[1] * (spread + keep), n];

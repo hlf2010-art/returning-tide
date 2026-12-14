@@ -38,14 +38,14 @@ export function lampGeometry(B, x, y, z) {
     const brace = new THREE.TorusGeometry(.40, .017, 8, 18, Math.PI / 2);
     B.iron.add(brace, { x, y: y + 3.46, z: z + s * .46, ry: s * Math.PI / 2 });
     B.iron.cyl(x, y + 3.66, z + s * 0.68, 0.024, 0.024, 0.22, 8);
-    B.lampGlass.add(new THREE.SphereGeometry(.19, 32, 19, 0, 2 * Math.PI, .77, 2.17), { x, y: y + 3.52, z: z + s * 0.68 });
+    B.lampGlass.add(new THREE.SphereGeometry(.19, 44, 24, 0, 2 * Math.PI, .77, 2.17), { x, y: y + 3.52, z: z + s * 0.68 });
     B.iron.cyl(x, y + 3.647, z + s * .68, .105, .164, .083, 24);
     B.iron.cyl(x, y + 3.73, z + s * .68, .039, .105, .05, 20);
     B.iron.cyl(x, y + 3.324, z + s * .68, .058, .019, .023, 8);
   }
   B.iron.cyl(x, y + 4.24, z, .133, .056, .088, 12);
   B.iron.cyl(x, y + 4.328, z, .166, .155, .034, 12);
-  B.lampGlass.add(new THREE.SphereGeometry(.24, 32, 19, 0, 2 * Math.PI, .31, 2.14), { x, y: y + 4.52, z });
+  B.lampGlass.add(new THREE.SphereGeometry(.24, 44, 24, 0, 2 * Math.PI, .31, 2.14), { x, y: y + 4.52, z });
   B.iron.cyl(x, y + 4.74, z, 0.02, 0.12, 0.14, 8);
 }
 
@@ -161,7 +161,7 @@ export function createPromenade(M) {
   const rx = L.deckEdgeX + .08, pickets = [];
   const finial = new THREE.LatheGeometry([
     [.078,0], [.079,.008], [.076,.014], [.065,.018], [.054,.044], [.040,.057], [.021,.063], [0,.065],
-  ].map(([r,h]) => new THREE.Vector2(r,h)), 16);
+  ].map(([r,h]) => new THREE.Vector2(r,h)), 26);
   for (const [a, b] of [[-FAR, PIER.z0], [PIER.z1, FAR]]) {
     const zc = (a + b) / 2, len = b - a;
     B.granite.box(rx + .12, Y, zc, .50, .225, len);
@@ -169,7 +169,7 @@ export function createPromenade(M) {
     // Hands wear the crown smoother than the dark enamel below. Join
     // the two arcs at common vertices to keep a single continuous profile.
     for (const [batch, start, segments] of [[B.steel, 5, 2], [B.iron, 7, 10]]) {
-      const rail = new THREE.CylinderGeometry(.054, .054, len, segments, 1, true,
+      const rail = new THREE.CylinderGeometry(.054, .054, len, 2 * segments, 1, true,
         start * Math.PI / 6, segments * Math.PI / 6);
       const uv = rail.attributes.uv;
       for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len);

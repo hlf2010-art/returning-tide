@@ -292,8 +292,8 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   const far = new THREE.Mesh(geo, mat); far.frustumCulled = false; far.name = 'crowd-impostors'; far.layers.enable(PEOPLE_LAYER);   // (in the paving's reflection: world/peopleReflect.js)
   group.add(far);
   // soft contact shadows under the far figures
-  const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(0.35, 'rgba(0,0,0,0.26)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-  const blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.5, 0.68).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), N);
+  const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.72)'); g.addColorStop(0.35, 'rgba(0,0,0,0.4)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  const blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.59, 0.77).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), N);
   blobs.frustumCulled = false; blobs.count = 0; blobs.name = 'crowd-blobs'; group.add(blobs);
   const _m = new THREE.Matrix4();
   // umbrellas in the drizzle: most people have one (each decides at their own point as it gets

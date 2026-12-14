@@ -115,7 +115,7 @@ function shoreAir(material, landing) {
           outgoingLight *= vec3(.21, .23, .24) * age * under * (.46 + 1.06*sunlit);
           ` : ''}
           float km = length(cameraPosition - shorePos) * .001;
-          float density = .252 + .45*bankMist;
+          float density = cameraPosition.y < ${L.waterY.toFixed(4)} ? .252 + .45*bankMist : .093 + .27*bankMist;
           float path = 1. - exp(-km*density);
           outgoingLight = mix(outgoingLight, vec3(.41,.50,.61), path*bankDay);
         }
@@ -168,14 +168,14 @@ export function createBankCladding(group) {
           float edge = pow(1.0 - clamp(abs(dot(V,N)),0.,1.), 3.);
           if (any(isnan(texel)) || any(isinf(texel))) texel = vec3(.26,.33,.38);
           vec3 sun = mix(vec3(1.19,.96,.77),vec3(1.,.99,.97),smoothstep(.1,.5,bankSun.y));
-          vec3 shade = mix(vec3(.29,.36,.48) + sun * light * .76, vec3(.59,.66,.76), bankCover);
+          vec3 shade = mix(vec3(.20,.27,.38) + sun * light * .93, vec3(.59,.66,.76), bankCover);
           vec3 wall = pow(texel,vec3(1.21)) * shade * (.54+.54*smoothstep(8.,170.,bankPos.y));
           wall = mix(wall, vec3(dot(wall,vec3(.27,.60,.13))), .09);
           // Different parts of the glass wall reflect street, opposing
           // façades or open sky as the angle of incidence changes.
           vec3 ray = reflect(-V,N);
           float above = smoothstep(-.09,.20,ray.y + .075*sin(ray.z*11.));
-          wall *= .81+.22*above;
+          wall *= .75+.30*above;
           ${stone ? '' : `
           // A rough reflection of the *same* hemisphere as the sky and
           // the river. Vertical windows see opposing buildings at street
@@ -194,12 +194,21 @@ export function createBankCladding(group) {
           // Low floors face the canopy and the undersides of arcades. The
           // recessed lobby and parapet use the same coordinates on every side.
           float floors = bankPos.y + 1.9*sin(atlasRect.x*32.);
+          // Recessed spandrels. Filter subpixel storeys before projection
+          // to avoid moire when walking along the opposite bank.
+          float storey = floors / (3.7 + .54*atlasRect.x);
+          float footprint = fwidth(storey);
+          float ledge = 1. - smoothstep(.04,.19 + footprint*.26,abs(fract(storey)-.5));
+          wall *= 1. - .31*ledge*(1.-smoothstep(.26,.62,footprint));
           float shop = smoothstep(5.,8.,floors) * (1.-smoothstep(10.,12.,floors));
           float shadeLine = 1. - smoothstep(.15,1.2,abs(floors-12.));
           wall *= (.63+.37*smoothstep(6.,47.,floors)) * (1.-.46*shop-.48*shadeLine);
           ` : ''}
           float km = length(bankPos-cameraPosition)*.001;
-          float veil = 1.-exp(-km*(.162+bankMist*.41+bankCover*.12) * (1.46-.72*smoothstep(7.,480.,bankPos.y)));
+          // The main camera already passes through aerial perspective. The
+          // reflected camera is submerged and never goes through that pass.
+          float airPath = cameraPosition.y < ${L.waterY.toFixed(4)} ? 1. : .19;
+          float veil = 1.-exp(-km*airPath*(.162+bankMist*.41+bankCover*.12) * (1.46-.72*smoothstep(7.,480.,bankPos.y)));
           wall = mix(wall, vec3(.41,.50,.61), veil);
           outgoingLight = mix(min(outgoingLight,vec3(1.7)), wall, .96*claddingMix*vClad.z);
         }

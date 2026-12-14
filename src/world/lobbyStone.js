@@ -4,6 +4,7 @@
 // the inlay, even when the game drops screen-space AO and reflections.
 import * as THREE from 'three';
 import { floorReflection } from './lobbyReflection.js';
+import { bakeEmitters } from './lobbyBounce.js';
 import { TOD } from './dayNight.js';
 
 // Split each coffer beam analytically at the octagon's flats or chamfers.
@@ -61,7 +62,11 @@ export function stoneFloor(room, stone, motif, centre, size) {
 
   // G = lamp and laylight bounce. B = daylight admitted at real openings.
   // Add the light after stamping the furniture, once, during construction.
-  const pools = [];
+  const pools = [], emitters = [], blockers = [];
+  function block(x, z, r, h) { blockers.push({x, z, r, h}); }
+  function area(x, z, rx, rz, strength, daylight, h, radius) {
+    emitters.push({x,z,rx,rz,strength,daylight,h,radius});
+  }
   function bounce(x, z, rx, rz, strength, daylight = false) {
     pools.push({ x, z, rx, rz, strength, daylight });
   }
@@ -76,7 +81,8 @@ export function stoneFloor(room, stone, motif, centre, size) {
       ctx.fillStyle = g; ctx.fillRect(-1, -1, 2, 2);
       ctx.restore();
     }
-    pools.length = 0;
+    if (emitters.length) bakeEmitters(ctx, emitters, blockers);
+    emitters.length = blockers.length = pools.length = 0;
     atlas.needsUpdate = true;
   }
 
@@ -151,23 +157,28 @@ export function stoneFloor(room, stone, motif, centre, size) {
           // The broad lobe belongs to the worn finish. Finer detail survives
           // in patches where the grain is polished by passing feet.
           float polished = 1. - smoothstep(.08, .23, roughnessFactor);
-          float level = clamp(roughnessFactor * 10.6 - .48, .45, 3.) * smoothstep(.02,.72,spread);
+          float level = clamp(roughnessFactor * 8.2 - .43, .38, 2.5) * smoothstep(.02,.72,spread);
           // At a grazing angle a rough patch subtends a longer arc along
           // the projected vertical. Retain the undistorted core in the centre.
-          vec2 footprint = up.xy * (.047 * roughnessFactor * spread);
+          vec2 footprint = up.xy * (.029 * roughnessFactor * spread);
           float core = mix(1., .49 + .25 * polished, smoothstep(.0,.65,spread));
           vec3 radiance = core * textureLod(stoneImage, uvp, level).rgb
             + (.5 - .5 * core) * (textureLod(stoneImage, uvp - footprint, level + 1.3).rgb
             + textureLod(stoneImage, uvp + footprint, level + 1.3).rgb);
           float fresnel = pow(1. - clamp(dot(normal, geometryViewDir), 0., 1.), 5.);
-          float sheen = stoneGain * (.096 + .74 * fresnel) * (.83 + .17 * polished);
+          float sheen = stoneGain * (.168 + .72 * fresnel) * (.83 + .17 * polished);
           reflectedLight.indirectSpecular += radiance * sheen;
           // Both direct and bounced diffuse energy leave through the same
           // polished surface. Keep dark reflections visible in lamp pools.
+          // Dark forms occlude the broad room lighting close to their
+          // contact. The narrow brass band remains visible against marble.
+          float nearOcclusion = (1. - smoothstep(.08, .7, spread))
+            * (1. - smoothstep(.012, .105, dot(radiance, vec3(.2126, .7152, .0722))));
+          sheen += .21 * (1. - sheen) * stoneGain * nearOcclusion;
           reflectedLight.directDiffuse *= 1. - sheen;
           reflectedLight.indirectDiffuse *= 1. - sheen;
         }`)
-      .replace('#include <opaque_fragment>', 'outgoingLight *= pools.r;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight *= pow(max(pools.r, .045), 1.23);\n#include <opaque_fragment>');
   };
   function useProbe(dt) {
     ready.value = room.env ? Math.min(1, ready.value + Math.max(0, dt) * 2.4) : 0;
@@ -175,5 +186,5 @@ export function stoneFloor(room, stone, motif, centre, size) {
     material.envMap = room.env;
     material.needsUpdate = true;
   }
-  return { material, geometry, bounce, contact, foot, shade, finish, useProbe, reflect: mirror.attach };
+  return { material, geometry, bounce, block, area, contact, foot, shade, finish, useProbe, reflect: mirror.attach };
 }

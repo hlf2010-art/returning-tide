@@ -38,13 +38,13 @@ options = {
 }
 if (
     not options["paths"]
-    or set(options["paths"]) - set("ABCDE")
+    or set(options["paths"]) - set("ABCDEF")
     or len(set(options["paths"])) != len(options["paths"])
     or set(options["ui"]) - set(options["paths"])
     or min(options["count"], options["longCount"]) < 2
 ):
     raise SystemExit(
-        "Use distinct PATHS from ABCDE, UI within PATHS, and at least 2 frames"
+        "Use distinct PATHS from ABCDEF, UI within PATHS, and at least 2 frames"
     )
 opts = os.getenv("GAME_QUERY", "nolock&lang=zh&fresh&hour=15:45&weather=clear")
 (out / "setup.json").write_text(json.dumps([options, opts]))

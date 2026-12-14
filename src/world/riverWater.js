@@ -150,7 +150,14 @@ export function riverWater(reflection, texMatrix, traffic) {
                     * (1. - smoothstep(.13 * plume, plume + spread + aa, across))
                     * (trail + 3.) / (trail + 3. + .56*spread);
           float bubbles = smoothstep(-.43,.62,chop.z + wind.z + .63 * swell.z + .86 * gust.z);
-          foam += (1.2 * crest * energy + 1.46 * jet) * (.08 + .92 * bubbles);
+          // White water climbs the outer faces of the bow. At grazing
+          // angles the hull occludes the inner half of the pressure wave.
+          float shoulder = abs(x - edge - .9 - .57 * swell.z);
+          float pressure = exp(-shoulder / (1.1 + aa)) * smoothstep(-2., 2., bow)
+                         * (1. - smoothstep(7., 20., bow));
+          foam += (2.1 * pressure + 1.4 * crest * energy + 1.72 * jet)
+                * (.19 + .81 * bubbles);
+          slope.x += sign(delta.x) * pressure * .21;
           slope += jet * (.115 * gust.xy + .074 * chop.xy);
         }
         vec3 n = normalize(vec3(slope.x, 1., slope.y));

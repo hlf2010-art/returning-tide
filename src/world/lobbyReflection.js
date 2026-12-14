@@ -37,6 +37,9 @@ function reflectionGeometry(group, room, omit, local = false, glass = false) {
     base.copy(mat.color);
     if (mat.userData.lobbyAlbedo) base.copy(mat.userData.lobbyAlbedo);
     else if (mat.map && !bulb) base.multiplyScalar(0.44);
+    // Small polished fittings pick up warm light from the ceiling.
+    if (mat.metalness > .65 && !mat.map)
+      base.multiplyScalar(1.9);
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(m);
       positions.push(p.x, p.y, p.z);

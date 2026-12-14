@@ -15,6 +15,7 @@
 //    instancer (vehicles.js).
 // Kerb side = the bus's right = -x. Nose toward +z, origin at the centre of the footprint, on the ground.
 // The livery is generic, not any one operator's.
+import { busGlazing } from './vehicleGlass.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeCanvas, tex, FONT, rng } from './canvas.js';
@@ -199,7 +200,7 @@ function drawAtlas(mode, spec) {
 function fritTexture(kind) {
   const [cv, c] = makeCanvas(512, 512);
   c.scale(2, 2);
-  c.fillStyle = 'rgba(16,24,28,0.68)'; c.fillRect(0, 0, 256, 256);
+  c.fillStyle = kind === 'screen' ? 'rgba(12,23,28,0.49)' : 'rgba(16,24,28,0.62)'; c.fillRect(0, 0, 256, 256);
   const edge = (t, b, l, r) => {
     c.fillStyle = '#07090a'; c.fillRect(0, 0, 256, t); c.fillRect(0, 256 - b, 256, b); c.fillRect(0, 0, l, 256); c.fillRect(256 - r, 0, r, 256);
     // the dot-matrix fade inboard of the solid band
@@ -286,6 +287,7 @@ function shared(spec) {
   const glass = new THREE.MeshStandardMaterial({ ...glassOpts, map: fritTexture('pane'), name: 'bus-glass' });
   const screen = new THREE.MeshStandardMaterial({ ...glassOpts, map: fritTexture('screen'), name: 'bus-screen' });
   const doorGlass = new THREE.MeshStandardMaterial({ ...glassOpts, map: fritTexture('door'), name: 'bus-door' });
+  for (const pane of [screen, glass, doorGlass]) busGlazing(pane);
   const mirror = new THREE.MeshStandardMaterial({ color: 0xc9ced2, metalness: 1, roughness: 0.08, name: 'bus-mirror' });
   // the cabin: its own colours, lit by its strip lights (brighter as the street lamps come on)
   const cabin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, name: 'bus-cabin' });
@@ -334,7 +336,7 @@ export function busWheelParts() {
 
 // ---------------------------------------------------------------- the bus
 // opts: { headMat, tailRun, tailBrake, ledSign(text, w, h, small), makeWheel() -> pivot }
-export function buildCityBus(spec, { headMat, tailRun, tailBrake, ledSign, makeWheel }) {
+export function buildCityBus(spec, { headMat, plate: numberPlate, tailRun, tailBrake, ledSign, makeWheel }) {
   const M = shared(spec);
   const g = new THREE.Group(), Ln = spec.len, W = spec.width, hl = Ln / 2, hw = W / 2;
   const [wf, wr] = wheelZs(spec), [dF, dM] = doorZs(spec);
@@ -417,6 +419,18 @@ export function buildCityBus(spec, { headMat, tailRun, tailBrake, ledSign, makeW
   rubberG.push(clean(boxAt(W - 1.15, 0.12, Ln - 0.6, 0, 0.24, 0)));
   for (const sx of [-1, 1]) rubberG.push(clean(boxAt(0.5, 0.22, 0.05, sx * (hw - 0.36), 0.64, hl + 0.01)));
   for (const sx of [-1, 1]) rubberG.push(clean(boxAt(0.22, 0.64, 0.05, sx * (hw - 0.12), 0.76, -hl - 0.01)));
+  // Parked pantograph wipers follow the rake of the windscreen.
+  for (const sx of [-1, 1]) {
+    const mid = sx * .54;
+    for (const dx of [-.025, .025]) {
+      rubberG.push(clean(new THREE.BoxGeometry(.017, .39, .022)
+        .rotateZ(-.90).translate(mid + dx - .14, 1.11, hl + .064)));
+    }
+    rubberG.push(clean(new THREE.BoxGeometry(.88, .036, .027)
+      .rotateZ(.106).translate(mid, 1.24, hl + .068)));
+    rubberG.push(clean(boxAt(.105, .074, .065, mid - .29, .952, hl + .028)));
+  }
+  rubberG.push(clean(boxAt(.52, .174, .039, 0, .537, hl + .017)));
   // ram's-horn mirrors arching forward from the roof's front edge
   for (const s of [1, -1]) {
     const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(s * (hw - 0.3), 2.86, hl - 0.12), new THREE.Vector3(s * (hw + 0.05), 2.98, hl + 0.2), new THREE.Vector3(s * (hw + 0.24), 2.74, hl + 0.42), new THREE.Vector3(s * (hw + 0.26), 2.3, hl + 0.44)]);
@@ -472,6 +486,22 @@ export function buildCityBus(spec, { headMat, tailRun, tailBrake, ledSign, makeW
   cabinG.push(painted(boxAt(0.3, 0.9, 0.3, -hw + 0.35, Y_FLOOR + 0.45, dF - 1.0), CAB.frame));      // the fare box by the front door
 
   const mesh = (list, mat) => { const m = new THREE.Mesh(mergeGeometries(list, false), mat); g.add(m); return m; };
+  // A uniformed driver behind the wheel, in the existing cabin batch.
+  const driver = (x, y, z, w, h, d, colour, pitch = 0) => cabinG.push(painted(
+    new THREE.SphereGeometry(1, 10, 8).scale(w, h, d).rotateX(pitch)
+      .translate(hw - .65 + x, y, hl + z), colour));
+  driver(0, 1.213, -1.10, .226, .36, .157, 0x577394, .14);
+  driver(0, 1.611, -1.035, .102, .148, .116, 0x976854, .15);
+  driver(0, 1.683, -1.062, .115, .101, .111, 0x201d1c);
+  for (const side of [-1, 1]) {
+    driver(.186*side, 1.302, -.916, .064, .25, .061, 0x4c6a8a, -1.07);
+    driver(.174*side, 1.18, -.704, .041, .084, .056, 0x986853, -1.15);
+  }
+
+  for (const sx of [-1, 1]) for (const dx of [-.1, .1]) {
+    const ring = new THREE.TorusGeometry(.062, .012, 5, 14);
+    mirrorG.push(clean(ring.translate(sx * (hw - .36) + dx, .62, hl + .044)));
+  }
   // detail: what isn't worth a draw call from far off (the cabin behind tinted glass, mirrors, the
   // door leaves, light strips, side sign, indicators); world/vehicles.js hides it beyond a few tens of metres
   const detail = [];
@@ -481,6 +511,12 @@ export function buildCityBus(spec, { headMat, tailRun, tailBrake, ledSign, makeW
   const strips = [1, -1].map((s) => boxAt(0.14, 0.02, Ln - 2.2, s * 0.62, Y_GLASS - 0.06, -0.3));
   const stripM = new THREE.Mesh(mergeGeometries(strips.map((x) => clean(x, ['position', 'normal'])), false), M.strip); g.add(stripM); detail.push(stripM);
 
+  if (numberPlate) {
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(.482, .143), numberPlate);
+    tag.position.set(0, .537, hl + .041);
+    g.add(tag);
+    detail.push(tag);
+  }
   // ---- signs: front destination, side by the front door, rear number
   const route = spec.route || '55';
   const front = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.5, 0.32), ledSign(`${route}路`)); front.position.set(0, 2.75, hl + 0.012); g.add(front);
@@ -488,8 +524,8 @@ export function buildCityBus(spec, { headMat, tailRun, tailBrake, ledSign, makeW
   const rear = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.3), ledSign(`${route}`)); rear.position.set(0, 2.7, -hl - 0.012); rear.rotation.y = Math.PI; g.add(rear);
   // lamps: twin headlamps in each housing with a light bar above, tail clusters
   const lamps = [];
-  for (const sx of [-1, 1]) for (const dx of [-0.1, 0.1]) lamps.push(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.02, 14).rotateX(Math.PI / 2).translate(sx * (hw - 0.36) + dx, 0.62, hl + 0.04)));
-  for (const sx of [-1, 1]) lamps.push(new THREE.Mesh(boxAt(0.44, 0.025, 0.02, sx * (hw - 0.36), 0.725, hl + 0.04)));
+  for (const sx of [-1, 1]) for (const dx of [-0.1, 0.1]) lamps.push(new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.058, 0.021, 14).rotateX(Math.PI / 2).translate(sx * (hw - 0.36) + dx, 0.62, hl + 0.04)));
+  for (const sx of [-1, 1]) lamps.push(new THREE.Mesh(boxAt(0.41, 0.015, 0.02, sx * (hw - 0.36), 0.725, hl + 0.04)));
   g.add(new THREE.Mesh(mergeGeometries(lamps.map((m) => clean(m.geometry, ['position', 'normal'])), false), headMat));
   const tailMat = new THREE.MeshBasicMaterial({ color: tailRun.clone() });
   const tails = [-1, 1].map((sx) => clean(boxAt(0.15, 0.5, 0.02, sx * (hw - 0.12), 0.85, -hl - 0.04), ['position', 'normal']));

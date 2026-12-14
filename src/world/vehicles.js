@@ -232,7 +232,7 @@ function busWheel() {
   tyre.add(hub);
   return tyre;
 }
-const buildBus = (spec) => buildCityBus(spec, { headMat, tailRun: TAIL_RUN, tailBrake: TAIL_BRAKE, ledSign, makeWheel: busWheel });
+const buildBus = (spec, index) => buildCityBus(spec, { plate: plateMaterial(T.plates[index % T.plates.length]), headMat, tailRun: TAIL_RUN, tailBrake: TAIL_BRAKE, ledSign, makeWheel: busWheel });
 
 export const PLACEHOLDER_MODELS = Object.keys(MODELS);
 
@@ -240,12 +240,13 @@ export const PLACEHOLDER_MODELS = Object.keys(MODELS);
 // the ride-hail fleet is mostly BYDs. A car's paint, when its spec has none, from the usual colours.
 // The street's generic sedan and taxi are real cars too now (the code-built box car only stands in until the
 // model has loaded, or where there's no document, in tests).
-const FLEET_FOR = { 'nio-et5': 'byd-han', 'li-l9': 'byd-han', 'aito-m9': 'byd-han', 'luxeed-r7': 'byd-han', sedan: 'byd-han', taxi: 'taxi-han' };
+const FLEET_FOR = { 'nio-et5': 'byd-han', 'li-l9': 'touring', 'aito-m9': 'touring', 'luxeed-r7': 'touring', sedan: 'byd-han', taxi: 'taxi-han' };
 const FLEET_PAINT = [0xf1f1ef, 0x16181c, 0xb9bdc2, 0x22324a, 0xf1f1ef, 0x6b6f75];
 // a car drawn by the fleet: its group carries the position (and anything attached to the car); until
 // the model has loaded, the street's generic car stands in
 function buildFleetCar(spec, fleet, i) {
-  const id = FLEET_MODELS[spec.model] ? spec.model : FLEET_FOR[spec.model];
+  const estate = (spec.model === 'sedan' && i % 2 === 0) || (spec.model === 'byd-han' && i % 3 === 1);
+  const id = estate ? 'touring' : FLEET_MODELS[spec.model] ? spec.model : FLEET_FOR[spec.model];
   const paint = spec.model === 'taxi' ? taxiLivery(i) : spec.paint ?? FLEET_PAINT[i % FLEET_PAINT.length];
   const stand = buildGeneric({ ...spec, paint });
   const car = fleet.add(id, { paint });
@@ -264,7 +265,7 @@ export function createVehicles(specs, { frameZ = 0, shared = true } = {}) {
   const instGeneric = typeof document !== 'undefined';
   const list = specs.map((spec, i) => {
     const fleetCar = FLEET_MODELS[spec.model] || FLEET_FOR[spec.model];
-    const v = fleetCar ? buildFleetCar(spec, fleet, i) : CARS[spec.model] ? buildLookalike(spec, T.plates[i % T.plates.length]) : spec.model === 'bus' ? buildBus(spec) : instGeneric ? buildInstancedGeneric(spec, fleet, i) : buildGeneric(spec);
+    const v = fleetCar ? buildFleetCar(spec, fleet, i) : CARS[spec.model] ? buildLookalike(spec, T.plates[i % T.plates.length]) : spec.model === 'bus' ? buildBus(spec, i) : instGeneric ? buildInstancedGeneric(spec, fleet, i) : buildGeneric(spec);
     v.g.name = `vehicle-${spec.id}`;
     group.add(v.g);
     return { ...v, id: spec.id, model: spec.model, lookalike: !!CARS[spec.model] || !!fleetCar, bus: spec.model === 'bus', braking: null };

@@ -12,7 +12,7 @@ npm run test:startup
 export CHROMIUM=/usr/bin/chromium
 npm run test:renderer
 OUT=$(mktemp -d)
-HUD=1 UI=ABCDE PATHS=ABCDE FRAMES=54 LONG_FRAMES=250 SIZE=1024 \
+UI=ABCDFE PATHS=ABCDFE FRAMES=48 LONG_FRAMES=250 SIZE=1024 \
   AO=1 MSAA=2 MIRROR=1024 GAME_QUERY='nolock&lang=zh&fresh&hour=14:16&weather=clear' \
   python3 -u tools/gameplay/record.py dist "$OUT" >"$OUT/log" 2>&1
 python3 tools/gameplay/verify.py "$OUT"
@@ -31,12 +31,13 @@ The test opens the normal game, calls its start handler and sets the initial pla
 | C | Approach the river railing, pan across the boats, release W and jump with Space. |
 | D | Approach Lin, release W and press E. Verify the transition from play to dialogue. |
 | E | Sprint up the left side of the steps, steer towards the two speakers, slow to a walk, stop and press E. At 250 frames the runner also presses Escape, turns right and walks along the promenade. The earlier 165-frame test ends during dialogue. |
+| F | Walk diagonally from the east curb and turn towards northbound traffic. Check the windscreen, cabin depth, lighting and tyres. |
 
 Use `PATHS=E UI=E` to repeat only the continuous route. The scripts hold resolution and quality fixed for comparisons. The default test view uses a 68 degree vertical field of view. The run above uses a custom desktop profile with medium population detail, scale 1, one shadow slot, 2× requested MSAA, ambient occlusion, bloom, and a 1024 px river mirror. Adaptive scaling, wet paving SSR and the separate paving reflection of people are disabled. Hotel reflections and the river reflection remain live. Normal gameplay retains its own graphics presets and adaptive resolution.
 
 ## Check the evidence
 
-- `setup.json` records the route settings. `trace.jsonl` contains a row for each presented game frame with delta time, player position, eye position, yaw, pitch, field of view, interaction mode and control changes. `screen.json` records browser screenshot receipt times. Only routes listed in `UI` have an exact screen readback per game frame.
+- `setup.json` records the route settings. `trace.jsonl` contains a row for each presented game frame with delta time, player position, eye position, yaw, pitch, field of view, interaction mode and control changes. Renderer counters include every pass since the last frame reset, including reflections and shadow submissions. The verifier flags empty or incomplete draw counters when present. A count of submitted triangles is not a unique mesh count or a measure of frame rate. `screen.json` records browser screenshot receipt times. Only routes listed in `UI` have an exact screen readback per game frame.
 - The lettered PNGs come directly from the WebGL canvas immediately after the real composer finishes. The browser captures prefixed with `hud-` also show the live HTML interface. They hold the next animation frame until Chrome completes the capture. Both use the same game instance.
 - The ordinary MP4s play every frame in order at the average simulation rate. The game caps simulation deltas at 50 ms on a slow machine. The extra `hud-*-clock.mp4` files keep actual screenshot intervals, including time spent on readback. Neither measure normal hardware frame rate. Use `npm run test:city` separately for performance testing. Captures are silent.
 - `verify.py` checks ordered input traces, movement, turns, height, interactions, H.264 frame counts and duration, near-black frames and screen timestamps. Review the log for asset and shader failures. A clean run does not establish visual realism. Keep unsuccessful routes, including blocked paths.
@@ -53,3 +54,7 @@ The daytime sky uses the upper hemisphere of Poly Haven's [Kloofendal 48d Partly
 On desktop settings with ambient occlusion the renderer reprojects linear HDR colour using the last camera and the visible depth buffer. History is clamped to a four-neighbour range, attenuated at depth changes and reset on large position changes and resizes. It uses one additional RGBA16F history target, about 16 MiB at 1920 × 1080. It has no per-object motion vectors. Independently moving subjects may show residual trails. The renderer fixture checks a slow moving fence and verifies that a transparent volume with depth writes disabled does not create a solid shadow.
 
 The lobby uses a simplified reflection scene, a local probe and a restricted set of nearby skinned actors. Highly polished surfaces, car interiors, foliage, hair and cloth remain approximations. Conversation poses and relative blend shapes supplement the original recorded animations. They do not simulate individual hair fibres or solve full cloth collisions.
+
+The stage 13 capture leaves full city drawing enabled. Every route uses the same production build and unmodified simulation. E is the uninterrupted walk and interaction. A–D and F are separate spawns. The population, idle phases and vehicle schedule can differ after a new start. Compare the same route and lighting conditions, allowing for those changes.
+
+The camera integrates a short exposure in the daylight pass from current-frame colour, depth and camera motion. It clears on a cut and honours reduced motion and resolution scaling. The lobby's baked light visibility uses a cylindrical approximation for fixed furniture. The simulated vehicle variants reuse the same existing model and axles. Neither the cabin geometry nor the directional occlusion is a scan of the real location.

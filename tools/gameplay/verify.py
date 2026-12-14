@@ -120,6 +120,14 @@ for route in opts["paths"]:
         issues.append(f"{route} has no complete capture")
         continue
     s = summary[route] = inspect(route, rows)
+    # Older recordings have no renderer counters. Never accept a partial
+    # trace or an empty render loop if counters were requested.
+    if any("drawCalls" in r or "triangles" in r for r in rows):
+        for k in ("drawCalls", "triangles"):
+            values = [r.get(k, 0) for r in rows]
+            s[k] = [min(values), max(values)]
+        if s["drawCalls"][0] < 10 or s["triangles"][0] < 10000:
+            issues.append(f"{route} scene rendering missing or incomplete")
     steps = [math.dist(a["body"], b["body"]) for a, b in zip(rows, rows[1:])]
     keys = [c for p in rows for c in p["controls"] if isinstance(c, str)]
     yaw = [r["yaw"] for r in rows]

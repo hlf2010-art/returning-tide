@@ -22,15 +22,15 @@ const SURFACE = `
   // for expressions even with front light from the low afternoon sun.
   diffuseColor.rgb *= mix(vec3(1.0), vec3(.89, .827, .815), pSkin);
   // More capillary colour around the cheeks, lips, ears and fingers.
-  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.065, 0.922, 0.905), vSurface.z * pSkin);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.041, 0.961, 0.952), vSurface.z * pSkin);
   diffuseColor.rgb *= mix(1.0, 0.82, pEye);
 `;
 const LIGHT = `
   vec3 pV = normalize(vViewPosition);
   float pEdge = 1.0 - saturate(dot(normal, pV));
   reflectedLight.indirectDiffuse *= pAO;
-  reflectedLight.directDiffuse *= mix(1.0, pAO, .39+.43*pSkin);
-  reflectedLight.directSpecular *= 1. - .31*pSkin;
+  reflectedLight.directDiffuse *= mix(1.0, pAO, .39+.43*pSkin) * (1.-.23*pSkin);
+  reflectedLight.directSpecular *= 1. - .39*pSkin;
   reflectedLight.indirectSpecular *= pAO;
   #if NUM_DIR_LIGHTS > 0
     vec3 pL = directionalLights[0].direction;
@@ -38,7 +38,7 @@ const LIGHT = `
     // A soft warm terminator on skin. Gate by the energy already received
     // to avoid adding sunlight in occluded areas and rooms.
     float pWrap = max(0.0, 1.0 - abs(pCos) * 2.2);
-    reflectedLight.directDiffuse += pWrap * pWrap * pSkin * vec3(0.32, 0.137, 0.093) * reflectedLight.indirectDiffuse;
+    reflectedLight.directDiffuse += pWrap * pWrap * pSkin * vec3(0.22, 0.105, 0.083) * reflectedLight.indirectDiffuse;
     // The tear film picks up a small moving highlight, not a white disc.
     vec3 pHalf = normalize(pV + pL);
     float pGlint = pow(saturate(dot(normal, pHalf)), 280.0);
@@ -60,8 +60,17 @@ function shade(shader, head) {
     .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       float sheen = clamp(dot(pDetail, vec3(.21,.72,.07)), -.32, .32);
-      roughnessFactor = mix(roughnessFactor, .57-.18*sheen, pSkin * .76);
-      roughnessFactor = mix(roughnessFactor, 0.31, pEye);`)
+      roughnessFactor = mix(roughnessFactor, .61-.25*sheen, pSkin * .76);
+      roughnessFactor = mix(roughnessFactor, 0.23, pEye);`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      // Use only the band between adjacent mips for shallow, view-scaled
+      // crease relief. Keep eye surfaces smooth and fade at grazing angles.
+      vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+      vec3 tx = cross(py, normal), ty = cross(normal, px);
+      float det = dot(px, tx);
+      vec3 grad = dFdx(sheen)*tx + dFdy(sheen)*ty;
+      float height = mix(.0012, .00043, pSkin) * (1. - pEye);
+      normal = normalize(normal - grad * (sign(det)*height / max(abs(det) + length(grad)*height*6., 1.e-10)));`)
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIGHT + (head ? '' : CLOTH));
 }
 
@@ -155,7 +164,7 @@ export function peopleSurface(root, role) {
       const cheek = Math.max(0, 1 - ((x - 4.1) / 3.4) ** 2 - ((y + 2.85) / 3.3) ** 2) * smooth(z, -3, 1);
       const neck = (1 - smooth(x, 4, 9)) * smooth(y, -26, -14) * (1 - smooth(y, -11, -7.8)) * (1 - smooth(z, -2.4, 2.1));
       const flush = head ? Math.max(cheek, smooth(x, 6.8, 8.5)) : hand * 0.75;
-      const ao = 1 - 0.35 * socket - 0.48 * neck - (head ? 0 : 0.24 * (1 - smooth(p.y, 0.3, 5.6)));
+      const ao = 1 - 0.46 * socket - 0.48 * neck - (head ? 0 : 0.24 * (1 - smooth(p.y, 0.3, 5.6)));
       const crease = smooth(occlusion[i], .075, .7);
       attr.setXYZW(i, head ? 1 - iris : smooth(hand, 0.4, 0.98), iris, flush, ao * (1 - (head ? .35 : .24) * crease));
     }

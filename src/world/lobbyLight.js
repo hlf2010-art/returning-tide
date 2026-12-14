@@ -54,7 +54,14 @@ function arcadeLight(shader, bounds, hub) {
         float bay = min(abs(vHall.z + 230.1), min(abs(vHall.z + 236.1), abs(vHall.z + 241.6)));
         windowLight += max(0., 1. - length(vec2(toWall.x * .097, bay * .205)));
       }
-      bounced += cool * (hallDay * windowLight) * (.38 + max(N.x, 0.) + .31 * abs(N.y));
+      // The south entrance and east-facing windows are separate broad
+      // sources. A column lit through the entrance has a darker far side.
+      vec3 portal = hotel ? vec3(0., .08, 1.) : vec3(1., .08, 0.);
+      float fill = max(0., 1. - door);
+      float bayFill = windowLight - fill;
+      float windowIrradiance = fill * (.17 + 1.54 * max(dot(N, portal), 0.))
+                             + bayFill * (.23 + 1.64 * max(N.x, 0.));
+      bounced += cool * hallDay * (windowIrradiance + .28 * windowLight * abs(N.y));
       if (!hotel) {
         // Recessed lamps under the three lift heads wash the brushed steel.
         float d = abs(mod(D.y + 1.5, 3.) - 1.5);
@@ -104,12 +111,12 @@ function arcadeLight(shader, bounds, hub) {
             + warm * (.18 * exp(-1.14 * abs(height - 3.86)) * (.56 + .44 * facing)));
         }
       }
-      reflectedLight.indirectDiffuse *= .19 + .1 * windowLight;
+      reflectedLight.indirectDiffuse *= .13 + .11 * windowLight;
       #ifdef USE_LIGHTMAP
         bounced += max(vec3(0.), lightMapIrradiance - vec3(.36, .24, .15)) * .44;
       #endif
       reflectedLight.indirectDiffuse += material.diffuseContribution * bounced;
-      reflectedLight.directDiffuse *= .74;
+      reflectedLight.directDiffuse *= .61;
       reflectedLight.indirectSpecular *= mix(.52, 1., metalnessFactor);
       reflectedLight.indirectDiffuse *= visibility;
       reflectedLight.directDiffuse *= visibility;

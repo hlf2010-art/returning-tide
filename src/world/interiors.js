@@ -137,14 +137,16 @@ const stainedGlass = () => canvasTex(1024, 1024, (x, w) => {
 // left to right from the Peace Hotel's pyramid to the Customs House clock tower and the HSBC dome, the river
 // and a steamer in front; drawn as a height map, shaded to read as raised silver
 const bundRelief = () => {
-  const W = 2048, H = 256, [cv, x] = (() => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; })();
+  const W = 4096, H = 256, [cv, x] = (() => { const c = document.createElement('canvas'); c.width = W; c.height = H; return [c, c.getContext('2d')]; })();
   const r = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const v = (h) => `rgb(${h},${h},${h})`;
   x.fillStyle = v(46); x.fillRect(0, 0, W, H);                                                                 // the ground of the relief
   const sky = 196;                                                                                                // the river line
   // building silhouettes: [x, width, height, top]
   const B = [[20, 120, 120, 'flat'], [150, 90, 104, 'flat'], [250, 150, 150, 'pyramid'], [410, 120, 130, 'flat'], [540, 110, 120, 'stepped'], [660, 140, 100, 'flat'], [810, 100, 110, 'flat'],
-    [920, 130, 120, 'flat'], [1060, 110, 180, 'clock'], [1180, 180, 150, 'dome'], [1370, 120, 110, 'flat'], [1500, 130, 125, 'stepped'], [1640, 110, 100, 'flat'], [1760, 140, 118, 'cupola'], [1910, 120, 96, 'flat']];
+    [920, 130, 120, 'flat'], [1060, 110, 180, 'clock'], [1180, 180, 150, 'dome'], [1370, 120, 110, 'flat'], [1500, 130, 125, 'stepped'], [1640, 110, 100, 'flat'], [1760, 140, 118, 'cupola'], [1910, 120, 96, 'flat'],
+    [2062, 172, 112, 'stepped'], [2248, 96, 87, 'flat'], [2358, 148, 118, 'cupola'], [2516, 118, 77, 'flat'], [2649, 151, 97, 'flat'], [2813, 174, 131, 'dome'],
+    [3002, 96, 117, 'flat'], [3114, 118, 145, 'stepped'], [3242, 192, 122, 'flat'], [3449, 122, 84, 'cupola'], [3586, 155, 97, 'flat'], [3755, 91, 117, 'flat'], [3861, 201, 82, 'stepped']];
   for (const [bx, bw, bh, top] of B) {
     const y0 = sky - bh;
     x.fillStyle = v(150); x.fillRect(bx, y0, bw, bh);
@@ -488,11 +490,21 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     function put(geometry, material, px, py, pz, rx = 0) {
       if (!upholstery.has(geometry)) upholstery.set(geometry, { material, frames: [], colours: [] });
       const part = new THREE.Matrix4().makeRotationX(rx).setPosition(px, py, pz);
+      // The back and its piping share the same distortion. Seat anchors
+      // remain fixed even when a cushion has settled more on one side.
+      if (geometry === CHR.back || geometry === CHR.seam) {
+        part.elements[5] *= 1 + .035 * dye;
+        part.elements[9] += .047 * Math.cos(index * 1.7);
+      } else if (geometry === CHR.cushion) {
+        part.elements[5] *= .86 + .14 * age;
+        part.elements[1] += dye * .036;
+      }
       const pieces = upholstery.get(geometry);
       pieces.frames.push(part.premultiply(frame));
       if (geometry === CHR.cup) peaceFloor.foot(part.elements[12], part.elements[14]);
       if (material === chairMat) pieces.colours.push(shade);
     }
+    peaceFloor.block(x, z, .37, .78);
     peaceFloor.contact(x, z, .59, .59, true, .78);
     peaceFloor.shade(x - .124, z, .87, .67, .74);
     put(CHR.body, chairMat, 0, .237, 0);
@@ -510,9 +522,9 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   const peaceSurfaces = [plaster, plasterWall, walnut, chairMat], peaceMetals = [];
   const peaceFloor = stoneFloor(peaceRoom, marble, floorInlay(), P.oct, P.oct.r * 2.6);
   const peaceStone = add(peaceFloor.geometry, peaceFloor.material, pcx, Y0 + 0.004, pcz, 0, -Math.PI / 2);
-  peaceFloor.bounce(P.oct.x, P.oct.z, 9, 9, 0.91);
-  peaceFloor.bounce(P.oct.x, P.oct.z, 7, 7, 0.22, true);
-  peaceFloor.bounce(P.oct.x, P.z1, 4, 8, 0.65, true);
+  peaceFloor.area(P.oct.x, P.oct.z, 11, 11, .93, false, 6.6, 1.85);
+  peaceFloor.area(P.oct.x, P.oct.z, 10, 10, .21, true, 10.5, 3.4);
+  peaceFloor.area(P.oct.x, P.z1, 5.3, 12, .76, true, 2.36, 1.49);
   // walls: south (Nanjing Rd, the door), east (the Bund, windows on the lounge), north (lifts), west (desk, staff door)
   walls(P.x0, P.z1, P.x1, P.z1, P.h, pcx, pcz, [[P.door[0] - P.x0, P.door[1] - P.x0]]);
   walls(P.x1, P.z1, P.x1, P.z0, P.h, pcx, pcz, [[16, 19], [22, 25], [27.5, 30.5]], 3.6);                 // windows onto the Bund (glazed below)
@@ -526,7 +538,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     peaceSurfaces.push(drape, pelmet);
     for (const [a, b] of [[16, 19], [22, 25], [27.5, 30.5]]) {
       const z0 = P.z1 - a, z1 = P.z1 - b, zc2 = (z0 + z1) / 2, W = Math.abs(z1 - z0), xw = P.x1 - 0.12;
-      peaceFloor.bounce(xw, zc2, 8, 3.7, 0.9, true);
+      peaceFloor.area(xw, zc2, 13.6, 5.5, .88, true, 2.2, 1.26);
       add(new THREE.PlaneGeometry(W, 3.45), peaceGlass, P.x1 - 0.1, Y0 + 0.15 + 3.45 / 2, zc2, Math.PI / 2);
       box(0.3, 0.15, W, marbleDark, P.x1 - 0.15, Y0, zc2);                                                   // the upstand
       for (const dz of [-W / 2, W / 2]) box(0.12, 3.45, 0.09, bronzeW, xw, Y0 + 0.15, zc2 + dz);            // jambs
@@ -636,7 +648,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       // the relief panel: 1.6 m tall, a little in from the panel's corners, a face of the panorama each
       const ins = 0.12, cx = (ax + bx) / 2, cz = (az + bz) / 2, toC = Math.hypot(P.oct.x - cx, P.oct.z - cz), nx = (P.oct.x - cx) / toC, nz = (P.oct.z - cz) / toC;
       const len = Math.hypot(bx - ax, bz - az) * (1 - 2 * ins), g = new THREE.PlaneGeometry(len, 1.6), uv = g.attributes.uv;
-      for (let j = 0; j < uv.count; j++) uv.setX(j, ((i % 4) + uv.getX(j)) / 4);   // (the skyline twice round the drum)
+      for (let j = 0; j < uv.count; j++) uv.setX(j, (i + uv.getX(j)) / 8);
       const m = new THREE.Mesh(g, silver); m.position.set(cx + nx * 0.03, ceilY + 2.05, cz + nz * 0.03); m.rotation.y = Math.atan2(nx, nz); group.add(m);
       const frame = (w, h, y, off, depth, mat) => box(w, h, .054, mat,
         cx + nx * depth + nz * off, y - h / 2, cz + nz * depth - nx * off, Math.atan2(nx, nz));
@@ -767,6 +779,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     turned(.904, .036, .54, .54, brass);
     turned(.94, .054, .54, .528, marquina);
     turned(.994, .027, .431, .424, frosted);
+    peaceFloor.block(P.oct.x, P.oct.z, .54, 1.37);
     peaceFloor.contact(P.oct.x, P.oct.z, 1.16, 1.16, true);
     const inscription = new THREE.MeshStandardMaterial({
       map: signTex([['和 平 鸽', 44], ['D O V E   O F   P E A C E', 20]], { w: 452, h: 140, bg: '#b6904e', fg: '#301c09' }),
@@ -992,6 +1005,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   // may have been pulled back a few centimetres or turned toward the aisle.
   const angles = [.20, -.09, -.23, -.04, -.12, .18, .055, -.26, -.21, .14];
   for (const [i, [x, z]] of tables.entries()) {
+    peaceFloor.block(x, z, .39, .752);
     peaceFloor.contact(x, z, .42, .42, true);
     add(new THREE.CylinderGeometry(.45, .45, .04, 44), marbleDark, x, Y0 + .74, z);
     add(new THREE.CylinderGeometry(.05, .12, .72, 18), pedestal, x, Y0 + .36, z);
@@ -1073,6 +1087,8 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     pg.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
     peaceFloor.contact(PX, PZ - .72, .69, .31);
     // A grand is raised well above the floor. Only the castors have hard contact.
+    peaceFloor.block(PX, PZ + .36, .79, 1.14);
+    peaceFloor.block(PX - .36, PZ + 1.28, .52, 1.24);
     peaceFloor.shade(PX - .16, PZ + .33, 1.69, 1.44, .80);
     peaceFloor.shade(PX - .47, PZ + 1.29, 1.04, 1.3, .74);
     for (const sx of [-.34, .34]) for (const sz of [-.14, .14]) peaceFloor.foot(PX + sx, PZ - .72 + sz);

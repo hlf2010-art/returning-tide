@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { cab, wagon, reshape, cabinMesh } from '../src/world/fleetCabin.js';
 import { vehicleContacts } from '../src/world/vehicleContacts.js';
 import { tyreSeat, FLEET_MODELS } from '../src/world/fleet.js';
 import { finishCoachwork } from '../src/world/vehicleGlass.js';
@@ -191,3 +192,33 @@ blooms.depth.onBeforeCompile(depth);
 const variation = shader => shader.vertexShader.split('#include <begin_vertex>')[1].split('#include <morphtarget_vertex>')[0];
 assert.match(variation(main), /instanceMatrix/);
 assert.equal(variation(main), variation(depth));
+
+for (const profile of [cab, wagon]) {
+  // The same deformation is used for both resolution tiers.
+  const sample = new THREE.BufferGeometry();
+  sample.setAttribute('position', new THREE.Float32BufferAttribute([
+    0, .4, 1.7, .37, 1.48, -1.2, .82, 1.1, -.5, .25, .82, 1.5,
+  ], 3));
+  sample.setAttribute('normal', new THREE.Float32BufferAttribute([
+    1, 0, 0, 0, 1, 0, .8, .6, 0, 0, 0, 1,
+  ], 3));
+  const { position, normal } = sample.attributes;
+  const seat = position.array.slice(0, 3);
+  reshape(sample, profile);
+  assert.deepEqual(position.array.slice(0, 3), seat);
+  assert.ok(Math.abs(position.getY(1) - 1.48 - profile.rise) < 1e-5);
+  assert.ok(Math.abs(position.getZ(1) + 1.2 + profile.rake) < 1e-5);
+  for (let i = 0; i < normal.count; i++)
+    assert.ok(Math.abs(new THREE.Vector3().fromBufferAttribute(normal, i).length() - 1) < 1e-5);
+}
+for (const profile of [null, cab, wagon]) {
+  const mesh = cabinMesh(profile);
+  const { position, color } = mesh.geometry.attributes;
+  assert.equal(color.count, position.count);
+  assert.ok(position.array.every(Number.isFinite));
+  mesh.geometry.computeBoundingBox();
+  assert.ok(mesh.geometry.boundingBox.max.y < 1.55 + (profile?.rise || 0));
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+}
+console.log('PASS  fleet profiles retain axle alignment, cabin clearance and normal lengths');
