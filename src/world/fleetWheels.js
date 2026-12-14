@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // In both Han meshes the four wheels are baked into ordinary body parts.
 // The outer edge of each rim lies inside a 307 mm cylinder. The nearest
 // body trim lies outside it. Keep the brake calipers fixed to the car.
-const rollingParts = new Set(['tyre', 'disc', 'chrome', 'black']);
+const rollingParts = new Set(['tyre', 'disc', 'chrome', 'black', 'aero-cover']);
 const frontY = .3884, frontZ = 1.568, rearY = .3524, rearZ = -1.446;
 const radius = .345;
 

@@ -10,7 +10,7 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fitText, makeCanvas, tex, FONT } from './canvas.js';
 import { T } from './text.js';
 import { finishCoachwork } from './vehicleGlass.js';
-import { reshape, cab, wagon, cabinMesh } from './fleetCabin.js';
+import { reshape, cab, wagon, cabinMesh, wheelCovers } from './fleetCabin.js';
 import { rollingAxles } from './fleetWheels.js';
 
 const NEAR = 38, MAX = 64;            // m to the lighter version; cars of one model at most
@@ -34,7 +34,7 @@ function taxiRoof(M) {
   x.fillStyle = '#fff6d8'; x.fillRect(0, 0, 400, 128); x.fillStyle = '#0c5c5c';
   x.font = `700 78px ${FONT.sans}`; x.textAlign = 'center'; x.textBaseline = 'middle'; fitText(x, `${T.taxi} TAXI`, 200, 68, 370);
   const map = tex(c, { repeat: false });
-  const face = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.6, roughness: 0.6 }); face.name = 'taxi-sign';
+  const face = new THREE.MeshStandardMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: .65, roughness: 0.6 }); face.name = 'taxi-sign';
   const y = M.height + 0.13, z = -0.12 * M.len / 4.6;
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.12), new THREE.MeshStandardMaterial({ color: 0x1d1f21, roughness: 0.5 })); box.position.set(0, y, z);
   const base = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.2), box.material); base.position.set(0, M.height + 0.01, z);
@@ -114,6 +114,7 @@ export function createFleet({ base = './models/cars/' } = {}) {
     rec.near = parts(near.scene, true, rec.nearWheels, M.profile);
     rec.far = parts(far.scene, false, rec.farWheels, M.profile);
     rec.near.push(...parts(cabinMesh(M.profile), false));
+    if (M.profile) rec.near.push(...parts(wheelCovers(M.profile), false, rec.nearWheels));
     if (M.taxi && typeof document !== 'undefined') { const roof = taxiRoof(M); rec.near.push(...parts(roof, true)); rec.far.push(...parts(roof, false)); }
     rec.plates = plateGeo.map((g, i) => {
       if (!plateMats[i]) plateMats[i] = new THREE.MeshBasicMaterial({ map: plateTex, toneMapped: true });

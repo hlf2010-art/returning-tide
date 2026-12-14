@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { visibleEmitter } from '../src/world/lobbyBounce.js';
+import { dressTables } from '../src/world/loungeTables.js';
 import { pillarSection } from '../src/world/lobbyColumns.js';
 import { withLobbyCapture } from '../src/world/lobbyGlass.js';
 import { floorReflection, lobbyMotion } from '../src/world/lobbyReflection.js';
@@ -147,3 +148,16 @@ console.log('lobby moving reflections and ownership ok');
   assert.ok(visibility(.3, 2) > .4 && visibility(.3, 2) < .7);
 }
 console.log('PASS  lobby penumbra respects finite height, light direction and emitter width');
+{
+  const table = dressTables([[0,0]], .15), { position, color } = table.geometry.attributes;
+  assert.equal(position.count, color.count);
+  let low = Infinity;
+  for (let i = 0; i < position.count; i++) {
+    low = Math.min(low, position.getY(i));
+    assert.ok(Math.hypot(position.getX(i), position.getZ(i)) < .45);
+  }
+  assert.ok(Math.abs(low - .91) < 1e-5);
+  table.geometry.dispose();
+  table.material.dispose();
+}
+console.log('PASS  no floating table dressing or overhang');

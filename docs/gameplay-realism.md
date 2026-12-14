@@ -12,7 +12,7 @@ npm run test:startup
 export CHROMIUM=/usr/bin/chromium
 npm run test:renderer
 OUT=$(mktemp -d)
-UI=ABCDFE PATHS=ABCDFE FRAMES=48 LONG_FRAMES=250 SIZE=1024 \
+UI=ABCDFE PATHS=ABCDFE FRAMES=42 LONG_FRAMES=250 SIZE=1024 \
   AO=1 MSAA=2 MIRROR=1024 GAME_QUERY='nolock&lang=zh&fresh&hour=14:16&weather=clear' \
   python3 -u tools/gameplay/record.py dist "$OUT" >"$OUT/log" 2>&1
 python3 tools/gameplay/verify.py "$OUT"
@@ -58,3 +58,5 @@ The lobby uses a simplified reflection scene, a local probe and a restricted set
 The stage 13 capture leaves full city drawing enabled. Every route uses the same production build and unmodified simulation. E is the uninterrupted walk and interaction. A–D and F are separate spawns. The population, idle phases and vehicle schedule can differ after a new start. Compare the same route and lighting conditions, allowing for those changes.
 
 The camera integrates a short exposure in the daylight pass from current-frame colour, depth and camera motion. It clears on a cut and honours reduced motion and resolution scaling. The lobby's baked light visibility uses a cylindrical approximation for fixed furniture. The simulated vehicle variants reuse the same existing model and axles. Neither the cabin geometry nor the directional occlusion is a scan of the real location.
+
+The baseline and first revision use ABCD at 42 frames per route. The second revision uses ABCDFE with 48 frames for the short routes and 250 for E. The next revision uses the same six routes, with the short routes back at 42 frames for a direct comparison with the baseline. The plate wear pattern follows ground coordinates in metres. The nearby hub covers use the same angle stream as the tyres. The two sleeves of the male conversation actor have independent bend-dependent morphs.

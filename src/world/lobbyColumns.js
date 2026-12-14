@@ -16,6 +16,10 @@ const slabs = [
 export function pillarSection(radius, base, top, index, bevel = .026) {
   const [u, v, width, height] = slabs[index];
   const points = [], normal = [], uv = [], idx = [];
+  // Alternate diagonal cuts while keeping each rotated footprint wholly
+  // inside its own slab. Keep the lightmap vertical on every face.
+  const angle = [.13, -.36, .29, -.22, .38, -.15, .25, -.32][index];
+  const cos = Math.cos(angle), sin = Math.sin(angle), bound = cos + Math.abs(sin);
   const half = Math.PI / 8;
   // Walk counterclockwise from +z. At each corner the centre of the fillet
   // lies one radius inside both neighbouring planes.
@@ -33,7 +37,9 @@ export function pillarSection(radius, base, top, index, bevel = .026) {
         normal.push(nx, 0, nz);
         // Keep the long faces between the scanned grout lines.
         const a = (side + .06 * j / 4) / 8, b = (y - base) / (top - base);
-        uv.push((u + width * (index % 2 ? 1 - a : a)) / 3, (v + height * (index % 3 ? b : 1 - b)) / 3);
+        const s = (index % 2 ? .5 - a : a - .5), t = (index % 3 ? b - .5 : .5 - b);
+        uv.push((u + width * (.5 + (s*cos - t*sin) / bound)) / 3,
+          (v + height * (.5 + (t*cos + s*sin) / bound)) / 3);
       }
       if (side === 8) break;
       const next = k + 2;

@@ -142,9 +142,16 @@ export function conversationPose(person) {
       h.hand.rotateX((0.075 * Math.sin(phase * 2.3) + 0.18 * release) * weight);
       for (let i = 0; i < h.fingers.length; i++) {
         const chain = h.fingers[i];
-        const opening = emphasis * (.5 + .5 * Math.sin(phase*4.9 + .7*Math.sin(clock*2.3) - i*.39));
-        const relax = .88 + .16 * Math.sin(phase*2.3 + i*.47) - 1.05*opening;
-        const curl = free * relax * (i === 0 ? .13 : .14 + i*.055);
+        const opening = emphasis * (.5 + .5 * Math.sin(phase*6.3 + .7*Math.sin(clock*2.3) - i*.48));
+        const relax = .9 + .16 * Math.sin(phase*2.3 + i*.47) + .32*beat - 1.33*opening;
+        // The thumbs oppose about local Y with mirrored axes. The other
+        // digits flex towards the palm about +Z on both hands.
+        if (i === 0) {
+          chain[0]?.rotateY((left ? 1 : -1) * free * (.16 * relax - .08 * opening));
+          chain[1]?.rotateZ(.084 * free * relax);
+          continue;
+        }
+        const curl = free * relax * (.175 + i*.061);
         chain[0]?.rotateY((left ? -1 : 1)*free*(i-2)*(.012+.041*opening));
         chain[0]?.rotateZ(curl * 0.72);
         chain[1]?.rotateZ(curl * 1.20);

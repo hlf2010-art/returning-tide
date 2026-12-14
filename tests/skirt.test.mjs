@@ -105,3 +105,35 @@ for (const dt of [1 / 20, 1 / 60]) {
   actor.dispose();
 }
 console.log('PASS  fitted skirt covers the knees through a two-step turn at 20 and 60 Hz');
+
+// Test the other actor on the measured, unmodified male armature. The
+// speaking clip must drive the left and right sleeve independently.
+{
+  const { scene } = await load(manifest.cast.lin.file);
+  const { animations } = await load(manifest.clips.m.file);
+  mergeByMaterial(scene);
+  fixHair(scene);
+  peopleSurface(scene, 'lin');
+  const actor = createPerson({ manifest, avatars: { lin: scene }, clips: { m: animations }, umbrellaHand: { m: 'L' } }, 'lin');
+  const pose = conversationPose(actor);
+  const mesh = actor.root.getObjectsByProperty('isSkinnedMesh', true).find(o => o.material.name === 'm008_body');
+  assert.equal(mesh.geometry.morphAttributes.position.length, 4);
+  for (const i of [2, 3]) {
+    const normal = mesh.geometry.morphAttributes.normal[i];
+    assert.ok(normal.array.every(Number.isFinite) && normal.array.some(n => Math.abs(n) > .1));
+  }
+  let asymmetric = 0, high = 0, low = 1;
+  for (let i = 0; i < 84; i++) {
+    pose.prepare(.05, 0, i >= 10, true, 0);
+    actor.play(i < 10 ? 'idle' : 'talk2', .38);
+    actor.update(.05, null, pose.apply);
+    actor.root.updateMatrixWorld(true);
+    const [, , left, right] = mesh.morphTargetInfluences;
+    asymmetric = Math.max(asymmetric, Math.abs(left - right));
+    high = Math.max(high, left, right);
+    low = Math.min(low, left, right);
+  }
+  assert.ok(asymmetric > .1 && high - low > .2);
+  actor.dispose();
+}
+console.log('PASS  articulated sleeves with independent, animated folds');

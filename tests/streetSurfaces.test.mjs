@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { cab, wagon, reshape, cabinMesh } from '../src/world/fleetCabin.js';
+import { cab, wagon, reshape, cabinMesh, wheelCovers } from '../src/world/fleetCabin.js';
 import { vehicleContacts } from '../src/world/vehicleContacts.js';
 import { tyreSeat, FLEET_MODELS } from '../src/world/fleet.js';
 import { finishCoachwork } from '../src/world/vehicleGlass.js';
 import { axleAt, rollingAxles } from '../src/world/fleetWheels.js';
 import { streetLeaves, planterFinish } from '../src/world/streetPlanting.js';
 import { streetFinishes } from '../src/world/streetFinishes.js';
-import { weatherUniforms } from '../src/world/materials.js';
+import { weatherUniforms, trafficPaint } from '../src/world/materials.js';
 import { TOD } from '../src/world/dayNight.js';
 import { Batch } from '../src/world/geo.js';
 import { L } from '../src/world/layout.js';
@@ -222,3 +222,27 @@ for (const profile of [null, cab, wagon]) {
   mesh.material.dispose();
 }
 console.log('PASS  fleet profiles retain axle alignment, cabin clearance and normal lengths');
+{
+  const road = trafficPaint({ map: new THREE.Texture(), alphaTest: .5 });
+  const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+  road.onBeforeCompile(shader);
+  assert.match(shader.fragmentShader, /tyreBand\(vPaintXZ\)/);
+  assert.match(shader.fragmentShader, /texture2D\(map, qa\)/);
+  assert.match(shader.fragmentShader, /texture2D\(map, qb\)/);
+  assert.doesNotMatch(shader.fragmentShader, /texture2D\( map, vMapUv \)/);
+  for (const profile of [cab, wagon]) {
+    const cover = wheelCovers(profile);
+    const p = cover.geometry.attributes.position;
+    const axles = new Set();
+    for (let i = 0; i < p.count; i++) {
+      const side = Math.sign(p.getX(i));
+      const axle = axleAt(cover.material.name, p.getX(i), p.getY(i), p.getZ(i));
+      assert.equal(axle, Math.sign(p.getZ(i)));
+      axles.add([side, axle].join(','));
+    }
+    assert.equal(axles.size, 4);
+    cover.geometry.dispose();
+    cover.material.dispose();
+  }
+}
+console.log('PASS  two world-space paint samples, tyre film and four rolling hub covers');

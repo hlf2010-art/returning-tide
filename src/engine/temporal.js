@@ -45,7 +45,14 @@ const resolve = {
       vec3 diff = abs(history - current) / (.09 + current + history);
       float reject = smoothstep(.24,.86, dot(diff, vec3(.25,.6,.15)));
       float weight = mix(.68,.82,smoothstep(3.,80.,dist));
-      weight *= 1. - .53 * occlusion;
+      // Foreground traffic can cover tens of pixels between samples.
+      // Drop stale colour where depth *and* current radiance disagree,
+      // while retaining the history of a subpixel fence in the distance.
+      vec3 residual = abs(h.rgb-current) / (.11 + h.rgb + current);
+      float mismatch = smoothstep(.13,.52,dot(residual,vec3(.25,.6,.15)));
+      float localMotion = mismatch * (1. - smoothstep(12.,42.,dist));
+      weight *= 1. - mix(.53,.72,localMotion) * occlusion;
+      weight *= 1. - .135 * localMotion;
       weight *= 1. - reject * mix(.73,.22,smoothstep(2.,16.,dist));
       gl_FragColor.rgb = mix(current, history, weight);
     }`,

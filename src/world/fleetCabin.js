@@ -18,17 +18,17 @@ export function reshape(g, profile) {
   function profileAt(y,z,out) {
     const roof = smooth(y,.81,1.48);
     const nose = smooth(z,.5,1.7);
+    // Begin above the tyre envelope with a zero derivative at the sill.
+    // A hard cutoff at the wheel arch wrinkles the front door's reflection.
     const aft = smooth(-z,.05,1.15);
-    out.set(y + rise * roof + brow * nose * smooth(y,.53,.99),
+    out.set(y + rise * roof + brow * nose * smooth(y,.751,1.19),
       z + roof * (.46 * rise * nose - rake * aft));
   }
   const pt = new T.Vector2(), dy = pt.clone(), dz = pt.clone(), normal = new T.Vector3();
   const eps = .001;
   for (let i=0;i<p.count;i++) {
     const y=p.getY(i), z=p.getZ(i);
-    if (y<=.53 || (y<=.81 && z<=.5)) continue;
-    // Leave the complete turning wheels inside their original cylinders.
-    if (y<.76 && Math.hypot(y-.3884,z-1.568)<.366) continue;
+    if (y <= .751) continue;
     profileAt(y,z,pt);
     profileAt(y+eps,z,dy); profileAt(y,z+eps,dz);
     dy.sub(pt).multiplyScalar(1/eps); dz.sub(pt).multiplyScalar(1/eps);
@@ -82,7 +82,45 @@ export function cabinMesh(profile) {
     box(.398+s*.187,.917,.269,.088,.097,.346,0x262d37,-.25);
     oval(.398+s*.16,.97,.485,.036,.048,.066,0x896655);
   }
+  if (profile === wagon) {
+    // Rails follow the raised roof and end ahead of the rear glass.
+    for (const side of [-1,1]) {
+      for (const z of [-.96,.32]) box(side*.49,1.677,z,.048,.109,.115,0x26292b);
+      cushion(side*.49,1.722,-.32,.055,.042,1.54,0x61686d);
+    }
+  }
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.78});
   mat.name='cabin';
   return new T.Mesh(mergeGeometries(parts),mat);
+}
+
+// Satin aero covers for the high-roof variants. The discs, vanes and
+// centre bosses share one instanced draw and the original axle stream.
+export function wheelCovers(profile) {
+  const parts = [], dark = profile === wagon;
+  function paint(g, color) {
+    const geo = g.toNonIndexed();
+    const c = new T.Color(color), rgb = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    geo.setAttribute('color', new T.BufferAttribute(rgb, 3));
+    geo.deleteAttribute('uv');
+    parts.push(geo);
+  }
+  for (const side of [-1,1]) for (const [y,z] of [[.3884,1.568],[.3524,-1.446]]) {
+    const disc = (r, x, depth, color) => paint(new T.CylinderGeometry(r, r, depth, 24)
+      .rotateZ(Math.PI/2).translate(side*x, y, z), color);
+    disc(.221, .968, .012, dark ? 0x222328 : 0x454b50);
+    disc(.058, .978, .015, 0x84878a);
+    disc(.032, .987, .006, 0x303438);
+    const count = dark ? 5 : 8;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2 * Math.PI / count;
+      const spoke = new T.BoxGeometry(.009, .158, dark ? .035 : .062);
+      spoke.rotateX(dark ? -.21 : .19).translate(0, .134, 0).rotateX(a);
+      paint(spoke.translate(side*.977, y, z), dark ? 0xb3b5b6 : 0x8c9299);
+    }
+  }
+  const material = new T.MeshStandardMaterial({ vertexColors:true, metalness:.57, roughness:.31 });
+  material.name = 'aero-cover';
+  return new T.Mesh(mergeGeometries(parts), material);
 }

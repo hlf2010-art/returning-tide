@@ -38,7 +38,8 @@ import { getLang } from '../ui/i18n.js';
 import { waitingAt } from '../engine/shopping.js';
 import { JAZZ } from './jazzBar.js';
 import { dressLounge } from './lobbyTea.js';
-import { finishLeather, loungeBack, loungeCurtain } from './lobbyUpholstery.js';
+import { dressTables } from './loungeTables.js';
+import { finishLeather, loungeBack, loungeCurtain, curtainTie } from './lobbyUpholstery.js';
 import { hotelJoinery } from './lobbyJoinery.js';
 import { crystalDove } from './lobbyDove.js';
 import { peaceColumns } from './lobbyColumns.js';
@@ -493,8 +494,8 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
       // The back and its piping share the same distortion. Seat anchors
       // remain fixed even when a cushion has settled more on one side.
       if (geometry === CHR.back || geometry === CHR.seam) {
-        part.elements[5] *= 1 + .035 * dye;
-        part.elements[9] += .047 * Math.cos(index * 1.7);
+        part.elements[5] *= 1 + .061 * dye;
+        part.elements[9] += .072 * Math.cos(index * 1.7);
       } else if (geometry === CHR.cushion) {
         part.elements[5] *= .86 + .14 * age;
         part.elements[1] += dye * .036;
@@ -550,7 +551,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
         const z = zc2 + side * (W / 2 + .25);
         const cloth = add(loungeCurtain(side, z), drape, P.x1 - .32, Y0, z);
         cloth.castShadow = true;
-        box(.21, .048, .46, brass, P.x1 - .39, Y0 + 1.103, z);
+        box(.21, .048, .46, brass, P.x1 - .39, Y0 + curtainTie(z) - .024, z);
         peaceFloor.contact(P.x1 - .31, z, .18, .65, false, .66);
       }
       box(.55, .31, W + 1.45, pelmet, P.x1 - .275, Y0 + 3.85, zc2);
@@ -1001,9 +1002,10 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
   pedestal.color.setHex(0xaf8550); pedestal.envMapIntensity = .87;
   peaceMetals.push(pedestal);
   const tables = [[-38.2, -230], [-38.4, -234.5], [-38.2, -238], [-41.5, -232], [-41.6, -236.4]];
+  group.add(dressTables(tables, Y0));
   // Keep the hips on peaceGuests' seat anchors. The chairs themselves
   // may have been pulled back a few centimetres or turned toward the aisle.
-  const angles = [.20, -.09, -.23, -.04, -.12, .18, .055, -.26, -.21, .14];
+  const angles = [.27, -.12, -.36, -.057, -.17, .31, .055, -.34, -.26, .21];
   for (const [i, [x, z]] of tables.entries()) {
     peaceFloor.block(x, z, .39, .752);
     peaceFloor.contact(x, z, .42, .42, true);
@@ -1011,7 +1013,7 @@ export function createInteriors({ scene, renderer, people, hud, audio, getLife, 
     add(new THREE.CylinderGeometry(.05, .12, .72, 18), pedestal, x, Y0 + .36, z);
     for (const sign of [1, -1]) {
       const index = 2 * i + (sign < 0 ? 1 : 0), turn = angles[index];
-      const pull = .028 * Math.cos(index * 2.76);
+      const pull = .054 * Math.cos(index * 2.76);
       armchair(x + .028 * Math.sin(index * 1.82) + (index === 6 ? .045 : 0), z + sign * (.868 + pull),
         (sign > 0 ? Math.PI : 0) + turn, index);
     }

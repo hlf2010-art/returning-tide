@@ -36,8 +36,8 @@ export function busGlazing(mat) {
 
 export function finishCoachwork(mat, glass, near = false, profile = null) {
   mat.color.set(glass ? 0x25333b : 0xffffff);
-  mat.roughness = glass ? .052 : .142;
-  mat.metalness = glass ? .14 : .28;
+  mat.roughness = glass ? .065 : .206;
+  mat.metalness = glass ? .14 : .174;
   const through = glass && near;
   if (through) {
     mat.transparent = true;
@@ -48,7 +48,7 @@ export function finishCoachwork(mat, glass, near = false, profile = null) {
   mat.onBeforeCompile = shader => {
     shader.uniforms.coachDay = TOD.day;
     shader.uniforms.carRise = { value: profile?.rise || 0 };
-    shader.uniforms.coatBoost = { value: glass ? 5.8 : 3.65 };
+    shader.uniforms.coatBoost = { value: glass ? 5.15 : 3.07 };
     const local = 'varying vec3 carPoint;\n' + (glass ? 'varying vec3 cabinRay;\n' : '');
     shader.vertexShader = local + shader.vertexShader.replace('#include <project_vertex>',
       '#include <project_vertex>\n carPoint = position;' + (glass ? `

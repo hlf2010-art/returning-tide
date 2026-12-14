@@ -269,24 +269,6 @@ const wheelPaths = /* glsl */ `
   }
 `;
 
-function trafficPaint(options) {
-  const material = new THREE.MeshStandardMaterial(options);
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vPaintXZ;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvPaintXZ = transformed.xz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec2 vPaintXZ;
-        ${wheelPaths}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float wear = tyreBand(vPaintXZ);
-        diffuseColor.rgb *= 1.0 - 0.37 * wear;
-        diffuseColor.a -= 0.24 * wear;`);
-  };
-  return material;
-}
-
 // A recessed wall bay sees less sky than its projecting piers. Fade into
 // contact at the plinth, under the coping, and on each side of a pier.
 function waterfrontStone(map) {
@@ -308,10 +290,11 @@ function waterfrontStone(map) {
 
 // Standing water lies flat: blend the paving normal away wherever roughness is very low.
 // Road paint as it ages, laid out in metres on the ground so no two stripes of a zebra wear alike (the
-// chip texture alone repeats every 2 m: "the same speckle decal on every stripe", 2026-12-13 blind test).
+// chip texture alone repeats every 2 m).
 // Patches worn through to the asphalt with ragged edges, paint thinned to grey around them, tyre rubber
 // and grime in soft drifts.
-function paintAged(material) {
+export function trafficPaint(options) {
+  const material = new THREE.MeshStandardMaterial(options);
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPaintXZ;')
@@ -319,18 +302,22 @@ function paintAged(material) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
       varying vec2 vPaintXZ;
+      ${wheelPaths}
       float pwH(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
       float pwN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(pwH(i), pwH(i + vec2(1.0, 0.0)), f.x), mix(pwH(i + vec2(0.0, 1.0)), pwH(i + vec2(1.0, 1.0)), f.x), f.y); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
         vec2 p = vPaintXZ;
+        float wear = tyreBand(vPaintXZ);
+        diffuseColor.rgb *= 1.0 - .37 * wear;
+        diffuseColor.a -= .24 * wear;
         float big = pwN(p * 0.55) * 0.5 + pwN(p * 1.9 + 7.1) * 0.32 + pwN(p * 7.3 + 3.3) * 0.18;
         float edge = pwN(p * 31.0) * 0.12;
-        diffuseColor.a *= 1.0 - smoothstep(0.73, 0.77, big + edge);                // worn through
+        diffuseColor.a *= 1.0 - smoothstep(0.77, 0.84, big + edge);                // worn through
         float thin = smoothstep(0.5, 0.75, big + edge * 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.38 + 0.05, thin * 0.6);   // thinned: the asphalt shows
-        diffuseColor.rgb *= 0.8 + 0.22 * pwN(p * 1.3 + 11.0);                       // grime, tyre rubber
+        diffuseColor.rgb *= 0.89 + 0.16 * pwN(p * 1.3 + 11.0);                       // grime, tyre rubber
       }`)
       // the chips themselves on the ground too, from two turned, differently scaled layers of the chip
       // texture (the stripes' own uv put the same chips at the same place on every 2 m)
@@ -338,9 +325,9 @@ function paintAged(material) {
         { vec2 qa = mat2(0.8, 0.6, -0.6, 0.8) * vPaintXZ * 0.47 + vec2(0.17, 0.61);
           vec2 qb = mat2(0.28, -0.96, 0.96, 0.28) * vPaintXZ * 0.29 + vec2(0.53, 0.29);
           vec4 ca = texture2D(map, qa), cb = texture2D(map, qb);
-          sampledDiffuseColor = vec4(mix(ca.rgb, cb.rgb, 0.5), min(ca.a, mix(1.0, cb.a, step(0.5, pwN(vPaintXZ * 0.9 + 5.0))))); }`));
+          sampledDiffuseColor = vec4(mix(ca.rgb, cb.rgb, 0.5), mix(ca.a, cb.a, smoothstep(.33, .67, pwN(vPaintXZ * .9 + 5.)))); }`));
   };
-  material.customProgramCacheKey = () => 'paintAged2';
+  material.customProgramCacheKey = () => 'road-paint-world';
   return material;
 }
 

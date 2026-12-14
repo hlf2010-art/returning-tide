@@ -226,6 +226,22 @@ function vessel({ len, width, decks, kind, speed, x, z }, material) {
       box(cover, y + 1.09, pos, width * 0.84, 0.46 + 0.12 * (i % 3), len * 0.088);
       box(paint, y + 1.09, pos - 0.041 * len, width * 0.87, 0.75, 0.18);
     }
+    // Selected longer hulls carry short containers in irregular stacks.
+    // Keep the hatches clear at the bow and forwards of the wheelhouse.
+    if (len >= 62 && len % 3 !== 0) {
+      const cargo = [0x7b3426, 0x285362, 0xa69e83, 0x853e2c, 0x3d5147];
+      for (let j = 0; j < 4; j++) for (let row = -1; row <= 1; row++) {
+        if ((j + row + len) % 5 === 0) continue;
+        const centre = -len*.29 + 6.21*j, side = row * 2.52;
+        const colour = cargo[(j*3 + row + len) % cargo.length];
+        box(colour, y+1.81, centre, 2.44, 2.55, 6.06, side);
+        if (row !== 0) {
+          const face = side + row * 1.223;
+          box(STEEL, y+1.84, centre, .05, .08, 6.02, face);
+          for (const d of [-2.93,2.93]) box(ROPE, y+1.84, centre+d, .064, 2.43, .08, face);
+        }
+      }
+    }
     box(len % 2 ? GREY : IVORY, y, bridge + 0.74, width * 0.73, 2.28, 7.65);
     for (const side of [-1, 1]) {
       const wall = side * width * 0.37;
@@ -291,7 +307,9 @@ export function createTraffic(group, pulse) {
   const boats = specs.map((spec, i) => {
     const g = vessel(spec, material);
     group.add(g);
-    return { g, speed: spec.speed, wake: wakes[i] };
+    // Distinct cruising and loaded speeds (roughly 5 to 9 knots).
+    const pace = spec.kind === 'cruise' ? 1.54 : 1.33;
+    return { g, speed: spec.speed * pace, wake: wakes[i] };
   });
   return {
     boats, wakes,

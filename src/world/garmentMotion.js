@@ -26,6 +26,15 @@ function shape(mesh, hair, su) {
     g.morphAttributes.position.push(hem);
     g.morphAttributes.normal.push(ripple);
   }
+  // In m008_body the elbow centres are at (+/-41.6, 1.92, 123)
+  // in the bind mesh. Index the two sleeves separately so gesturing with
+  // one hand cannot rumple both cuffs or change the shared crowd rig.
+  const sleeves = mesh.material.name === 'm008_body' ? [delta(), delta()] : null;
+  const folds = sleeves && [delta(), delta()];
+  if (sleeves) {
+    g.morphAttributes.position.push(...sleeves);
+    g.morphAttributes.normal.push(...folds);
+  }
   const weights = mesh.skeleton.bones.map(b => /Spine|Clavicle|UpperArm|Forearm/.test(b.name) ? 1 : 0);
   let bottom = Infinity, top = -Infinity;
   for (const i of src.index.array) {
@@ -57,6 +66,17 @@ function shape(mesh, hair, su) {
     for (let j = 0; j < 4; j++) jacket += weights[skinIndex.getComponent(i,j)] * skinWeight.getComponent(i,j);
     if (jacket <= 0) continue;
     const side = Math.sign(x), span = Math.abs(x);
+    if (sleeves && span > 22) {
+      const limb = side > 0 ? 0 : 1;
+      const d = (span - 41.6)*.69 - (z - 123)*.72;
+      const compression = (1 - smoothstep(Math.abs(d), 5, 16))
+        * (1 - smoothstep(y, -1, 8)) * jacket;
+      const a = d * 1.11 + y * .35 + (span + z) * .24;
+      const shift = (.38 * Math.sin(a) + .14 * Math.cos(1.8*a)) * compression;
+      const tilt = .45 * Math.cos(a) * compression;
+      sleeves[limb].setXYZ(i, normal.getX(i)*shift, normal.getY(i)*shift, normal.getZ(i)*shift);
+      folds[limb].setXYZ(i, -.69 * side * tilt, 0, .72 * tilt);
+    }
     const waist = smoothstep(z,80,95) * (1-smoothstep(z,127,147));
     const sleeve = smoothstep(span,18,30);
     const w = jacket * Math.max(waist, sleeve);
@@ -82,6 +102,9 @@ export function garmentMotion(root, su) {
     const mix = shape(mesh, hair, su);
     if (mix) layers.push({ mix, hair });
   });
+  const arms = ['L','R'].map(side => ['UpperArm','Forearm','Hand'].map(name =>
+    root.getObjectByName('Bip01_' + side + '_' + name)));
+  const upper = new THREE.Vector3(), elbow = new THREE.Vector3(), lower = new THREE.Vector3();
   let oldYaw, speed = 0, drag = 0, velocity = 0, twist = 0, twistRate = 0;
   return (dt, yaw, clock, speaking) => {
     const turn = yaw - (oldYaw ?? yaw);
@@ -101,6 +124,18 @@ export function garmentMotion(root, su) {
       mix[0] = hair ? clamp(drag+.105*Math.sin(3.4*clock),-1,1) : clamp(.24*speed+.57*speaking,-1,1);
       mix[1] = hair ? .37*drag+.12*Math.sin(clock*2.7) : .61*Math.sin(clock*2.1) + .36*speaking;
       if (mix.length === 3) mix[2] = clamp(twist, -1, 1);
+      if (mix.length === 4) {
+        // Follow the last completed pose with a little lag in the fabric.
+        for (let j = 0; j < 2; j++) {
+          const [shoulder, forearm, wrist] = arms[j];
+          if (!shoulder || !forearm || !wrist) continue;
+          elbow.setFromMatrixPosition(forearm.matrixWorld);
+          upper.setFromMatrixPosition(shoulder.matrixWorld).sub(elbow).normalize();
+          lower.setFromMatrixPosition(wrist.matrixWorld).sub(elbow).normalize();
+          const flex = smoothstep(upper.dot(lower), -.995, -.25);
+          mix[j+2] += (flex - mix[j+2]) * (1 - Math.exp(-dt * 17));
+        }
+      }
     }
   };
 }

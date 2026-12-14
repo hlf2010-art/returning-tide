@@ -160,8 +160,19 @@ export function createPromenade(M) {
   // of the arcade and had a post hanging in mid-air at the pier opening.
   const rx = L.deckEdgeX + .08, pickets = [];
   const finial = new THREE.LatheGeometry([
-    [.078,0], [.079,.008], [.076,.014], [.065,.018], [.054,.044], [.040,.057], [.021,.063], [0,.065],
+    [.078,0], [.079,.008], [.076,.014], [.065,.018],
+    ...Array.from({length: 9}, (_,i) => {
+      const a = (i + 1) * Math.PI / 18;
+      return [.065*Math.cos(a), .018 + .047*Math.sin(a)];
+    }),
   ].map(([r,h]) => new THREE.Vector2(r,h)), 26);
+  // A cast socket sleeves the intersection of the post and handrail.
+  // Its stepped lips overlap the rail at both ends, with a recessed joint.
+  const socket = new THREE.LatheGeometry([
+    [.055,-.104], [.061,-.101], [.061,-.089], [.057,-.086],
+    [.06,-.076], [.066,-.068], [.068,0], [.066,.068], [.06,.076],
+    [.057,.086], [.061,.089], [.061,.101], [.055,.104],
+  ].map(v => new THREE.Vector2(...v)), 16).rotateX(Math.PI / 2);
   for (const [a, b] of [[-FAR, PIER.z0], [PIER.z1, FAR]]) {
     const zc = (a + b) / 2, len = b - a;
     B.granite.box(rx + .12, Y, zc, .50, .225, len);
@@ -186,6 +197,7 @@ export function createPromenade(M) {
       B.iron.box(rx, Y + .26, z, .155, .045, .155);
       B.iron.box(rx, Y + .305, z, .123, .134, .123);
       B.iron.box(rx, Y + 1.208, z, .142, .025, .142);
+      B.iron.add(socket, {x:rx, y:Y+1.17, z, sy:.83});
       B.iron.add(finial, {x:rx, y:Y+1.233, z});
       if (i === count) continue;
       for (let j = 1; j < 15; j++) pickets.push(z + j * bay / 15);
