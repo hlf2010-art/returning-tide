@@ -160,8 +160,8 @@ for (const key of Object.keys(manifest.cast).filter(k => /^n\d+$/.test(k))) {
   const { x0, x1, steps } = L.stair, rise = L.deckY / steps, run = (x1-x0) / steps;
   for (const sign of [-1,1]) {
     actor.root.rotation.y = sign * Math.PI/2;
-    for (let frame = 0; frame < 96; frame++) {
-      const progress = (sign === 1 ? 2 : 18) + sign * (frame + .5) / 6;
+    for (let frame = 0; frame < steps * 6; frame++) {
+      const progress = (sign === 1 ? 0 : steps) + sign * (frame + .5) / 6;
       const k = Math.floor(progress);
       actor.root.position.set(x0 + progress*run, progress*rise, 0);
       actor.update(.05, null);
@@ -179,7 +179,7 @@ for (const key of Object.keys(manifest.cast).filter(k => /^n\d+$/.test(k))) {
   actor.dispose();
 }
 assert.equal(fitted,10);
-console.log('PASS  1920 stair support poses, both directions on 10 pedestrian rigs');
+console.log('PASS  2400 stair support poses including first and last treads, both directions on 10 pedestrian rigs');
 console.log('PASS  connected face coverings fitted to ' + fitted + ' pedestrian rigs');
 
 // Rerank a real gait from mid to near at a deliberately saturated pool.

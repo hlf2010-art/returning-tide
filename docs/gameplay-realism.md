@@ -91,3 +91,7 @@ Repeat C, G, D and E with UI=CGDE and PATHS=CGDE. Lin's finger clearance uses a 
 ## Ninth revision
 
 For the isolated speech change, repeat D with UI=D and PATHS=D. This retest affects only the two leads. The camera, light, route, resolution and spoken interaction are unchanged. The longer walk is preserved with its own eighth-revision build identifier. The expression test holds the head still to isolate the skinning response to jaw, rounding and stress. It is neither a tracking result from the movie nor a visual pass criterion.
+
+## Tenth revision
+
+Repeat the entire 250-frame E route with UI=E and PATHS=E on the build that includes the dialogue face change. The support-foot test now covers all twenty stone treads in both directions. It previously stopped two steps short of each end, missing the blend into the ordinary walk on the upper landing. This test checks the support toe of ten close rigs. It does not cover every camera angle, diagonal crossing, swinging shoe or distant baked clip.

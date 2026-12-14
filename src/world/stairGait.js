@@ -37,7 +37,10 @@ export function stairGait(person, template) {
   function apply() {
     const { x, z } = root.position;
     const yaw = root.rotation.y, sx = Math.sin(yaw), sz = Math.cos(yaw);
-    const weight = smoothstep(Math.min(x-x0, x1-x), -.54, .44)
+    // Keep both shoes on the visible stair profile through the first and
+    // last riser. Blend back to the walk only on the level approaches,
+    // once the trailing ankle has cleared the edge of the landing.
+    const weight = smoothstep(Math.min(x-x0, x1-x), -.54, -.14)
       * smoothstep(Math.abs(sx), .52, .92) * smoothstep(halfW-Math.abs(z), 0, .36);
     if (!weight) return;
     active = true;
