@@ -3,6 +3,7 @@
 //    pay for the scene's point lights; their golden wash is baked per vertex (`flood`).
 //  - wet ground / props: MeshStandardMaterial lit by lamps + captured environment.
 import * as THREE from 'three';
+import { tileNoise } from './canvas.js';
 import { covers, NJ, L } from './layout.js';
 import { peopleMirror, PEOPLE_MIRROR_GLSL } from './peopleReflect.js';
 import { stoneTexture, fluteTexture, facadeAtlas, pavingTextures, sidewalkTextures, asphaltTextures, wetnessTexture } from './textures.js';
@@ -227,6 +228,57 @@ export function mirrorPeople(material, { wet = '0.0', key = 'plain', sheen = 1 }
   return material;
 }
 
+// The paint film and the underlying asphalt see the same tyre paths.
+// Two widths give a polished core and a broader band of traffic grime.
+const wheelPaths = /* glsl */ `
+  float laneOffset(float x) {
+    float centre = x < -16.0 ? (x < -23.2 ? -25.6 : (x < -19.6 ? -21.4 : -17.8))
+                             : (x > -8.8 ? -6.4 : (x > -12.4 ? -10.6 : -14.2));
+    return abs(x - centre);
+  }
+  float tyreBand(vec2 p) {
+    float d = abs(laneOffset(p.x) - 0.82 + 0.055 * sin(0.47 * p.y + p.x));
+    return 0.55 * (1.0 - smoothstep(0.03, 0.27, d)) + 0.45 * (1.0 - smoothstep(0.10, 0.60, d));
+  }
+`;
+
+function trafficPaint(options) {
+  const material = new THREE.MeshStandardMaterial(options);
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vPaintXZ;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvPaintXZ = transformed.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vPaintXZ;
+        ${wheelPaths}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float wear = tyreBand(vPaintXZ);
+        diffuseColor.rgb *= 1.0 - 0.37 * wear;
+        diffuseColor.a -= 0.24 * wear;`);
+  };
+  return material;
+}
+
+// A recessed wall bay sees less sky than its projecting piers. Fade into
+// contact at the plinth, under the coping, and on each side of a pier.
+function waterfrontStone(map) {
+  const material = new THREE.MeshStandardMaterial({ map, color: 0xb8b8b5, roughness: 0.74 });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      vec3 wall = vPeopleWorld;
+      if (wall.x >= 1.5 && wall.x <= 2.01 && abs(wall.z) >= 6.0) {
+        float pierDistance = abs(mod(abs(wall.z) - 9.4 + 3.0, 6.0) - 3.0);
+        float field = smoothstep(1.80, 1.99, wall.x);
+        float recess = smoothstep(0.60, 1.08, wall.y) * (1.0 - smoothstep(2.23, 2.70, wall.y));
+        recess *= smoothstep(0.40, 0.76, pierDistance);
+        diffuseColor.rgb *= mix(1.15, 0.42 + 0.58 * recess, field);
+        diffuseColor.rgb *= 0.48 + 0.52 * smoothstep(0.12, 0.54, wall.y);
+      }`);
+  };
+  return mirrorPeople(material, { key: 'waterfront-stone' });
+}
+
 // Standing water lies flat: blend the paving normal away wherever roughness is very low.
 // Road paint as it ages, laid out in metres on the ground so no two stripes of a zebra wear alike (the
 // chip texture alone repeats every 2 m: "the same speckle decal on every stripe", 2026-12-13 blind test).
@@ -331,12 +383,13 @@ function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = fa
       float wHash(vec2 p) { return fract(sin(dot(p, vec2(27.17, 113.91))) * 43758.5453); }
       float wNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y); }
-      float tarLine;`)
+      ${wheelPaths}
+      float tarLine, tyrePolish;`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
         vec2 p = vWetXZ;
         float drift = wNoise(p * 0.06) * 0.55 + wNoise(p * 0.21) * 0.3 + wNoise(p * 1.3) * 0.15;
-        diffuseColor.rgb *= 0.82 + 0.34 * drift;
+        diffuseColor.rgb *= 0.66 + 0.66 * drift;
         // patches: on a 5 x 9 m grid, one cell in eleven, inset by a random margin
         vec2 cs = vec2(5.0, 9.0), cid = floor(p / cs), f = fract(p / cs);
         float ph = wHash(cid + 3.7);
@@ -377,18 +430,23 @@ function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = fa
           tarLine = tl * fade;
         }
         diffuseColor.rgb *= 1.0 - 0.3 * tarLine;
-        // the main road's lanes: wheel paths darker, oil down the middle
+        // Polishing continues through the stop bars and zebra.
+        tyrePolish = 0.0;
         if (p.x > -28.0 && p.x < -4.0) {
-          float lc = p.x < -16.0 ? (p.x < -23.2 ? -25.6 : (p.x < -19.6 ? -21.4 : -17.8)) : (p.x > -8.8 ? -6.4 : (p.x > -12.4 ? -10.6 : -14.2));
-          float dx = abs(p.x - lc);
-          float wheel = exp(-pow((dx - 0.85) / 0.28, 2.0));
-          diffuseColor.rgb *= 1.0 - 0.1 * wheel;
+          float dx = laneOffset(p.x);
+          tyrePolish = tyreBand(p) * (0.50 + 0.85 * drift);
+          diffuseColor.rgb *= 1.0 - 0.25 * tyrePolish;
+          float gutter = min(-4.16 - p.x, abs(p.y) > 4.0 ? p.x + 27.84 : 30.0);
+          diffuseColor.rgb *= 0.49 + 0.51 * smoothstep(0.0, 0.35, gutter);
           float oil = (1.0 - smoothstep(0.1, 0.35, dx)) * smoothstep(0.7, 0.85, wNoise(vec2(p.x * 5.0, p.y * 2.2)));
           diffuseColor.rgb *= 1.0 - 0.2 * oil;
         }
       }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor, 0.35, tarLine * 0.8);`);
+      roughnessFactor = mix(roughnessFactor, 0.35, tarLine * 0.8);`)
+      .replace('#include <lights_physical_fragment>', `
+      roughnessFactor *= 1.0 - 0.19 * tyrePolish * (1.0 - groundDamp);
+      #include <lights_physical_fragment>`);
     if (slabs) shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
       // Paving that has been walked on for twenty-five years: no two granite slabs quite the same shade, now
@@ -432,6 +490,12 @@ function puddles(material, sheen = 1, slabs = false, lift = [1, 1, 1], wear = fa
         }
         // the walking lines: feet darken stone a little (grease) as they polish it
         diffuseColor.rgb *= 1.0 - 0.07 * feetHere;
+        if (vWetXZ.x > -4.0 && vWetXZ.x < 2.01) {
+          float gap = smoothstep(5.65, 6.05, abs(vWetXZ.y));
+          float wallDistance = 1.80 - vWetXZ.x;
+          diffuseColor.rgb *= 1.0 - gap * (0.32 * (1.0 - smoothstep(0.0, 1.32, wallDistance))
+                                          + 0.26 * (1.0 - smoothstep(0.0, 0.19, wallDistance)));
+        }
       }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor *= mix(0.92 + 0.16 * sHash(floor(vMapUv * ${pt} + 1e-3) + 4.4), 0.86, slabNew);
@@ -481,10 +545,11 @@ export function createMaterials() {
   const wetDeck = wetnessTexture(401, { puddle: 0.36, dry: 0.62, wet: 0.12 }), wetRoad = wetnessTexture(402, { puddle: 0.3, dry: 0.56, wet: 0.12 });
   wetDeck.repeat.set(1 / 2.2, 1 / 2.2); wetRoad.repeat.set(1 / 1.7, 1 / 1.7); // relative to each map's own metre scale: puddles a metre or two across, not whole lanes
   const std = (o) => new THREE.MeshStandardMaterial(o);
-  M.deck = puddles(std({ map: pave.map, normalMap: pave.normalMap, roughnessMap: wetDeck, roughness: 1, metalness: 0, envMapIntensity: 1.0 }), 1, [3, 2], [2.4, 2.35, 2.3]);   // ([3, 2]: the promenade photo's slabs to a tile, granite_tile_03)
+  M.deck = puddles(std({ vertexColors: true, map: pave.map, normalMap: pave.normalMap, roughnessMap: wetDeck, roughness: 1, metalness: 0, envMapIntensity: 1.0 }), 1, false, [2.4, 2.35, 2.3]);
   M.sidewalk = puddles(std({ map: walk.map, normalMap: walk.normalMap, roughnessMap: wetnessTexture(403, { puddle: 0.32, dry: 0.7, wet: 0.12 }), roughness: 1, metalness: 0 }), 1, true, [4.4, 4.4, 4.2]);
   M.sidewalk.roughnessMap.repeat.set(1 / 3, 1 / 3);
   M.asphalt = puddles(std({ map: asph.map, normalMap: asph.normalMap, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: wetRoad, roughness: 1, metalness: 0 }), 0.35, false, [4.6, 4.2, 3.8], true);
+  M.waterfrontStone = waterfrontStone(stone);
   M.granite = mirrorPeople(std({ map: stone, color: 0x8d8a84, roughness: 0.55, metalness: 0 }));
   M.iron = std({ color: 0x141a17, roughness: 0.42, metalness: 0.7 });
   M.steel = std({ color: 0x9aa0a6, roughness: 0.3, metalness: 0.9 });
@@ -494,7 +559,12 @@ export function createMaterials() {
     const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
     const ctx = c.getContext('2d'), img = ctx.createImageData(S, S), d = img.data;
     let a = 7; const r = () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
-    for (let i = 0; i < S * S; i++) { const v = 200 + r() * 55; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+    const scuff = tileNoise(S, 13, 717, 4);
+    for (let i = 0; i < S * S; i++) {
+      const v = 161 + scuff[i] * 67 + r() * 48;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+      d[i * 4 + 3] = 99 + scuff[i] * 174 + r() * 64;
+    }
     for (let i = 0; i < 260; i++) {
       const x = r() * S, y = r() * S, rad = 0.6 + r() * r() * r() * 5;
       for (let yy = Math.floor(y - rad); yy <= y + rad; yy++) for (let xx = Math.floor(x - rad); xx <= x + rad; xx++) {
@@ -506,8 +576,8 @@ export function createMaterials() {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     return t;
   })();
-  M.paint = paintAged(std({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xd8d6cf, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-  M.paintYellow = paintAged(std({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xc79a1e, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  M.paint = trafficPaint({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xd8d6cf, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  M.paintYellow = trafficPaint({ map: paintWear, alphaTest: paintWear ? 0.5 : 0, color: 0xc79a1e, roughness: 0.55, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   M.hedge = std({ color: 0x1c2e1a, roughness: 0.95 });
   M.wood = std({ color: 0x5a4030, roughness: 0.6 });
   M.rubber = std({ color: 0x0b0b0c, roughness: 0.8 });

@@ -34,7 +34,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200, target: ['es2020', 'safari14'],   // older Safari (macOS Big Sur) too
     // Keep the title independent of the city, even where game modules
     // also import its language strings. Keep lazy districts out of city.
-    rolldownOptions: { output: {
+    rolldownOptions: { input: ['index.html', 'film.html'], output: {
       codeSplitting: { groups: [
         { name: 'three', test: /node_modules[\\/]three[\\/](build|src)[\\/]/, priority: 50 },
         { name: 'three-addons', test: /node_modules[\\/]three[\\/]examples[\\/]/, priority: 40 },

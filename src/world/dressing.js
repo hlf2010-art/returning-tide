@@ -1,10 +1,12 @@
 // Street dressing (docs/living-city-architecture.md §6.5): the shared bikes in their bays, bins,
 // bollards, utility cabinets, hydrants, street-name posts, enforcement cameras and a police post,
-// from world/dressingData.js. One InstancedMesh per kind with one shared vertex-coloured material:
-// eight draw calls for all of it, matrices written once. The bikes take their operator's colour per
+// from world/dressingData.js. Static instances share vertex-coloured materials by finish.
+// Split the three heaviest kinds by street section. The bikes take their operator's colour per
 // instance. The cameras and the police post's lamp are where world/pulse.js flashes.
+import { intersectsStaticBox } from '../engine/renderBudget.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { planterFinish } from './streetPlanting.js';
 import { L, groundHeight } from './layout.js';
 import { dressingProps, dressingBoxes, FOOT } from './dressingData.js';
 
@@ -90,12 +92,28 @@ function planter(chain) {
   const top = PL.top;
   p.push(box(F * 2 - 0.04, 0.03, PL.half * 2 - 0.06, 0x3a2a1e, 0, top - 0.005, 0));
   const R = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
-  { const g = new THREE.SphereGeometry(0.5, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(0.56, 0.7, 1.3); p.push(part(g, 0x2d4424, 0, top, 0)); }
-  for (let i = 0; i < 34; i++) {
-    const th = R(i, 5) * 6.283, ph = Math.acos(1 - R(i, 6) * 0.92), rr = 0.5;
-    const x = Math.sin(ph) * Math.cos(th) * rr * 0.56, y = Math.cos(ph) * rr * 0.7, z = Math.sin(ph) * Math.sin(th) * rr * 1.3;
-    const g = new THREE.IcosahedronGeometry(0.055 + R(i, 4) * 0.03, 0); g.scale(1, 0.6, 1);
-    p.push(part(g, R(i, 7) < 0.62 ? 0xc8163c : R(i, 7) < 0.86 ? 0xe03565 : 0xa50f2a, x, top + 0.01 + y, z));
+  // Separate root balls under folded leaves and drooping clusters. The
+  // per-instance growth field in streetPlanting.js moves the whole crown.
+  for (let j = 0; j < 6; j++) {
+    const x = (j % 2 ? 1 : -1) * .068, z = (j - 2.5) * .21;
+    const height = .20 + .071 * R(j, 2);
+    const mound = new THREE.IcosahedronGeometry(1, 1);
+    mound.scale(.205, height, .214);
+    p.push(part(mound, j % 2 ? 0x3b5729 : 0x364d2c, x, top + .078, z, 0, j));
+    for (let k = 0; k < 21; k++) {
+      const i = j * 21 + k, a = k * 2.39996 + .8 * j;
+      const v = .06 + .94 * R(i, 3), h = Math.sqrt(1 - v * v);
+      const u = Math.cos(a) * h, w = Math.sin(a) * h;
+      const cx = x + .20 * u, cy = top + .079 + v * height, cz = z + .21 * w;
+      const leaf = new THREE.OctahedronGeometry(1);
+      leaf.scale(.03 + .024 * R(i, 5), .019, .078 + .025 * R(i, 6));
+      p.push(part(leaf, R(i, 8) < .5 ? 0x4c6a31 : 0x344c23, cx, cy, cz, -.67 * v, Math.PI / 2 - a, a));
+      if (k % 3 === 0) {
+        const flower = new THREE.IcosahedronGeometry(.036 + R(i, 4) * .031, 0);
+        flower.scale(1, .63, 1);
+        p.push(part(flower, R(i, 7) < .6 ? 0xc8163c : 0xe03565, cx + u * .045, cy + v * .052, cz + w * .045, w, a, -u));
+      }
+    }
   }
   for (let i = 0; i < 20; i++) {
     const sx = i % 2 ? 1 : -1, z = -0.68 + (i >> 1) * 0.15, c = R(i, 9) < 0.65 ? 0xf3c51c : R(i, 9) < 0.9 ? 0x58288a : 0xf2efe6;
@@ -181,9 +199,25 @@ const KINDS = {
     p.push(box(0.03, 0.3, 0.03, DARK, -0.06, 0.15, 0.12));                                     // the stand
     return p;
   },
-  // two compartments (dry and wet), grey steel with coloured lids
-  bin: () => [box(0.82, 0.78, 0.46, 0x4a4f55, 0, 0.39, 0), box(0.4, 0.06, 0.48, 0x1c1d20, -0.205, 0.81, 0), box(0.4, 0.06, 0.48, 0x1c4f8f, 0.205, 0.81, 0),
-    box(0.26, 0.12, 0.02, 0xd8d8d0, -0.205, 0.6, 0.235), box(0.26, 0.12, 0.02, 0xd8d8d0, 0.205, 0.6, 0.235)],
+  // Recess the liner and leave a real opening under the overhanging lid.
+  bin: () => {
+    const wall = 0x52585a, edge = 0x767b7c, gap = 0x151918;
+    const pieces = [box(.77,.062,.396,gap,0,.031,0), box(.82,.52,.46,wall,0,.322,0)];
+    for (const x of [-.39,0,.39]) pieces.push(box(.032,.23,.458,wall,x,.696,0));
+    for (const x of [-.205,.205]) {
+      const color = x < 0 ? 0x292e32 : 0x18548a;
+      pieces.push(box(.366,.196,.185,gap,x,.677,0), box(.402,.043,.482,color,x,.801,0));
+      for (const s of [-1,1]) {
+        pieces.push(box(.36,.488,.009,edge,x,.32,.231*s),
+          box(.344,.466,.012,wall,x,.32,.235*s),
+          box(.341,.027,.062,color,x,.596,.20*s),
+          box(.124,.088,.008,color,x,.456,.243*s),
+          box(.082,.006,.009,0xb6b7b1,x,.434,.244*s));
+        for (const dx of [-.013,.013]) pieces.push(box(.013,.036,.008,0xcfcec9,x+dx,.468,.246*s));
+      }
+    }
+    return pieces;
+  },
   bollard: () => [cyl(0.1, 0.82, 0x3b3e43, 0, 0.41, 0, 12), cyl(0.104, 0.07, 0xe9e9e2, 0, 0.66, 0, 12), cyl(0.11, 0.05, 0x2a2c30, 0, 0.845, 0, 12)],
   cabinet: () => [box(0.9, 1.25, 0.5, 0x6d776a, 0, 0.625, 0), box(0.96, 0.05, 0.56, 0x50584e, 0, 1.275, 0), box(0.02, 0.9, 0.3, 0x5a6358, 0, 0.62, 0.255), box(0.92, 0.08, 0.52, 0x3a3f39, 0, 0.04, 0)],
   // a classic pillar hydrant: a flanged foot, the barrel, a bolted flange at the top of it, the bonnet and its
@@ -221,23 +255,42 @@ export function createDressing({ scene, addCollider = null }) {
   const group = new THREE.Group(); group.name = 'dressing'; scene.add(group);
   const props = dressingProps();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2 });
+  const flowers = planterFinish();
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0);
   const meshes = {}, spots = { camera: [], police: [] };
   for (const [kind, build] of Object.entries(KINDS)) {
     const list = props.filter((p) => p.kind === kind); if (!list.length) continue;
     const geo = mergeGeometries(build(), false); geo.computeBoundingSphere();
-    const im = new THREE.InstancedMesh(geo, mat, list.length); im.name = `dressing-${kind}`;
-    im.castShadow = kind !== 'bollard'; im.receiveShadow = true;
-    list.forEach((p, i) => {
-      const y = groundHeight(p.x, p.z, p.x > L.wallX ? 4 : 0.5);
-      _p.set(p.x, y, p.z); _q.setFromAxisAngle(_up, p.yaw || 0);
-      im.setMatrixAt(i, _m.compose(_p, _q, _s));
-      if (p.colour != null) im.setColorAt(i, new THREE.Color(p.colour));
-      if (spots[kind]) spots[kind].push({ x: p.x, y, z: p.z, yaw: p.yaw || 0 });
-    });
-    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.computeBoundingSphere();                            // (so a kind out of view is skipped)
-    group.add(im); meshes[kind] = im;
+    const planter = kind === 'planter' || kind === 'planterEnd';
+    const split = kind === 'bike' || planter;
+    const cells = new Map();
+    for (const p of list) {
+      const key = split ? Math.round(p.x / 80) + ',' + Math.round(p.z / 80) : '';
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(p);
+    }
+    meshes[kind] = [];
+    for (const items of cells.values()) {
+      const im = new THREE.InstancedMesh(geo, planter ? flowers.material : mat, items.length);
+      if (planter) im.customDepthMaterial = flowers.depth;
+      im.name = `dressing-${kind}`;
+      im.castShadow = kind !== 'bollard'; im.receiveShadow = true;
+      items.forEach((p, i) => {
+        const y = groundHeight(p.x, p.z, p.x > L.wallX ? 4 : 0.5);
+        _p.set(p.x, y, p.z); _q.setFromAxisAngle(_up, p.yaw || 0);
+        im.setMatrixAt(i, _m.compose(_p, _q, _s));
+        if (p.colour != null) im.setColorAt(i, new THREE.Color(p.colour));
+        if (spots[kind]) spots[kind].push({ x: p.x, y, z: p.z, yaw: p.yaw || 0 });
+      });
+      im.computeBoundingBox();
+      if (planter) {
+        im.boundingBox.max.y += .18;
+        im.boundingBox.expandByVector(new THREE.Vector3(.072, 0, .08));
+      }
+      im.intersectsFrustum = intersectsStaticBox;
+      group.add(im);
+      meshes[kind].push(im);
+    }
   }
   if (addCollider) {
     for (const b of dressingBoxes()) Object.assign(addCollider('bikes'), b);          // (the crowd walks round these too)

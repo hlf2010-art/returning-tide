@@ -16,17 +16,24 @@ export const BENCH_ROUTE = [
   { p: [-18, 1.7, -199], look: [-120, 4, -201] },
   { p: [-90, 1.7, -201], look: [-200, 5, -201] },
 ];
+// Use consecutive animation timestamps only. A long foreground stall is a
+// real sample, while the interval spanning a tab switch is not.
+export function benchGap(run, now, hidden) {
+  const last = run.last;
+  run.last = hidden ? null : now;
+  return hidden || last == null || now <= last ? 0 : now - last;
+}
+
 // frame times (ms, in order) -> what the player is told
 export function benchStats(ms) {
   if (!ms.length) return null;
   const total = ms.reduce((s, v) => s + v, 0), sorted = [...ms].sort((a, b) => b - a);
   const worst = sorted.slice(0, Math.max(1, Math.round(ms.length * 0.01)));
-  const p99 = worst[worst.length - 1];
   return {
     frames: ms.length, seconds: total / 1000,
     avgFps: (ms.length * 1000) / total,
     low1: 1000 / (worst.reduce((s, v) => s + v, 0) / worst.length),   // the average of the slowest 1% of frames
-    p99ms: p99, worstMs: sorted[0],
+    p95ms: sorted[Math.floor(ms.length * 0.05)], p99ms: sorted[Math.floor(ms.length * 0.01)], worstMs: sorted[0],
   };
 }
 // where the camera is at fraction u (0..1) of the route: Catmull-Rom through the points

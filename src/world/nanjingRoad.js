@@ -476,6 +476,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   const scrTex = screenAtlas(), scrMat = new THREE.MeshBasicMaterial({ map: scrTex }); scrMat.color.setScalar(1.6); asLight(scrMat, 'screens', 0.08);
   for (const s of screens) { const p = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.w * 0.5), scrMat); p.position.set(s.x, s.y, s.z); if (s.dir < 0) p.rotation.y = Math.PI; group.add(p); }
   // ---- materials ----
+  B.stone.addCells(group, M.stone, 'nj-stone', 96);
   flush(B, M, group, 'nj-');
   // the signs: lit at night, painted boards by day; drawn now and again once the sign faces are in
   signAt.draw(); bladeAt.draw(); loadSignFonts().then(() => { signAt.draw(); bladeAt.draw(); });

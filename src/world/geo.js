@@ -1,5 +1,6 @@
 // Geometry batching: world pieces are merged per material to keep draw calls low.
 // Every vertex carries a `flood` value = how much architectural floodlight it receives.
+import { intersectsStaticBox } from '../engine/renderBudget.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -86,6 +87,25 @@ export class Batch {
   get empty() { return this.list.length === 0; }
 
   geometry() { return mergeGeometries(this.list, false); }
+
+  // Keep each source piece intact. The first vertex only chooses a cell;
+  // culling uses the entire merged geometry, including any overhangs.
+  addCells(group, material, name, size) {
+    const cells = new Map();
+    for (const geo of this.list) {
+      const p = geo.attributes.position;
+      const key = Math.floor(p.getX(0) / size) + ',' + Math.floor(p.getZ(0) / size);
+      if (!cells.has(key)) cells.set(key, new Batch());
+      cells.get(key).list.push(geo);
+    }
+    this.list.length = 0;
+    for (const batch of cells.values()) {
+      const mesh = batch.mesh(material, name);
+      mesh.geometry.computeBoundingBox();
+      mesh.intersectsFrustum = intersectsStaticBox;
+      group.add(mesh);
+    }
+  }
 
   mesh(material, name = '') {
     const m = new THREE.Mesh(this.geometry(), material);

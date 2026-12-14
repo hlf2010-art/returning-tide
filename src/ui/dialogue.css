@@ -204,6 +204,14 @@ html body #thought#thought .zh { color: var(--dl-jade); }
   html body #subtitle#subtitle #sub-text::before, html body #ride-sub#ride-sub .tx::before, html body #talk#talk .l:last-child::before, html body #subtitle#subtitle .opt.sel::after { animation: none; }
 }
 html body #hud.sub-on #thought { bottom: calc(clamp(56px, 13vh, 132px) + 230px); }
+/* Keep the first spoken words clear of the map while walking. On small
+   handsets let the line finish before bringing the map back. */
+@media (min-width: 800px) and (max-width: 1220px) {
+  #hud:has(#minimap.on) #subtitle#subtitle:not(.interacting) { width: min(760px, 100vw - 440px); }
+}
+@media (max-width: 799px) {
+  #hud.sub-on #minimap.on { opacity: 0; }
+}
 
 /* Make room for the active exchange, even if a title was mid-fade. */
 #hud.in-dialogue #thought, #hud.in-dialogue #chapter-card, #hud.in-dialogue #place, body:has(#hud.in-dialogue) #achv {
@@ -213,7 +221,7 @@ html body #hud.sub-on #thought { bottom: calc(clamp(56px, 13vh, 132px) + 230px);
 @media (max-height: 430px), (max-width: 480px) {
   html body #subtitle#subtitle.interacting .tide-sunk { display: none; }
 }
-@media (max-height: 540px) {
+@media (max-height: 615px) {
   /* Leave the actors' faces clear in short landscape windows. */
   html body #subtitle#subtitle.interacting { bottom: max(16px, env(safe-area-inset-bottom)); }
   html body #subtitle#subtitle.interacting #sub-text {

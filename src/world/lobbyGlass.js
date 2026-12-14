@@ -111,6 +111,32 @@ export function updateLobbyGlass(dt, pp) {
   }
 }
 
+// Guests are nested under the hotel alongside its walls and fittings. Hide
+// them first, or one skinned guest makes the entire building disappear from
+// the room probe. The other characters are top-level avatar hierarchies.
+export function withLobbyCapture(scene, rooms, draw) {
+  const hidden = [];
+  function hide(target) {
+    if (!target?.visible) return;
+    hidden.push(target); target.visible = false;
+  }
+  try {
+    for (const room of rooms) {
+      for (const m of room.mats) hide(m);
+      hide(room.visitors); hide(room.pianist);
+    }
+    for (const root of scene.children) {
+      if (!root.visible) continue;
+      let actor = false;
+      root.traverseVisible(o => { if (o.isSkinnedMesh) actor = true; });
+      if (actor) hide(root);
+    }
+    return draw();
+  } finally {
+    for (const item of hidden) item.visible = true;
+  }
+}
+
 // capture each room you're near (from its probe, the glass hidden) when you first come near it, and again
 // when the light has changed (the hour, the floods): what the lobby glass reflects from inside
 // (half a second after you come near: by then whatever draws the room, which may be another module's, is showing)
@@ -124,17 +150,20 @@ export function captureLobbies(renderer, scene, pp, force = false, dt = 1 / 60) 
     room.nearT = (room.nearT || 0) + dt;
     if (!force && room.nearT < 0.5) continue;
     if (!force && room.env && room.at != null && Math.abs(room.at - day) < 0.15) continue;
-    const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
+    // Bound the source before PMREM convolves it. A single invalid HDR
+    // highlight can otherwise contaminate a whole mip chain and blacken all
+    // polished surfaces. sRGB retains precision in the dark stone and wood.
+    const rt = new THREE.WebGLCubeRenderTarget(256, {
+      type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace,
+    });
     const cam = new THREE.CubeCamera(0.1, 60, rt);   // (the far plane culls the rest of the city: only the room and the street outside it)
     cam.position.copy(room.probe);
     // (without the panes, and without people: whoever stood there would stay in the glass, frozen, after they'd
     // gone, and from inside you'd see your own headless first-person body in the window)
-    const hidden = [];
-    for (const r of ROOMS) for (const m of r.mats) { if (m.visible) { m.visible = false; hidden.push(m); } }
-    for (const c of scene.children) { if (!c.visible) continue; let person = false; c.traverse((o) => { if (o.isSkinnedMesh) person = true; }); if (person) { c.visible = false; hidden.push(c); } }
-    scene.updateMatrixWorld(true);
-    cam.update(renderer, scene);
-    for (const m of hidden) m.visible = true;
+    withLobbyCapture(scene, ROOMS, () => {
+      scene.updateMatrixWorld(true);
+      cam.update(renderer, scene);
+    });
     const pmrem = new THREE.PMREMGenerator(renderer);
     const env = pmrem.fromCubemap(rt.texture).texture;
     rt.dispose(); pmrem.dispose();

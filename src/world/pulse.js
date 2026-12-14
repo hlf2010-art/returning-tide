@@ -46,11 +46,7 @@ function glowMaterial() {
   });
 }
 
-// barges: [x of their lane, speed m/s (+ southward), where along the river they start]
-const BARGES = [[120, 3.2, -300], [150, -2.6, 100], [175, 2.8, 420], [205, -3.4, -520], [235, 2.2, -60], [262, -2.9, 560], [300, 3.0, 250], [330, -2.4, -380]];
-const RIVER_Z = 700;
-
-export function createPulse({ scene, getCrowd, getTraffic, cameras = [], police = [] }) {
+export function createPulse({ scene, barges = [], getCrowd, getTraffic, cameras = [], police = [] }) {
   const group = new THREE.Group(); group.name = 'pulse'; scene.add(group);
   const quad = new THREE.PlaneGeometry(1, 1);
   const geo = new THREE.InstancedBufferGeometry(); geo.index = quad.index; geo.attributes.position = quad.attributes.position; geo.attributes.uv = quad.attributes.uv;
@@ -59,19 +55,6 @@ export function createPulse({ scene, getCrowd, getTraffic, cameras = [], police 
   geo.setAttribute('iPos', iPos); geo.setAttribute('iCol', iCol); geo.instanceCount = 0;
   const glows = new THREE.Mesh(geo, glowMaterial()); glows.frustumCulled = false; glows.renderOrder = 6; glows.name = 'pulse-glows';
   group.add(glows);
-
-  // barges: a low black hull with a wheelhouse aft, one instanced mesh
-  const hull = (() => {
-    const parts = [new THREE.BoxGeometry(9, 1.6, 62).translate(0, 0.4, 0), new THREE.BoxGeometry(7.6, 2.6, 6).translate(0, 2.2, -26), new THREE.BoxGeometry(8.4, 0.5, 44).translate(0, 1.45, 4)];
-    const g = new THREE.BufferGeometry(), pos = [], nor = [];
-    for (const p of parts) { const q = p.toNonIndexed(); pos.push(...q.attributes.position.array); nor.push(...q.attributes.normal.array); }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    return g;
-  })();
-  const barges = new THREE.InstancedMesh(hull, new THREE.MeshStandardMaterial({ color: 0x1b1d1f, roughness: 0.8, metalness: 0.1 }), BARGES.length);
-  barges.instanceMatrix.setUsage(THREE.DynamicDrawUsage); barges.frustumCulled = false; barges.name = 'pulse-barges';
-  group.add(barges);
-  const B = BARGES.map(([x, v, z]) => ({ x, v, z }));
 
   // leaves: small quads tumbling down round Hankou Road's planes
   const LEAVES = 60;
@@ -86,7 +69,7 @@ export function createPulse({ scene, getCrowd, getTraffic, cameras = [], police 
   const flashes = [];                        // { x, y, z, t, kind }
   let flashAcc = 0, floodsWas = 0, raised = [], t = 0, glancing = [];
   const camState = cameras.map(() => ({ wait: 2 + rnd() * 6 }));
-  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(), _up = new THREE.Vector3(0, 1, 0);
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler();
   const stats = { flashes: 0, glows: 0 };
   let n = 0;
   const glow = (x, y, z, size, r, g, b) => { if (n >= MAX) return; iPos.setXYZW(n, x, y, z, size); iCol.setXYZ(n, r, g, b); n++; };
@@ -160,23 +143,18 @@ export function createPulse({ scene, getCrowd, getTraffic, cameras = [], police 
         glow(p.x - fz * 0.25, p.y + 2.78, p.z + fx * 0.25, 0.6, 4 * r * night, 0.25 * r * night, 0.2 * r * night);
         glow(p.x + fz * 0.25, p.y + 2.78, p.z - fx * 0.25, 0.6, 0.2 * b * night, 0.4 * b * night, 4.5 * b * night);
       }
-      // barges
-      B.forEach((b, i) => {
-        b.z += b.v * dt; if (b.z > RIVER_Z) b.z = -RIVER_Z; else if (b.z < -RIVER_Z) b.z = RIVER_Z;
-        const yaw = b.v > 0 ? 0 : Math.PI, bob = Math.sin(t * 0.5 + i) * 0.08;
-        _p.set(b.x, L.waterY + bob, b.z); _q.setFromAxisAngle(_up, yaw);
-        barges.setMatrixAt(i, _m.compose(_p, _q, _s));
-        if (night > 0.2) {
-          const d = b.v > 0 ? 1 : -1, k = night;
-          // masthead white forward, stern white, port red / starboard green (port is on the left facing forward)
-          glow(b.x, L.waterY + 5.2, b.z + d * 20, 0.8, 3 * k, 3 * k, 2.8 * k);
-          glow(b.x, L.waterY + 4.0, b.z - d * 27, 0.6, 2.4 * k, 2.4 * k, 2.2 * k);
-          glow(b.x + d * 4.2, L.waterY + 3.5, b.z - d * 24, 0.5, 3 * k, 0.15 * k, 0.1 * k);
-          glow(b.x - d * 4.2, L.waterY + 3.5, b.z - d * 24, 0.5, 0.15 * k, 3 * k, 0.6 * k);
-          glow(b.x, L.waterY + 3.0, b.z - d * 23, 1.8, 0.5 * k, 0.4 * k, 0.25 * k);          // the wheelhouse windows
-        }
-      });
-      barges.instanceMatrix.needsUpdate = true;
+      // River traffic owns the hulls and the clock. Use each live hull's
+      // beam and length to keep the original running lights on the bridge.
+      if (night > 0.2) for (const { g, speed, wake } of barges) {
+        const { x, y, z } = g.position;
+        const d = Math.sign(speed), half = Math.abs(wake.z), beam = wake.w, k = night;
+        const bridge = z - d * half * 0.68;
+        glow(x, y + 8.7, bridge, 0.8, 3 * k, 3 * k, 2.8 * k);
+        glow(x, y + 2.1, z - d * half * 0.97, 0.6, 2.4 * k, 2.4 * k, 2.2 * k);
+        glow(x + d * beam * 0.77, y + 4.1, bridge, 0.5, 3 * k, 0.15 * k, 0.1 * k);
+        glow(x - d * beam * 0.77, y + 4.1, bridge, 0.5, 0.15 * k, 3 * k, 0.6 * k);
+        glow(x, y + 5.1, bridge, 1.8, 0.5 * k, 0.4 * k, 0.25 * k);
+      }
       // leaves (only when you're anywhere near Hankou Road)
       const nearHankou = eye.x < -20 && eye.x > -110 && Math.abs(eye.z) < 60;
       leaves.visible = nearHankou;

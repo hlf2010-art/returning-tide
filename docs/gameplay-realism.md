@@ -1,0 +1,55 @@
+# Capturing the playable Bund
+
+Use the production game at the site root. The scene, character controllers, collisions, camera, streaming, lighting and normal render passes must all run. The independent film entry is outside this test.
+
+## Reproduce a run
+
+Install the project dependencies with `npm ci`. The capture tool needs Python 3 with Playwright, a WebGL 2 Chromium build, FFmpeg with libx264 and ffprobe. The separate renderer fixture uses Node Playwright, as does the interaction suite. Install it with `npm install --no-save --package-lock=false playwright` if your environment does not supply it.
+
+```sh
+npm test
+npm run test:startup
+export CHROMIUM=/usr/bin/chromium
+npm run test:renderer
+OUT=$(mktemp -d)
+HUD=1 UI=ABCDE PATHS=ABCDE FRAMES=54 LONG_FRAMES=250 SIZE=1024 \
+  AO=1 MSAA=2 MIRROR=1024 GAME_QUERY='nolock&lang=zh&fresh&hour=14:16&weather=clear' \
+  python3 -u tools/gameplay/record.py dist "$OUT" >"$OUT/log" 2>&1
+python3 tools/gameplay/verify.py "$OUT"
+```
+
+For Mesa software rendering on a headless Linux host, also export `LIBGL_ALWAYS_SOFTWARE=1` and `EGL_PLATFORM=surfaceless` before launching either browser. The local server binds to loopback. Each run needs an empty output directory. The capture launches its own ephemeral browser profile and creates a fresh game. It never reads or changes the player's saves.
+
+## Controls and scope
+
+The test opens the normal game, calls its start handler and sets the initial player pose once per route through the game's test API. After a warmup the runner dispatches keyboard and mouse events to the normal input handlers. No test code sets the camera transform or player position during a take. The route uses scripted inputs. Other pedestrians and traffic can change the result.
+
+| Route | Check |
+|---|---|
+| A | Walk into the Peace Hotel rotunda and turn towards the centre. Inspect floor reflections, lamps and upholstery. |
+| B | Walk towards the Bund steps from the zebra crossing. Inspect cars, pedestrians, trees and the skyline. |
+| C | Approach the river railing, pan across the boats, release W and jump with Space. |
+| D | Approach Lin, release W and press E. Verify the transition from play to dialogue. |
+| E | Sprint up the left side of the steps, steer towards the two speakers, slow to a walk, stop and press E. At 250 frames the runner also presses Escape, turns right and walks along the promenade. The earlier 165-frame test ends during dialogue. |
+
+Use `PATHS=E UI=E` to repeat only the continuous route. The scripts hold resolution and quality fixed for comparisons. The default test view uses a 68 degree vertical field of view. The run above uses a custom desktop profile with medium population detail, scale 1, one shadow slot, 2× requested MSAA, ambient occlusion, bloom, and a 1024 px river mirror. Adaptive scaling, wet paving SSR and the separate paving reflection of people are disabled. Hotel reflections and the river reflection remain live. Normal gameplay retains its own graphics presets and adaptive resolution.
+
+## Check the evidence
+
+- `setup.json` records the route settings. `trace.jsonl` contains a row for each presented game frame with delta time, player position, eye position, yaw, pitch, field of view, interaction mode and control changes. `screen.json` records browser screenshot receipt times. Only routes listed in `UI` have an exact screen readback per game frame.
+- The lettered PNGs come directly from the WebGL canvas immediately after the real composer finishes. The browser captures prefixed with `hud-` also show the live HTML interface. They hold the next animation frame until Chrome completes the capture. Both use the same game instance.
+- The ordinary MP4s play every frame in order at the average simulation rate. The game caps simulation deltas at 50 ms on a slow machine. The extra `hud-*-clock.mp4` files keep actual screenshot intervals, including time spent on readback. Neither measure normal hardware frame rate. Use `npm run test:city` separately for performance testing. Captures are silent.
+- `verify.py` checks ordered input traces, movement, turns, height, interactions, H.264 frame counts and duration, near-black frames and screen timestamps. Review the log for asset and shader failures. A clean run does not establish visual realism. Keep unsuccessful routes, including blocked paths.
+- Give each independent reviewer one randomly numbered copy of a complete canvas take. Keep the route, file metadata, previous opinions, HUD version and code out of the prompt. Record the judgement and visual evidence before mapping the number back to its route. Do not crop, replace backgrounds, interpolate frames, grade or add synthetic motion to the capture.
+
+## Rendering notes
+
+The extended route uses a single initial spawn and ordinary player movement throughout. To reproduce a dialogue-only ending set `LONG_FRAMES=165`. Inspect the actual input and mode transitions in the trace since other pedestrians can block the route.
+
+The lobby reflection uses the reflected camera's depth map to keep nearby column bases sharper than distant ceilings on the same patch of rough stone. Local vertex occlusion on the character templates preserves some detail under the collar and around facial features. The fitted skirt has a separate damped twist during pivots. The test for that outfit checks the skinned knees against the animated skirt at two update rates.
+
+The daytime sky uses the upper hemisphere of Poly Haven's [Kloofendal 48d Partly Cloudy Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) at 2048 × 512. The WebP stores log radiance, decoded as `(exp2(5 * texel) - 1) / 8`. The sun follows the game clock. The far bank uses separate UV islands cut from the CC0 photograph [Shanghai skyline from the bund](https://commons.wikimedia.org/wiki/File:Shanghai_skyline_from_the_bund.jpg). They are attached to individual tower meshes. Buildings occlude one another and are visible from the ferry and in the mirror. The near Pudong district has its own assets. See [surface scan credits](../public/paving/CREDITS.md) and the in-game credits.
+
+On desktop settings with ambient occlusion the renderer reprojects linear HDR colour using the last camera and the visible depth buffer. History is clamped to a four-neighbour range, attenuated at depth changes and reset on large position changes and resizes. It uses one additional RGBA16F history target, about 16 MiB at 1920 × 1080. It has no per-object motion vectors. Independently moving subjects may show residual trails. The renderer fixture checks a slow moving fence and verifies that a transparent volume with depth writes disabled does not create a solid shadow.
+
+The lobby uses a simplified reflection scene, a local probe and a restricted set of nearby skinned actors. Highly polished surfaces, car interiors, foliage, hair and cloth remain approximations. Conversation poses and relative blend shapes supplement the original recorded animations. They do not simulate individual hair fibres or solve full cloth collisions.
