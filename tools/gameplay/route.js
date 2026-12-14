@@ -108,7 +108,7 @@ Object.defineProperty(window, '__bund', {
         const active = view.nearAgents();
         const near = active.filter(a => view.bodyOf(a)?.person.root.visible).length;
         return { near, middle, far, expected: active.length + cards.instanceCount,
-          held: view.stats.held, overflow: view.stats.overflow, recovered: view.stats.recovered };
+          animationTime: view.stats.animationTime, held: view.stats.held, overflow: view.stats.overflow, recovered: view.stats.recovered };
       }
       let paths = [...opts.paths],
         id = '',

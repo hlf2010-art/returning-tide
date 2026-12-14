@@ -384,7 +384,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   }
   const _pp = new THREE.Vector3(), _pq2 = new THREE.Quaternion(), _ps = new THREE.Vector3();
   let nearSet = new Set(), rankT = 0, rankFx = 0, rankFz = 0;
-  const S = { near: 0, mid: 0, far: 0 };
+  const S = { near: 0, mid: 0, far: 0, animationTime: 0 };
   const handoff = crowdHandoff(N, S);
   // middle tier state per agent: in it (fading in), leaving it (fading out); its own stride phase
   let midSet = new Set();
@@ -439,7 +439,11 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     // (tools only: who is in which tier now, and how far through its fade)
     tiers() { const mids = {}; for (const id of new Set([...midSet, ...fading])) if (midFade[id] > 0) mids[id] = midFade[id]; return { near: [...live.keys()], mid: mids, pend: [...pendNear] }; },
     update(dt, eye, opts = {}) {
-      const t0 = performance.now() / 260, nowS = performance.now() / 1000;
+      // Use the same time step as the walker and the near animation
+      // mixer. Wall time can advance seconds while shaders compile, a
+      // tab is hidden or the game is paused. Keep all three LODs in sync.
+      S.animationTime += dt;
+      const nowS = S.animationTime;
       rain = opts.rain || 0;
       // every quarter second, or at once when you turn: the nearest few become full people, those in
       // view first (engine/crowd.js nearRank), with some hysteresis
@@ -551,7 +555,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           g.visible = i < nb; if (!g.visible) return;
           const right = !busyR && i % 2 === 0, bone = right ? b.person.bones.R : b.person.bones.L; if (!bone) { g.visible = false; return; }
           bone.getWorldPosition(_h); const off = (right ? -1 : 1) * 0.08 * (right ? i >> 1 : busyR ? i : i >> 1);
-          g.position.set(_h.x + cs * off, _h.y, _h.z - sn * off); g.rotation.set(moving ? Math.sin(t0 + i) * 0.08 : 0, root.rotation.y + (right ? -0.15 : 0.2), 0);
+          g.position.set(_h.x + cs * off, _h.y, _h.z - sn * off); g.rotation.set(moving ? Math.sin(nowS / .26 + i) * 0.08 : 0, root.rotation.y + (right ? -0.15 : 0.2), 0);
           const bc = BAG_COLORS[Math.floor(hash(a.id, 7 + i) * BAG_COLORS.length)], [pm, pr] = g.userData.mats, d = Math.floor(hash(a.id, 11 + i) * 4);
           pm.color.copy(bc); pr.color.copy(bc); pr.map.offset.set((d & 1) * 0.5, (d >> 1) * 0.5);
         });
@@ -562,12 +566,11 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         f.visible = !g.gone && !g.inside;
         if (b) { b.person.bones.R.getWorldPosition(_h); f.position.copy(_h); }
         else f.position.set(g.x + Math.cos(g.heading) * 0.25, g.y + 1.25, g.z - Math.sin(g.heading) * 0.25);
-        f.rotation.y = g.heading + Math.PI / 2 + Math.sin(performance.now() / 600 + i) * 0.25;
+        f.rotation.y = g.heading + Math.PI / 2 + Math.sin(nowS / .6 + i) * 0.25;
       });
       // the middle tier
       if (mid) {
         mid.begin();
-        const now = performance.now() / 1000;
         const drawMid = (id, inTier) => {
           const a = crowd.agents[id];
           if (!a || a.gone || a.out || a.inside || live.has(id)) { midFade[id] = 0; return false; }
@@ -588,9 +591,9 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
             const c = bk.clips[clip], sp = (bk.speeds && bk.speeds[clip]) || 1.1;
             midPhase[id] = (midPhase[id] + a.v * dt / (sp * c.dur)) % 1; t = midPhase[id];
           } else {
-            const rp = railPose(a, now);
+            const rp = railPose(a, nowS);
             clip = rp ? (rp.kind ? PHOTO_CLIP[rp.kind] : rp.base) : a.phone ? 'phone' : act === 'look' || a.kind === 'guide' ? 'look' : act === 'talk' ? 'talk1' : 'idle';
-            const c = bk.clips[clip] || bk.clips.idle; if (!bk.clips[clip]) clip = 'idle'; t = now / c.dur + hash(id, 5);
+            const c = bk.clips[clip] || bk.clips.idle; if (!bk.clips[clip]) clip = 'idle'; t = nowS / c.dur + hash(id, 5);
           }
           const lk = look(a), pushed = mid.push(a.role, a.x, a.y, a.z, yaw, a.scale || 1, clip, t, midFade[id], people.avatars[a.role].userData.zoneRef ? null : coatOf(id), id);   // (the look dyes the clothes: no coat over it)
           handoff.submitted(id, midFade[id], pushed);

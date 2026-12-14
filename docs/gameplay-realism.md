@@ -79,3 +79,7 @@ The public collision ramp still drives movement on the Bund. Near pedestrians us
 ## Sixth revision
 
 Record in ABGCDFE order. Read the HUD text before releasing each captured frame. G now follows the selected wearer with relative mouse inputs and logs their coordinates. A loaded accessory can still be out of frame or behind other people. Check the unedited frames separately. Pedestrians starting halfway along a route are now placed on the approach if the selected segment is a crossing. The same rule applies when the crowd density increases.
+
+## Seventh revision
+
+Repeat C, G and E with UI=CGE and PATHS=CGE. Keep all other options unchanged. These are the takes that follow pedestrians taking photographs at the railing. The full route set remains available using ABGCDFE. A delayed frame can take seconds of wall time on software rendering. The railing poses, idle clips, shopping bags and flags now share the same simulation delta as locomotion. The verifier checks the crowd animation clock against every game step, and the regression suite holds the simulation still while advancing the wall clock.

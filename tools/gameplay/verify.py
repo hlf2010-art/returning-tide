@@ -151,6 +151,15 @@ for route in opts["paths"]:
                           retained_frames=sum(c["held"] > 0 for c in census),
                           overflow_frames=sum(c["overflow"] > 0 for c in census),
                           fallback_frames=sum(c["recovered"] > 0 for c in census))
+        if any("animationTime" in c for c in census):
+            clocks = [r["crowd"].get("animationTime") for r in rows if "crowd" in r]
+            if len(clocks) != n or None in clocks:
+                issues.append(f"{route} incomplete animation clock")
+            else:
+                errors = [abs(b - a - r["dt"]) for a,b,r in zip(clocks, clocks[1:], rows[1:])]
+                s["crowd"]["clock_error_s"] = max(errors)
+                if max(errors) > 1e-5:
+                    issues.append(f"{route} crowd and game clocks drifted")
         if gaps or len(census) != n:
             issues.append(f"{route} inconsistent crowd submissions {gaps[:10]}")
     if route == "G":

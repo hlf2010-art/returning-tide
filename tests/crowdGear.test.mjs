@@ -226,6 +226,27 @@ console.log('PASS  connected face coverings fitted to ' + fitted + ' pedestrian 
       }
     }
     assert.ok(held && overflow);
+    // A stalled browser may spend several seconds presenting one frame.
+    // Pausing a photo pose must stop both the clip and its rail state.
+    for (const a of agents) { a.state = 'act'; a.act = 'photo'; a.v = 0; }
+    view.setNearCount(0);
+    for (let i = 0; i < 12; i++) view.update(.05, eye, {});
+    const stream = view.group.getObjectByName('crowd-mid').geometry.attributes.iAnim;
+    const snapshot = stream.array.slice();
+    const clock = view.stats.animationTime;
+    const now = Object.getOwnPropertyDescriptor(performance,'now');
+    try {
+      Object.defineProperty(performance,'now',{ configurable:true, value: () => 702746.27 });
+      view.update(0,eye,{});
+      assert.equal(view.stats.animationTime,clock);
+      assert.deepEqual(stream.array,snapshot);
+      view.update(.05,eye,{});
+      assert.equal(view.stats.animationTime,clock+.05);
+    } finally {
+      if (now) Object.defineProperty(performance,'now',now);
+      else delete performance.now;
+    }
+    console.log('PASS  a paused photo pose ignores wall clock jumps');
   } finally {
     if (saved === undefined) delete globalThis.document;
     else globalThis.document = saved;
