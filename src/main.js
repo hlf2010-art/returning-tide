@@ -11,7 +11,7 @@ import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';
 import * as THREE from 'three';
 import { scheduleSpotShadows, viewFrustum } from './engine/renderBudget.js';
-import { warmVisibleShaders } from './engine/warmup.js';
+import { warmPasses, warmShaders, warmShadows } from './engine/warmup.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, createFramePacer, pauseFrameDue, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
 import { createPlayer } from './engine/player.js';
@@ -29,7 +29,7 @@ import { createPromenade } from './world/promenade.js';
 import { createFloodWall } from './world/floodWall.js';
 import { createSignalTower } from './world/signalTower.js';
 import { createStreet } from './world/street.js';
-import { createLighting, captureEnvironment } from './world/lighting.js';
+import { createLighting, captureEnvironment, useStandInEnvironment } from './world/lighting.js';
 import { createClue } from './world/clue.js';
 import { createNpcs } from './world/npcs.js';
 import { createDialogueAudio } from './engine/dialogueAudio.js';
@@ -273,8 +273,21 @@ const titleUp = new Promise((resolve) => { titleIsUp = resolve; });
 // Use a task rather than waiting for rAF, which can stall in background tabs.
 const yieldBoot = () => globalThis.scheduler?.yield?.() ?? new Promise((resolve) => setTimeout(resolve, 0));
 
+// The boot's steps (their performance marks, tide-<step>) and where each puts the title's tide line
+// (ui/titleScreen.js): roughly its share of a first visit's wait. Once the files are in, building the
+// shaders is most of it (engine/warmup.js), and those steps move the line build by build.
+const BOOT_STEPS = [['fonts', 0.03], ['sky', 0.08], ['bund', 0.11], ['traffic', 0.13], ['nanjing', 0.16], ['streets', 0.19],
+  ['people', 0.38], ['outdoors', 0.4], ['lobbies', 0.42], ['capture-start', 0.44], ['capture-warm', 0.66], ['capture-end', 0.7],
+  ['compile', 0.72]];
 export async function start(titleScreen) {
   titleScreen.track(THREE.DefaultLoadingManager);
+  const reached = (step) => {
+    performance.mark('tide-' + step);
+    const i = BOOT_STEPS.findIndex(([s]) => s === step);
+    // waiting for the cast's files: the line follows the downloads
+    titleScreen.stage(BOOT_STEPS[i][1], BOOT_STEPS[i + 1]?.[1] ?? 0.98, step === 'streets' ? 'downloads' : null);
+  };
+  const along = (from, to) => (f) => titleScreen.stage(from, to, f);
   // the big downloads start first, side by side with the fonts and the sky being built (they used to
   // wait their turn: fonts, then the Bund's kit, then the people)
   performance.mark('tide-start');
@@ -285,7 +298,7 @@ export async function start(titleScreen) {
     [`900 40px ${FONT.serif}`, ALL_TEXT], [`500 40px ${FONT.serif}`, ALL_TEXT],
     [`700 40px ${FONT.sans}`, ALL_TEXT], [`40px ${FONT.hand}`, ALL_TEXT],
   ]);
-  performance.mark('tide-fonts');
+  reached('fonts');
   const M = createMaterials();
   // Procedural surfaces are ready immediately. Let the seven optional photos
   // follow the first frames, except in benchmarks which need the final materials.
@@ -296,9 +309,9 @@ export async function start(titleScreen) {
   const sky = createSky(), skyline = createSkyline(), river = createRiver({ pulse: params.get('pulse') !== '0' }), bridges = createBridges();   // the Garden, Nanpu and Yangpu bridges (world/bridges.js)
   river.setMirrorSize(gfx.mirror);
   await kitLoading;                                                      // the Bund's columns and cornices, modelled in Blender (world/bund.js)
-  performance.mark('tide-sky');
+  reached('sky');
   const bund = createBund(M), promenade = createPromenade(M), street = createStreet(M), clue = createClue();
-  performance.mark('tide-bund');
+  reached('bund');
   // Build streets and transit while the cast downloads.
   await yieldBoot();
   const pouch = createPouch();
@@ -309,9 +322,9 @@ export async function start(titleScreen) {
   traffic = createTraffic({ geom: crossing, vehicles: vehSpecs, peds: crossing.peds, shop: createShop({ queue: mannerSpec.queue, pickup: mannerSpec.pickup }) });
   const vehicles = createVehicles(vehSpecs), signals = createSignals();
   // Nanjing Road East to Henan Road, the metro's Exits 7 and 2 (world/nanjingRoad.js), Henan Road's traffic
-  performance.mark('tide-traffic');
+  reached('traffic');
   const nanjing = createNanjingRoad(M, { roomSize: gfxDetail({ ...gfx, lod: bootLod }).rooms || 384 }); scene.add(nanjing.group);
-  performance.mark('tide-nanjing');
+  reached('nanjing');
   const henan = createHenanTraffic({ scene, factor: params.has('q') && !params.has('traffic') ? 0.35 : gfxDetail({ ...gfx, lod: bootLod }).traffic, addCollider: addDynamicCollider });
   // the city buses and their stops (world/buses.js); they let the crowd's commuters on and off
   // the bus's kerbside announcement as the doors open / as it pulls away, if you're near enough to hear
@@ -341,11 +354,11 @@ export async function start(titleScreen) {
     ...nanjing.trees,                                                     // Century Square's planes, People's Park
     ...bundTreeClusters(),                                                // the Bund's kerb: planes and ginkgos, a mesh pair per 96 m and species
   ], { wetBoost: weatherUniforms.wetBoost });
-  performance.mark('tide-streets');
+  reached('streets');
   // real people (Microsoft Rocketbox, MIT) when their files load; the hand-built figures otherwise (Crowds Low: the original
   // fifteen street bodies only, not the extra thirteen)
   const people = await peopleLoading;
-  performance.mark('tide-people');
+  reached('people');
   const npcs = people ? createRealNpcs(people) : createNpcs(M);
   // the player's own body, seen when looking down (?body=0 to leave it out)
   const playerBody = people && people.avatars.player && params.get('body') !== '0' ? createPlayerBody(people, { walk: WALK_SPEED, run: RUN_SPEED }) : null;
@@ -368,17 +381,17 @@ export async function start(titleScreen) {
   const huracan = createHuracan(scene, { after: BENCH_URL ? null : titleUp });
   huracan.ready.then((r) => {
     if (!r) return;
-    R.renderer.compileAsync(huracan.group, camera, scene).catch(() => {});
+    warmShaders(R.renderer, huracan.group, camera, { scene, view: false, hidden: true }).catch(() => {});   // (for the composer's target, as the boot's)
     traffic.setSights([{ id: 'huracan', x: HURACAN_SPOT.x, z: HURACAN_SPOT.z }]);                        // passers-by look; some take a photo
     traffic.setObstacles([-1.5, 0, 1.5].map((dx) => ({ x: HURACAN_SPOT.x + dx, z: HURACAN_SPOT.z, r: 1.15 })));   // and walk round it
   });
   // the Peace Hotel's ground floor and the AIA lobby (world/interiors.js); their lamps join the light pool
   await yieldBoot();
-  performance.mark('tide-outdoors');
+  reached('outdoors');
   const interiors = createInteriors({ scene, renderer: R.renderer, people, hud, audio, getLife: () => life, save: () => saveLife(), player, onCard: showInfoCard, onLift: () => upper.goUp() });
   const aiaLife = createAiaLife({ scene, people, hud, getLife: () => life });   // agents and their clients in the AIA lobby (world/aiaLife.js)
   // up the lifts: the sixth floor and room 612 (world/hotelUpper.js)
-  performance.mark('tide-lobbies');
+  reached('lobbies');
   const upper = regionalInterior(() => createHotelUpper({ scene, hud, audio, getLife: () => life, save: () => saveLife(), player, travel, getWorld: () => world }),
     (lights) => lighting.addLights(lights), { near: (b) => b.y > SIX.y - 6 && b.y < SIX.y + 6, onBuilt: (room) => { indoorRooms.upper = makeIndoor(room.group, scene); } });
   // the lobbies' and the sixth floor's surfaces take only their share of the daylight; each has its own reflection probe (world/indoor.js)
@@ -421,10 +434,15 @@ export async function start(titleScreen) {
   // proximity checks enable these interiors on the first nearby frame.
   interiors.group.visible = jazz.group.visible = false;
   trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
-  performance.mark('tide-capture-start');
+  reached('capture-start');
   debug.archShaded = shadeArch(scene);   // the buildings take and cast the sun's shadow (world/materials.js)
+  // the capture draws the whole city around the deck: build its shaders first, a few at a time and in the
+  // background where the browser can, so the title keeps moving (engine/warmup.js)
+  useStandInEnvironment(R.renderer, scene);
+  await warmShaders(R.renderer, scene, camera, { view: false, onProgress: along(0.44, 0.66) });
+  reached('capture-warm');
   captureEnvironment(R.renderer, scene, [vehicles.group, henan.vehicles.group]);
-  performance.mark('tide-capture-end');
+  reached('capture-end');
   // what you buy: the courier at the kerb, parcels, the umbrella, headphones (world/belongings.js)
   const belongings = createBelongings({ scene, people, camera, hud, audio, getLife: () => life, save: () => saveLife() });
   // DiDi: a car from the traffic comes to the kerb; you ride in it (world/didi.js, world/rideFlow.js)
@@ -590,8 +608,19 @@ export async function start(titleScreen) {
   mission1.mission.on('change', (s) => { if (s.step === 'collect' || s.step === 'carry') life.flags.m1 = { step: s.step, sealed: s.sealed, string: s.string, witnessed: s.witnessed }; else delete life.flags.m1; saveLife(); });   // the pouch's outcome is kept in the save (world/career.js): the year comes back to it
   document.getElementById('inspect-paper').appendChild(clue.canvas);
   player.update(0);
-  performance.mark('tide-compile');
-  warmVisibleShaders(R.renderer, scene, camera);
+  reached('compile');
+  // Rehearse the title's first frame without drawing it: the camera takes its pose and the crowd, the
+  // trees' detail and the culled city blocks settle. Then build what it will draw (and what is added since
+  // the capture: the crowd, the street's people), so the first frame doesn't stop to build its shaders.
+  mode = 'entry'; dryRun = true;
+  try { frame(performance.now()); } finally { dryRun = false; mode = 'boot'; }
+  await warmShaders(R.renderer, scene, camera, { view: false, onProgress: along(0.72, 0.84) });
+  await warmShadows(R.renderer, scene, camera, { onProgress: along(0.84, 0.87) });   // the shadow maps' own
+  // the mirrors' cameras see fewer lights, which makes other programs: the river's far scenery, and the
+  // people in the paving where the lighting draws them (frame())
+  const mirrors = debug.noReflect ? [] : [world.river.camera, ...(R.peopleReflections ? [world.peopleMirror.camera] : [])];
+  for (const mirror of mirrors) await warmShaders(R.renderer, scene, mirror, { view: false, onProgress: along(0.87, 0.9) });
+  await warmPasses(R.renderer, R.composer.passes, { onProgress: along(0.9, 0.98) });   // and the post-processing's (engine/renderer.js)
   mode = 'entry';
   hud.ready(lifeClock(life.clock.minute));
   titleScreen.ready();
@@ -1864,10 +1893,13 @@ const talkOptions = { shared: { reach: 4, cone: 0.82 } };
 let lastPauseDraw = -Infinity;
 const drawDue = createFramePacer();
 let lastFrameAt = performance.now(), lastCpu = 0;
+// the boot's rehearsal of the first frame: everything updates and nothing is drawn (start(), before the
+// last shader warm-up, so the warm-up sees what the first frame will)
+let dryRun = false;
 function frame(now) {
   // the frame-rate cap (settings): skip this display refresh if it comes too soon
   const uncapped = params.has('q') || shotRun?.uncapped;
-  if (!drawDue(now, uncapped ? 0 : gfx.fps)) return;
+  if (!dryRun && !drawDue(now, uncapped ? 0 : gfx.fps)) return;
   const cpu0 = performance.now(), frameGap = now - lastFrameAt; lastFrameAt = now;     // (the liveliness numbers: frame time, main-thread time)
   const dt = Math.min(debug.dtMax || 0.05, Math.max(0, (now - last) / 1000)); last = now;   // dtMax: tools only (slow software GL)
   pad.update(dt);
@@ -1876,9 +1908,9 @@ function frame(now) {
     lastPauseDraw = now;
   } else lastPauseDraw = -Infinity;
   t += dt;
-  if (!world) return;
+  if (!world || mode === 'boot') return;   // (the boot's last steps build shaders between tasks: no frames until it's done)
   // Adjust the drawing buffer before drawing. Resizing after render clears the frame.
-  R.tick(mode === 'pause' || mode === 'bench', now);
+  if (!dryRun) R.tick(mode === 'pause' || mode === 'bench', now);
   if (mode === 'bench') { if (shotRun) shotsFrame(now); else benchFrame(now); }
 
   if (mode === 'entry') {             // a slow breath of camera movement behind the title
@@ -2112,6 +2144,7 @@ function frame(now) {
   camera.updateWorldMatrix(true, false);
   world.trees.setQuality(params.has('q') ? R.level : treeStep(gfx, R.drop), camera.position);
   scheduleSpotShadows(world.lighting.slots, viewFrustum(camera));
+  if (dryRun) return;
   // All passes see the same pose. Avoid walking the entire city again for
   // the river, paving, AO and SSR. Keep automatic updates for off-frame work.
   const autoUpdate = scene.matrixWorldAutoUpdate;

@@ -26,9 +26,31 @@ console.table(performance.getEntriesByType('mark')
   are built. The gap from `tide-streets` to `tide-people` measures the
   remaining wait for the cast.
 - `tide-capture-start` and `tide-capture-end` bracket the environment probe.
-- `tide-compile` starts shader preparation for the initial view.
-  `tide-ready` records when the entry controls become available. GPU work
-  can still be pending. Check the first rendered frames separately.
+  `tide-capture-warm` falls between them: everything before it builds the
+  probe's shaders and uploads its textures (`warmShaders` in
+  `src/engine/warmup.js`); after it, the probe draws.
+- `tide-compile` starts shader preparation for the initial view: a rehearsal
+  of the first frame that draws nothing, then the scene's shaders, the shadow
+  maps', the mirrors' (the river, the people in the paving) and the
+  post-processing passes'. `tide-ready` records when the entry controls
+  become available. GPU work can still be pending. Check the first rendered
+  frames separately.
+
+The warm-up builds a few materials at a time and hands the main thread back
+between steps, so the title keeps animating. Where the browser builds
+shaders in the background (`KHR_parallel_shader_compile`: Chrome, not
+headless SwiftShader), it waits for them without blocking, then finishes
+each program, the part that otherwise runs on the main thread at a
+program's first draw. Programs are built with a render target bound,
+because the scene draws into the composer's target: a program built for
+the canvas has tone mapping and sRGB output and is never used.
+
+The title's tide line follows the boot's steps (`BOOT_STEPS` in
+`src/main.js`), and the warm-ups' own counts inside their steps.
+
+Headless SwiftShader compiles at first draw, so its timings put the cost in
+the wrong places. Measure shader work on a real GPU with a cold shader
+cache: a browser profile or GPU driver cache that has not seen this build.
 
 For a travel smoke test, take the Peace Hotel lift to the sixth floor and
 travel to the Yangpu makerspace. Check the room, workbench and lighting on

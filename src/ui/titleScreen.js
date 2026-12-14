@@ -20,22 +20,37 @@ export function createTitleScreen() {
   const ctx = canvas.getContext('2d');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
 
-  // ---- loading progress: real asset counts where three.js reports them, a patient creep otherwise ----
-  const t0 = performance.now();
-  let assets = 0, ready = false, shown = 0, done = false;
+  // ---- loading progress: the boot's steps (main.js), each with its place on the line ----
+  // Inside a step the line follows the step's own count where it has one (the shader builds, the files
+  // downloading), and otherwise creeps towards the next step's place without reaching it. (It used to
+  // follow the file count alone, which reached its end early and left the line creeping on a timer,
+  // stopped whenever the boot held the main thread: 79-81% on a Mac in Safari.)
+  let ready = false, shown = 0, done = false;
+  let from = 0, to = 0.03, part = null, since = performance.now(), downloads = false;
+  let files = 0;          // the share of the files three.js is loading that are in
   let detach = () => {};
   function track(manager) {
     const prev = manager.onProgress;
     manager.onProgress = (url, loaded, total) => {
-      assets = Math.max(assets, total ? loaded / total : 0);
+      files = total ? loaded / total : 0;
       prev?.(url, loaded, total);
     };
     detach = () => { manager.onProgress = prev; };
   }
+  // where the boot is: a step from one place on the line to the next; f, the share of it done, or
+  // 'downloads' to follow the files
+  function stage(a, b, f = null) {
+    if (a !== from || b !== to) { from = a; to = b; part = null; since = performance.now(); downloads = false; }
+    if (f === 'downloads') downloads = true;
+    else if (typeof f === 'number') part = Math.max(part ?? 0, Math.min(1, f));
+  }
   const target = () => {
     if (ready) return 1;
-    const creep = 0.9 * (1 - Math.exp(-(performance.now() - t0) / 14000));
-    return Math.min(0.96, Math.max(creep, assets * 0.92));
+    // the creep: towards 70% of the step over a few seconds; where the step counts, the count leads
+    const creep = 0.7 * (1 - Math.exp(-(performance.now() - since) / 3000));
+    const counted = part ?? (downloads ? files : null);
+    const f = counted === null ? creep : Math.max(counted, creep * 0.6);
+    return from + (to - from) * Math.min(1, f);
   };
   // the gauge: one metre is PX pixels; the river surface in the painting reads the live tide, the screen's
   // foot reads low water, and the line's reading in between is what the gauge shows while loading
@@ -156,7 +171,7 @@ export function createTitleScreen() {
   raf = requestAnimationFrame(frame);
 
   return {
-    track,
+    track, stage,
     // the city has loaded: fill the line, flare, bring the card in
     ready() { ready = true; root.classList.remove('loading'); if (motion.matches) finish(); },
     fail() { root.classList.remove('loading'); root.classList.add('failed'); finish(); stop(); },
