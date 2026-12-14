@@ -85,8 +85,15 @@ export function makeLook(a, cast = {}) {
     glasses: r(15) < (kid ? 0.05 : old ? 0.4 : 0.24) ? lin(pickOf(FRAMES, id, 16)) : null,
     mask: r(17) < (old ? 0.16 : 0.06) ? lin(pickOf(MASKS, id, 18)) : null,
     bag: r(19) < (teen || kid ? 0.6 : youngish ? (f ? 0.5 : 0.3) : 0.1) ? (teen || kid || (!f && r(20) < 0.7) || r(20) < 0.35 ? 'backpack' : 'cross') : null,
-    bagColor: lin(pickOf(BAGS, id, 21)),
+    bagColor: lin(choose(BAGS, 21)),
   };
+  if (acc.bag) {
+    // Even packs cut from the same canvas weather at different rates.
+    // The close and instanced bags consume this same per-person colour.
+    const wear = r(23), dye = r(24) - .5;
+    acc.bagColor = acc.bagColor.map((value,i) =>
+      value * (.71 + .48*wear) * (1 + (1-i)*dye*.41) + .022 * wear*wear);
+  }
   if (acc.hat && acc.scarf && r(22) < 0.5) acc.scarf = null;   // (not everyone bundled up at once)
   return { top, bottom, hair, h, w, acc };
 }
@@ -291,6 +298,26 @@ varying vec3 vZone;
 ${instanced ? 'attribute vec4 iLkTop; attribute vec4 iLkBot; attribute vec4 iLkHair; varying vec4 vLkTop; varying vec4 vLkBot; varying vec4 vLkHair;' : ''}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
 vZone = zone;${instanced ? '\nvLkTop = iLkTop; vLkBot = iLkBot; vLkHair = iLkHair;' : ''}`);
+  // In the near tier a bent elbow shortens the blended skinning basis.
+  // Use that actual strain for narrow folds in the cloth normals. The
+  // per-vertex dye zone excludes bare forearms and hands. No time noise.
+  if (!instanced && !hair) {
+    shader.vertexShader = shader.vertexShader.replace('#include <skinnormal_vertex>', `#include <skinnormal_vertex>
+      #ifdef USE_SKINNING
+        float coat = smoothstep(.56,.96,zone.x);
+        float widthCm = abs(position.x);
+        float sleeve = smoothstep(19.,28.,widthCm)*(1.-smoothstep(50.,60.,widthCm));
+        float waist = (1.-smoothstep(12.,22.,widthCm))*smoothstep(81.,93.,position.z)
+                    * (1.-smoothstep(114.,123.,position.z));
+        vec3 yarn = vec3(.68*sign(position.x)*sleeve,0.,-.74-.26*(1.-sleeve));
+        vec3 threadDir = mat3(skinMatrix)*yarn;
+        float strain = clamp(dot(yarn,yarn)-dot(threadDir,threadDir),0.,.35);
+        float compress = smoothstep(.0004,.084,strain);
+        float foldPhase = dot(position,yarn)*.94 + position.y*.32 + .45*compress;
+        float crease = cos(foldPhase) + .24*cos(foldPhase*2.13+.8);
+        objectNormal += threadDir * (coat*(sleeve+.6*waist)*crease*(.07+.38*compress));
+      #endif`);
+  }
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `${defs}#include <common>
 varying vec3 vZone;

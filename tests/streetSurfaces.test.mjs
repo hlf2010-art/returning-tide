@@ -11,7 +11,7 @@ import { streetFinishes } from '../src/world/streetFinishes.js';
 import { weatherUniforms, trafficPaint } from '../src/world/materials.js';
 import { TOD } from '../src/world/dayNight.js';
 import { Batch } from '../src/world/geo.js';
-import { L } from '../src/world/layout.js';
+import { L, deckLamps, CLUE_LAMP_Z, DECK_LAMP_X, colliders } from '../src/world/layout.js';
 import { buildSteps, streetContacts, planterFootings } from '../src/world/streetSurfaces.js';
 
 const { x0, x1, halfW, steps } = L.stair;
@@ -264,3 +264,8 @@ console.log('PASS  two world-space paint samples, tyre film and four rolling hub
   assert.ok(trim[0] > trim[1] && trim[1] > trim[2]);
 }
 console.log('PASS  C-pillar finishes independent of head and tail lamps');
+
+assert.equal(deckLamps.filter(z => z === CLUE_LAMP_Z).length, 1);
+assert.ok(colliders.some(c => c.minX < DECK_LAMP_X && c.maxX > DECK_LAMP_X &&
+  c.minZ < CLUE_LAMP_Z && c.maxZ > CLUE_LAMP_Z && c.tag === 'lamp'));
+console.log('PASS  exactly one lamp at the notice, including its collision footprint');

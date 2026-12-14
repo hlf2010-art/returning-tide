@@ -82,7 +82,9 @@ export function footContacts(group, capacity) {
       for (const [a, t] of pair) {
         if (!a || !t) continue;
         ankle.setFromMatrixPosition(a.matrixWorld); toe.setFromMatrixPosition(t.matrixWorld);
-        const lift = THREE.MathUtils.smoothstep(Math.min(toe.y, ankle.y - 0.092 * size) - ground, 0.005, 0.18);
+        const x = (ankle.x + toe.x) * .5;
+        const under = x > x0 && x < x1 && Math.abs(toe.z) < halfW ? tread(x) * rise : ground;
+        const lift = THREE.MathUtils.smoothstep(Math.min(toe.y, ankle.y - 0.092 * size) - under, 0.005, 0.18);
         if (lift > 0.99) continue;
         const dx = toe.x - ankle.x, dz = toe.z - ankle.z, len = Math.max(0.001, Math.hypot(dx, dz));
         ellipse(ankle.x + 0.52 * dx, y, ankle.z + 0.52 * dz, (0.124 + 0.095 * lift) * size, (0.245 + 0.06 * lift) * size, dx / len, dz / len, 0.82 * (1 - lift));

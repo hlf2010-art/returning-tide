@@ -7,6 +7,8 @@
 //          card showing the right view and step. One draw call for the whole far crowd.
 // Far figures are lit by where they stand: the gold wash off the Bund's façades, the promenade
 // lamps, the blue of the night sky.
+import { crowdHandoff } from './crowdHandoff.js';
+import { stairGait } from './stairGait.js';
 import { pedestrianHands } from './pedestrianHands.js';
 import * as THREE from 'three';
 import { crowdContactMatrix, footContacts } from './footContacts.js';
@@ -327,7 +329,10 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     const pool = pools[role] || (pools[role] = []);
     const free = pool.find((b) => !b.agent);
     if (free) return free;
-    if (made >= cap) return null;
+    // A long walk can fill the pool with repeated roles from a different
+    // street. Allow one first body per previously unseen avatar. Storage
+    // stays bounded by cap + roles.length, active bodies by nearCount.
+    if (made >= cap && pool.length) return null;
     made++;
     const person = createPerson(people, role);
     let bodyMat = null; const lookMats = [], ref = people.avatars[role].userData.zoneRef;
@@ -380,6 +385,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   const _pp = new THREE.Vector3(), _pq2 = new THREE.Quaternion(), _ps = new THREE.Vector3();
   let nearSet = new Set(), rankT = 0, rankFx = 0, rankFz = 0;
   const S = { near: 0, mid: 0, far: 0 };
+  const handoff = crowdHandoff(N, S);
   // middle tier state per agent: in it (fading in), leaving it (fading out); its own stride phase
   let midSet = new Set();
   const midFade = new Float32Array(N), midPhase = new Float32Array(N), midYaw = new Float32Array(N).fill(NaN);
@@ -392,7 +398,12 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   const PEND_MIN = 4;                                      // (closer than this: at once, so you can bump into them)
   function promote(id) {
     const a = crowd.agents[id], b = body(a.role);
-    if (!b) { nearSet.delete(id); return; }
+    if (!b) {
+      // The ranking pass already removed this id from the middle set.
+      // Keep the animated body until this role can actually be promoted.
+      handoff.hold(id, mid?.has(a.role), nearSet, pendNear, midSet, fading, midFade);
+      return;
+    }
     b.agent = a; live.set(id, b); b.person.root.visible = true; b.person.root.rotation.y = Number.isNaN(midYaw[id]) ? a.heading : midYaw[id];
     const lk = look(a), sc = 0.01 * (a.scale || 1);
     b.person.root.scale.set(sc * lk.w, sc, sc * lk.w);                      // the same height as their card, their own build
@@ -406,6 +417,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   function demote(id, b) {
     const a = b.agent;
     b.relax?.restore();
+    b.stairs?.restore();
     b.agent = null; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false;   // (the carrier bags too: they hang in the group, not on the body)
     live.delete(id);
     if (!mid || !a || a.gone || a.out || a.inside || !mid.has(a.role)) return;
@@ -436,6 +448,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         camera.getWorldDirection(_fw); const h = Math.hypot(_fw.x, _fw.z);
         if (h > 0.2) { fx = _fw.x / h; fz = _fw.z / h; cosHalf = viewCos(camera.fov, camera.aspect); }
       }
+      handoff.begin();
       rankT -= dt;
       if ((fx || fz) && (rankFx || rankFz) && fx * rankFx + fz * rankFz < 0.9) rankT = 0;   // turned more than ~25 degrees since the last ranking
       if (rankT <= 0) {
@@ -497,7 +510,12 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         const fp = a.flinch ? flinchPose(a.flinch) : null;
         b.person.setFlinch(fp);
         b.relax?.restore();
+        b.stairs?.restore();
         b.person.update(dt, fp && fp.look ? fp.look : (a.glance && a.glance.until > a.glance.now && a.glance.now > a.glance.from ? a.glance.at : null) || a.faceTo || a.photoAt || (Math.hypot(eye.x - a.x, eye.z - a.z) < 3.5 ? [eye.x, eye.z] : null));
+        if (a.x > L.stair.x0 - .54 && a.x < L.stair.x1 + .54 && Math.abs(a.z) < L.stair.halfW) {
+          b.stairs ||= stairGait(b.person, people.avatars[a.role]);
+          b.stairs.apply();
+        }
         contacts.add(b.person);
         b.umb.visible = u > 0.02;
         if (b.umb.visible) {
@@ -575,11 +593,15 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
             const c = bk.clips[clip] || bk.clips.idle; if (!bk.clips[clip]) clip = 'idle'; t = now / c.dur + hash(id, 5);
           }
           const lk = look(a), pushed = mid.push(a.role, a.x, a.y, a.z, yaw, a.scale || 1, clip, t, midFade[id], people.avatars[a.role].userData.zoneRef ? null : coatOf(id), id);   // (the look dyes the clothes: no coat over it)
+          handoff.submitted(id, midFade[id], pushed);
           if (pushed) mid.dress(a.role, lk);
           return pushed;
         };
         for (const id of midSet) drawMid(id, true);
-        for (const id of pendNear) if (!drawMid(id, true)) promote(id);   // (no room in the middle tier: as before, at once)
+        // Promotion after the full-body update would draw a recycled rig
+        // at its previous position. A rejected push keeps the card on this
+        // frame and retries during the next full-body update.
+        for (const id of pendNear) drawMid(id, true);
         for (const id of fading) if (!drawMid(id, false)) fading.delete(id);
         mid.end();
         S.mid = mid.stats.drawn;
@@ -590,7 +612,8 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       for (const a of crowd.agents) {
         if (a.gone || a.out || a.inside) continue;
         if (live.has(a.id)) continue;  // near figures have animated contacts in the batch above
-        const inMid = midFade[a.id] >= 1;
+        const contribution = handoff.opacity(a.id, midFade[a.id]);
+        const inMid = contribution >= 1;
         const dx = a.x - eye.x, dz = a.z - eye.z;
         if (dx * dx + dz * dz > 330 * 330) continue;
         const c = atlas.cells[a.role] || [0, 0];
@@ -610,7 +633,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           n++; continue;
         }
         iPos.setXYZW(n, a.x, a.y, a.z, a.heading);
-        iCell.setXYZW(n, c[0], c[1], pose, a.scale || 1); iFade.setX(n, midFade[a.id]);
+        iCell.setXYZW(n, c[0], c[1], pose, a.scale || 1); iFade.setX(n, contribution);
         // the light they stand in changes slowly: worked out for an eighth of the crowd each frame
         if (tintAt[a.id] < 0 || ((frameNo + a.id) & 7) === 0) { const t3 = lightAt(a.x, a.z, a.y); tint[a.id * 3] = t3[0]; tint[a.id * 3 + 1] = t3[1]; tint[a.id * 3 + 2] = t3[2]; tintAt[a.id] = frameNo; }
         const cc = cardTint(look(a), _ct);                  // (their top's colour, paler: the card is the whole figure, face and all)

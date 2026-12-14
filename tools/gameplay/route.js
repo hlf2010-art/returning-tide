@@ -56,8 +56,9 @@ Object.defineProperty(window, '__bund', {
       // appearance, traffic, movement and the crowd pool untouched.
       let wearer;
       const pedestrianStart = () => {
-        const candidates = g.world.crowd.agents.filter(a =>
-          a.look?.acc?.mask && !a.gone && !a.out && !a.inside &&
+        const walkers = g.world.crowd.agents.filter(a => !a.gone && !a.out && !a.inside);
+        const candidates = walkers.filter(a =>
+          a.look?.acc?.mask &&
           a.x > 11 && a.x < 25.8 && a.z > -245 && a.z < 82);
         const options = [];
         for (const a of candidates) {
@@ -66,7 +67,19 @@ Object.defineProperty(window, '__bund', {
             const dir = a.heading + turn;
             const x = a.x + distance*Math.sin(dir), z = a.z + distance*Math.cos(dir);
             if (x < 11 || x > 25.35) continue;
-            const cost = Math.abs(turn) + a.v + Math.abs(z+10)*.006;
+            // Keep the line of sight clear of people and ensure the lens
+            // starts on the walkable deck. Never move or redress an actor.
+            const dx = x-a.x, dz = z-a.z;
+            let obstruction = 0;
+            for (const b of walkers) {
+              if (a === b) continue;
+              const t = ((b.x-a.x)*dx + (b.z-a.z)*dz) / (distance*distance);
+              if (t < 0 || t > 1.12) continue;
+              const gap = Math.hypot(b.x-a.x-t*dx, b.z-a.z-t*dz);
+              obstruction += Math.max(0, 1.2-gap);
+            }
+            const cost = Math.abs(turn) + a.v + Math.abs(z+10)*.002 + 2*obstruction
+              + (a.x > 23 || x > 23 ? 2 : 0) + (a.child ? 1 : 0);
             options.push({a, cost, point: [x,z,dir+.16,-.081]});
           }
         }
@@ -75,6 +88,28 @@ Object.defineProperty(window, '__bund', {
         wearer = options[0].a;
         return options[0].point;
       };
+      // Audit submissions after each draw, independently of the ranking
+      // code. Several meshes per role share one animation stream. Count
+      // partial dissolves once via the still-visible card, never twice.
+      function crowdCensus(view) {
+        const cards = view.group.getObjectByName('crowd-impostors').geometry;
+        const streams = new Set();
+        let middle = 0, far = 0;
+        for (const m of view.group.children) {
+          if (!m.visible || m.name !== 'crowd-mid') continue;
+          const anim = m.geometry.attributes.iAnim;
+          if (streams.has(anim)) continue;
+          streams.add(anim);
+          for (let j = 0; j < m.count; j++) if (anim.getW(j) >= 1) middle++;
+        }
+        for (let j = 0; j < cards.instanceCount; j++) {
+          if (cards.attributes.iPos.getY(j) > -999 && cards.attributes.iFade.getX(j) < 1) far++;
+        }
+        const active = view.nearAgents();
+        const near = active.filter(a => view.bodyOf(a)?.person.root.visible).length;
+        return { near, middle, far, expected: active.length + cards.instanceCount,
+          held: view.stats.held, overflow: view.stats.overflow, recovered: view.stats.recovered };
+      }
       let paths = [...opts.paths],
         id = '',
         i = -1,
@@ -153,6 +188,8 @@ Object.defineProperty(window, '__bund', {
             target: g.target?.id,
             controls: calls,
           };
+          const view = g.world.crowdView;
+          if (Number.isInteger(view?.stats?.overflow)) row.crowd = crowdCensus(view);
           if (id === 'G' && wearer) {
             const mask = g.world.crowdView.bodyOf(wearer)?.kit?.mask?.obj;
             row.wearer = { id: wearer.id, role: wearer.role, near: !!mask?.visible,

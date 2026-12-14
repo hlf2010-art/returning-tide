@@ -143,6 +143,16 @@ for route in opts["paths"]:
         issues.append(f"{route} invalid movement")
     if route != "D" and s["turn_deg"] < 10:
         issues.append(f"{route} missing turn")
+    if any("crowd" in r for r in rows):
+        census = [r["crowd"] for r in rows if "crowd" in r]
+        gaps = [i for i, c in enumerate(census)
+                if c["near"] + c["middle"] + c["far"] != c["expected"]]
+        s["crowd"] = dict(checked=len(census), mismatch=gaps,
+                          retained_frames=sum(c["held"] > 0 for c in census),
+                          overflow_frames=sum(c["overflow"] > 0 for c in census),
+                          fallback_frames=sum(c["recovered"] > 0 for c in census))
+        if gaps or len(census) != n:
+            issues.append(f"{route} inconsistent crowd submissions {gaps[:10]}")
     if route == "G":
         visible = [r["wearer"] for r in rows if r.get("wearer", {}).get("near")]
         s["fitted_frames"] = len(visible)

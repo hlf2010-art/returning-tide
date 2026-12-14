@@ -108,9 +108,12 @@ export function conversationPose(person) {
   function apply() {
     for (let j = 0; j < touched.length; j++) before[j].copy(touched[j].quaternion);
     hipRest.copy(hips.position); applied = true;
+    // Lead with the shoulder on the turn and let the hands follow it.
+    const transfer = stepping ? Math.sin(progress * Math.PI) : 0;
+    const counter = stepping ? Math.sin(progress * 2 * Math.PI) * Math.sign(arc) : 0;
     if (stepping) step();
     yawBone(spine, shoulder * 0.43);
-    yawBone(chest, shoulder * 0.57);
+    yawBone(chest, shoulder * 0.57 + .056*beat - .047*counter);
     yawBone(neck, neckTurn);
     if (su) {
       spine.getWorldPosition(waist);
@@ -138,12 +141,21 @@ export function conversationPose(person) {
       // A small forearm beat underlines a phrase while the captured gesture
       // carries the larger action. Let the wrist settle slightly later.
       h.arm.rotateZ((0.033 * Math.sin(phase * 1.85) + beat * 0.075) * weight);
-      h.fore.rotateZ((0.045 + 0.16 * beat) * weight);
+      // Bend about the chest's lateral axis. The two clavicles and
+      // elbows have different bind orientations, so a fixed local twist
+      // gives one hand an inward arc and hardly lifts the other.
+      const follow = (left ? -1 : 1) * counter;
+      h.fore.parent.getWorldQuaternion(inv).invert();
+      axis.set(1, 0, 0).applyAxisAngle(up, root.rotation.y + shoulder).applyQuaternion(inv);
+      const flex = .105 + (left ? .11 : .23)*transfer + .113*follow
+        + weight * (.17*release + .072*Math.sin(phase*2.1));
+      h.fore.quaternion.premultiply(q.setFromAxisAngle(axis, -flex*free));
+      h.fore.rotateZ((0.028 + 0.09 * beat) * weight);
       h.hand.rotateX((0.075 * Math.sin(phase * 2.3) + 0.18 * release) * weight);
       for (let i = 0; i < h.fingers.length; i++) {
         const chain = h.fingers[i];
         const opening = emphasis * (.5 + .5 * Math.sin(phase*6.3 + .7*Math.sin(clock*2.3) - i*.48));
-        const relax = .9 + .16 * Math.sin(phase*2.3 + i*.47) + .32*beat - 1.33*opening;
+        const relax = .9 + .16 * Math.sin(phase*2.3 + i*.47) + .32*beat - 1.33*opening + .39*follow - .36*transfer;
         // The thumbs oppose about local Y with mirrored axes. The other
         // digits flex towards the palm about +Z on both hands.
         if (i === 0) {

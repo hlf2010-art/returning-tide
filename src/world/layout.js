@@ -106,6 +106,13 @@ export const deckLamps = [];          // z positions of promenade lamps (x = 24.
 for (let z = -420; z <= 420; z += 24) deckLamps.push(z + 12);
 export const DECK_LAMP_X = 24.6;
 export const CLUE_LAMP_Z = 12;
+// The regular 24 m grid lands at 0 and 24, missing the post that
+// carries the notice. Keep its quest coordinates and use one source for
+// the mesh, lamp pools, navigation and the player's collision box.
+if (!deckLamps.includes(CLUE_LAMP_Z)) {
+  deckLamps.push(CLUE_LAMP_Z);
+  deckLamps.sort((a,b) => a-b);
+}
 
 export const roadLamps = [];          // tall street lights: east curb at z, west curb at z + 20
 for (let z = -410; z <= 420; z += 36) roadLamps.push(z);

@@ -5,8 +5,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createPerson, mergeByMaterial } from '../src/world/people.js';
-import { accessoriesFor, makeLook, markZones, wearAccessories } from '../src/world/crowdLooks.js';
+import { accessoriesFor, makeLook, markZones, patchLook, lookUniforms, wearAccessories } from '../src/world/crowdLooks.js';
 import { createCrowdMid } from '../src/world/crowdMid.js';
+import { stairGait } from '../src/world/stairGait.js';
+import { L } from '../src/world/layout.js';
 import { pedestrianHands } from '../src/world/pedestrianHands.js';
 import { bakeBones } from '../src/world/crowdBake.js';
 
@@ -149,8 +151,93 @@ for (const key of Object.keys(manifest.cast).filter(k => /^n\d+$/.test(k))) {
   assert.ok(joint('L').equals(l) && joint('R').angleTo(r) > .18);
   hands.restore();
   assert.ok(joint('R').equals(r));
+  const gait = stairGait(actor, scene);
+  const legs = ['L','R'].map(side => ({
+    foot: actor.root.getObjectByName('Bip01_' + side + '_Foot'),
+    toe: actor.root.getObjectByName('Bip01_' + side + '_Toe0'),
+  }));
+  actor.play('walk',0);
+  const { x0, x1, steps } = L.stair, rise = L.deckY / steps, run = (x1-x0) / steps;
+  for (const sign of [-1,1]) {
+    actor.root.rotation.y = sign * Math.PI/2;
+    for (let frame = 0; frame < 96; frame++) {
+      const progress = (sign === 1 ? 2 : 18) + sign * (frame + .5) / 6;
+      const k = Math.floor(progress);
+      actor.root.position.set(x0 + progress*run, progress*rise, 0);
+      actor.update(.05, null);
+      actor.root.updateMatrixWorld(true);
+      const {foot,toe} = legs[k & 1], rest = foot.quaternion.clone();
+      gait.apply();
+      const sole = toe.getWorldPosition(point);
+      assert.ok(Math.abs(sole.x - (x0 + (k+.5)*run)) < .105, key + ' misses tread ' + k + ' x=' + sole.x);
+      assert.ok(Math.abs(sole.y - (k+1)*rise) < .023, key + ' misses tread ' + k + ' y=' + sole.y);
+      gait.restore();
+      assert.ok(foot.quaternion.equals(rest));
+    }
+  }
   fitted++;
   actor.dispose();
 }
 assert.equal(fitted,10);
+console.log('PASS  1920 stair support poses, both directions on 10 pedestrian rigs');
 console.log('PASS  connected face coverings fitted to ' + fitted + ' pedestrian rigs');
+
+// Rerank a real gait from mid to near at a deliberately saturated pool.
+// Stub just the atlas render target and the contact-shadow canvas. Check
+// the same frame's skinned draw counts and actual billboard attributes.
+{
+  const noop = () => {};
+  const renderer = {
+    getRenderTarget: () => null, getClearColor: c => c, getClearAlpha: () => 1,
+    clear: noop, setClearColor: noop, setRenderTarget: noop, render: noop, shadowMap: {},
+  };
+  const agents = Array.from({ length: 18 }, (_, id) => ({
+    id, x: 0, y: 3, z: -4 - id * .52, heading: 0, v: 1.2, phase: .2, role: 'n10',
+  }));
+  const ctx = { createRadialGradient: () => ({ addColorStop: noop }), fillRect: noop, save: noop, restore: noop, translate: noop, fillText: noop, strokeRect: noop, beginPath: noop, arc: noop, fill: noop };
+  const saved = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  try {
+    const { createCrowdView } = await import('../src/world/crowdView.js');
+    const view = createCrowdView({
+      renderer, people, roles, crowd: { agents, tours: [] }, scene: new THREE.Scene(),
+      nearCount: 1, midCount: 8, lod: false,
+    });
+    const cards = view.group.getObjectByName('crowd-impostors').geometry;
+    const eye = new THREE.Vector3(0, 4.68, 0);
+    let overflow = false, held = false;
+    for (const limit of [1, 18, 1, 12, 18, 1]) {
+      view.setNearCount(limit);
+      for (let i = 0; i < 8; i++) {
+        view.update(.05, eye, {});
+        const { near, mid, held: wait, overflow: rejected } = view.stats;
+        overflow ||= rejected > 0;
+        held ||= wait > 0;
+        let count = 0;
+        for (let j = 0; j < cards.instanceCount; j++) {
+          if (cards.attributes.iPos.getY(j) >= 0 && cards.attributes.iFade.getX(j) < 1) count++;
+        }
+        // Some fading bodies can also have a card, so count those once.
+        let solid = 0;
+        const m = view.group.getObjectByName('crowd-mid');
+        assert.equal(m.count, mid);
+        for (let j = 0; j < m.count; j++) if (m.geometry.attributes.iAnim.getW(j) === 1) solid++;
+        assert.equal(near + solid + count, agents.length, 'unrepresented pedestrian after reranking');
+      }
+    }
+    assert.ok(held && overflow);
+  } finally {
+    if (saved === undefined) delete globalThis.document;
+    else globalThis.document = saved;
+  }
+  console.log('PASS  no missing bodies when the near pool and skinned batch both fill');
+}
+
+{
+  for (const [instanced,hair] of [[false,false],[true,false],[false,true]]) {
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    patchLook(shader, { instanced, hair, uniforms: lookUniforms(), ref: { lum: [1,1,1] } });
+    assert.equal(shader.vertexShader.includes('float strain'), !instanced && !hair);
+  }
+  console.log('PASS  strain creases confined to the close skinned clothing shader');
+}
