@@ -20,6 +20,7 @@ ok(Math.abs(groundHeight(NJ.henan.xc, NJ.zc, 0)) < 0.01 && Math.abs(groundHeight
 // a 3-minute evening at 30 fps
 const c = createCrowd({ density: 1, rnd, roles: ['p1', 'p2', 'p3', 'p4', 'p5'] });
 ok(c.agents.length >= 200 && c.tours.length >= 2, `${c.agents.length} people, ${c.tours.length} tour groups at medium detail`);
+ok(c.agents.every(a => a.gone || a.out || !onRoad(a.x, a.z)), 'no walker starts on a live crossing');
 let inside = 0, redRoad = 0, crossed = 0, maxSpread = 0, rail = 0, waited = 0;
 // stuck: wanting to walk (walking or crossing, or following someone who is on the move) and going
 // nowhere (by where they actually got to, not the velocity they want) for more than 2 s

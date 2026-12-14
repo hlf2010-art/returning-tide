@@ -12,7 +12,7 @@ npm run test:startup
 export CHROMIUM=/usr/bin/chromium
 npm run test:renderer
 OUT=$(mktemp -d)
-UI=BGACDFE PATHS=BGACDFE FRAMES=42 LONG_FRAMES=250 SIZE=1024 \
+UI=ABGCDFE PATHS=ABGCDFE FRAMES=42 LONG_FRAMES=250 SIZE=1024 \
   AO=1 MSAA=2 MIRROR=1024 GAME_QUERY='nolock&lang=zh&fresh&hour=14:16&weather=clear' \
   python3 -u tools/gameplay/record.py dist "$OUT" >"$OUT/log" 2>&1
 python3 tools/gameplay/verify.py "$OUT"
@@ -70,8 +70,12 @@ The fourth revision uses an indexed cloth panel fitted to each face, layers fing
 
 ## Fifth revision
 
-Record in BGACDFE order. B and G exercise the crowd early in the session. The same actors continue through all the takes. G chooses a starting point with a clearer line of sight, leaving the simulated population untouched. The earlier ABCDFGE run failed its mask check and is preserved for comparison.
+The fifth attempt captured B and G. The recorder timed out while switching to A, before writing its final screenshot timestamps. G chooses a starting point with a clearer line of sight, leaving the simulated population untouched. The earlier ABCDFGE run failed its mask check and is preserved for comparison.
 
 On builds with the crowd handoff counters, the recorder checks the full-body visibility flags, distinct instanced skinning streams, and enabled billboard slots after the renderer finishes. A partially faded figure counts once. The expected count comes from the number of near agents plus all non-near slots, including the slots retained for contact shadows. The audit catches missing representation when a pool or batch is full. It cannot detect occlusion, screen visibility, texture quality or clipping. The regression in tests/crowdGear.test.mjs fills both pools and separately checks foot placement on the actual cast in both directions.
 
 The public collision ramp still drives movement on the Bund. Near pedestrians use the stone tread heights to plant one foot while the other clears the next riser. Skinned distant pedestrians continue to use baked clips. The lamp carrying the notice has been added at the existing quest position, including its collision bounds and lighting.
+
+## Sixth revision
+
+Record in ABGCDFE order. Read the HUD text before releasing each captured frame. G now follows the selected wearer with relative mouse inputs and logs their coordinates. A loaded accessory can still be out of frame or behind other people. Check the unedited frames separately. Pedestrians starting halfway along a route are now placed on the approach if the selected segment is a crossing. The same rule applies when the crowd density increases.

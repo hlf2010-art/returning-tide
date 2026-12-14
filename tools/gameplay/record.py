@@ -139,11 +139,14 @@ with sync_playwright() as p:
             (out / ("hud-" + name + ".png")).write_bytes(
                 base64.b64decode(capture["data"])
             )
+            # Keep the same frame gated until the DOM text is read. Releasing
+            # first could enter a synchronous shader warm-up for the next
+            # location and associate that location's text with this frame.
+            (out / ("hud-" + name + ".txt")).write_text(
+                page.locator("body").inner_text(timeout=120000)[-3000:]
+            )
             if name[0] in options["ui"]:
                 page.evaluate("window.releaseFrame()")
-            (out / ("hud-" + name + ".txt")).write_text(
-                page.locator("body").inner_text()[-3000:]
-            )
         if done and not hud:
             break
         page.wait_for_timeout(30 if options["ui"] else 200)

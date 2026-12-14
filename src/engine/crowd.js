@@ -381,7 +381,14 @@ export function createCrowd({ net = buildNet(), density = 1, count = null, rnd =
     a.x = n0.x; a.z = n0.z;
     a.y = deck(p[0]) ? DECK : CURB;
     if (midway && p.length > 2) {                                     // start somewhere along it (so the scene starts full)
-      const k = 1 + Math.floor(rnd() * (p.length - 1)), A = net.by[p[k - 1]], B = net.by[p[k]], f = rnd();
+      let k = 1 + Math.floor(rnd() * (p.length - 1));
+      // A walker joining the simulation has no crossing permission.
+      // Start on an approach, including when reactivating after a density
+      // change. Preserve the trip and random sequence of the other walkers.
+      if (net.by[p[k-1]].links.some(e => e.to === p[k] && e.kind === 'zebra')) {
+        k = k > 1 ? k-1 : k+1;
+      }
+      const A = net.by[p[k - 1]], B = net.by[p[k]], f = rnd();
       a.x = A.x + (B.x - A.x) * f; a.z = A.z + (B.z - A.z) * f; a.i = k;
       if (blocked(a.x, a.z, 0.3)) { a.x = B.x; a.z = B.z; }                    // (never started inside a kiosk or a wall)
       if (via && p.indexOf(via) < k) a.via = null;

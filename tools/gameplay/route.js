@@ -193,7 +193,8 @@ Object.defineProperty(window, '__bund', {
           if (id === 'G' && wearer) {
             const mask = g.world.crowdView.bodyOf(wearer)?.kit?.mask?.obj;
             row.wearer = { id: wearer.id, role: wearer.role, near: !!mask?.visible,
-              distance: Math.hypot(p.body.x - wearer.x, p.body.z - wearer.z) };
+              distance: Math.hypot(p.body.x - wearer.x, p.body.z - wearer.z),
+              wearerXZ: [wearer.x, wearer.z] };
           }
           let name = id + String(f).padStart(3, '0');
           pending = opts.ui.includes(id);
@@ -254,6 +255,13 @@ Object.defineProperty(window, '__bund', {
         if (id === 'D') {
           if (f === 6) key('KeyW', false);
           if (f === 11) tap('KeyE');
+          return;
+        }
+        if (id === 'G' && wearer) {
+          if (f === 24) key('KeyW', false);
+          const bearing = Math.atan2(p.body.x-wearer.x, p.body.z-wearer.z);
+          const delta = p.yaw - bearing + .42*s - .16;
+          mouse(Math.round(Math.max(-32,Math.min(32,Math.atan2(Math.sin(delta),Math.cos(delta))/.0021))),0);
           return;
         }
         let h = id === 'C' ? -155 : id === 'A' ? 155 : 186,
