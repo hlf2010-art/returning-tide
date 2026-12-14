@@ -29,9 +29,11 @@ const rect = (box, u, v, strength = 1) => [
 function blockUvs(geo) {
   const { position: p, normal: n } = geo.attributes;
   const uvs = [], boxes = [];
-  for (let j = 0; j < p.count; j += 36) {
-    const bounds = new THREE.Box3();
-    for (let k = j; k < j + 36; k++) bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(p, k));
+  // (a piece is a box's 36 vertices, or a shaped tower's prism of any count: Batch records each piece's)
+  const parts = geo.userData.parts || Array.from({ length: p.count / 36 }, () => 36);
+  for (let j = 0, q = 0; q < parts.length; j += parts[q++]) {
+    const end = j + parts[q], bounds = new THREE.Box3();
+    for (let k = j; k < end; k++) bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(p, k));
     const c = bounds.getCenter(new THREE.Vector3()), d = bounds.getSize(new THREE.Vector3());
     const seed = Math.abs(Math.round(c.x * 57.31 + c.z * 127.119));
     const slot = c.x === 600 && c.z === 341 ? 19 : c.z === -120 && c.x === 560 ? -1 :
@@ -40,7 +42,7 @@ function blockUvs(geo) {
       c.z === 12 ? 10 : c.z === 120 ? 15 : c.z === 250 ? 16 : seed % walls.length;
     const low = bounds.max.y < 46;
     const tile = slot < 0 ? [209, 547, 334, 605] : low ? arcades[seed % arcades.length] : walls[slot];
-    for (let i = j; i < j + 36; i++) {
+    for (let i = j; i < end; i++) {
       const front = Math.abs(n.getX(i)) > .5;
       const u = front ? at(p.getZ(i) - c.z, d.z / 2) : at(c.x - p.getX(i), d.x / 2);
       const v = at(p.getY(i) - c.y, d.y / 2);

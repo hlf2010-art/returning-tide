@@ -86,7 +86,8 @@ export class Batch {
 
   get empty() { return this.list.length === 0; }
 
-  geometry() { return mergeGeometries(this.list, false); }
+  // (userData.parts: each source piece's vertex count, in order, for code that treats pieces one by one)
+  geometry() { const g = mergeGeometries(this.list, false); g.userData.parts = this.list.map((x) => x.attributes.position.count); return g; }
 
   // Keep each source piece intact. The first vertex only chooses a cell;
   // culling uses the entire merged geometry, including any overhangs.
