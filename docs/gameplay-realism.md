@@ -87,3 +87,7 @@ Repeat C, G and E with UI=CGE and PATHS=CGE. Keep all other options unchanged. T
 ## Eighth revision
 
 Repeat C, G, D and E with UI=CGDE and PATHS=CGDE. Lin's finger clearance uses a thigh capsule after the arm gestures. The skirt tests sample actual deformed panels from both sides of the legs at 20 and 60 Hz. Cross sections with less than 8 cm between the measured front and back are excluded, including rays which only hit one side. The pleat of the n1 costume still crosses the advancing leg on some long strides. The checks also cover the shared atlas and silhouette of the planted beds. The latest gameplay may show different pedestrians from earlier recordings.
+
+## Ninth revision
+
+For the isolated speech change, repeat D with UI=D and PATHS=D. This retest affects only the two leads. The camera, light, route, resolution and spoken interaction are unchanged. The longer walk is preserved with its own eighth-revision build identifier. The expression test holds the head still to isolate the skinning response to jaw, rounding and stress. It is neither a tracking result from the movie nor a visual pass criterion.

@@ -250,3 +250,50 @@ for (const role of ['c2', 'n1']) {
   }
   actor.dispose();
 }
+
+// Hold the head still and inspect local motion separately from the walk.
+// The two speakers use different skin weights. Both must articulate more
+// than just the lower jaw, without stretching the face or accumulating drift.
+{
+  const { createFace } = await import('../src/world/face.js');
+  for (const role of ['lin', 'su']) {
+    const { scene: root } = await load(manifest.cast[role].file);
+    mergeByMaterial(root);
+    root.scale.setScalar(.01);
+    root.updateMatrixWorld(true);
+    const face = createFace({ root, role }, () => .42);
+    const skin = root.getObjectsByProperty('isSkinnedMesh', true).find(m => m.material.name.endsWith('_head'));
+    const { skinIndex, skinWeight } = skin.geometry.attributes;
+    const groups = { Cheek: [], Upperlip: [], Eyebrow: [] };
+    const point = new THREE.Vector3();
+    for (const j of new Set(skin.geometry.index.array)) {
+      for (const name of Object.keys(groups)) {
+        for (let k = 0; k < 4; k++) {
+          const bone = skin.skeleton.bones[skinIndex.getComponent(j,k)];
+          if (skinWeight.getComponent(j,k) > .15 && bone.name.toLowerCase().includes(name.toLowerCase())) {
+            groups[name].push({ j, low: Infinity, high: -Infinity });
+            break;
+          }
+        }
+      }
+    }
+    const cheek = root.getObjectByName('Bip01_LCheek'), rest = cheek.position.clone();
+    for (let frame = 0; frame < 120; frame++) {
+      face.update(.05, { speaking: true, engaged: true });
+      for (const list of Object.values(groups)) for (const slot of list) {
+        const y = skin.getVertexPosition(slot.j, point).applyMatrix4(skin.matrixWorld).y;
+        slot.low = Math.min(slot.low, y);
+        slot.high = Math.max(slot.high, y);
+      }
+    }
+    for (const [name, list] of Object.entries(groups)) {
+      const range = list.map(s => s.high - s.low).sort((a,b) => a-b);
+      assert.ok(range.length > 10 && range.at(-1) < .006);
+      assert.ok(range[Math.floor(range.length/2)] > .00085, role + ' ' + name);
+    }
+    for (let frame = 0; frame < 60; frame++) face.update(.05, {});
+    // The scheduled blink has completed by 9 s with the deterministic seed.
+    assert.ok(cheek.position.distanceTo(rest) < .001);
+  }
+  console.log('PASS  dialogue eyebrow, cheek and lip motion on the two skinned heads');
+}

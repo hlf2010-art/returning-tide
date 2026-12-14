@@ -31,6 +31,10 @@ export function createFace(person, rnd = Math.random) {
   const side = new THREE.Vector3(0, 0, 1).applyQuaternion(neutral);
   let t = 0, nextBlink = 1 + rnd() * 3, blink = 0, blinkDir = 0, doubleBlink = false;
   let jawOpen = 0, syll = 0, browUp = 0, knit = 0, round = 0, interest = 0;
+  // Both dialogue leads have separately weighted lip, brow and cheek
+  // bones. Use the head frame so the response follows a turning speaker.
+  const lead = person.role === 'lin' || person.role === 'su';
+  let liftAccent = 0, cheekTension = 0, purse = 0;
   let nextLook = 0, glanceX = 0, glanceY = 0, headX = 0, headY = 0, eyeX = 0, eyeY = 0;
   const phase = rnd() * Math.PI * 2;
   function lift(bone, height, width = 0, depth = 0) {
@@ -108,13 +112,29 @@ export function createFace(person, rnd = Math.random) {
     const wantUp = (s.question ? 0.65 : 0) + (talking ? 0.38 * stress : 0.12 * interest) + 0.06 * Math.sin(1.8 * t + phase);
     browUp += (wantUp - browUp) * damp(5);
     knit += ((s.annoyed ? 1 : 0) - knit) * damp(4);
+    if (lead) {
+      // A phrase accent lasts longer than an individual vowel. Let the
+      // upper lip anticipate rounding, with slower recovery in the cheek.
+      const envelope = Math.max(0, Math.sin(3.8 * t + phase + .4 * Math.sin(1.9 * t)));
+      const accent = talking ? stress * (.23 + .77 * envelope) : .085 * interest;
+      liftAccent += (accent - liftAccent) * damp(accent > liftAccent ? 11 : 5);
+      const seal = talking ? .5 + .5 * Math.sin((syll + .16) * 2.37) : 0;
+      purse += (seal * vowel - purse) * damp(31);
+      const tension = talking ? .56 * (vowel - seal * vowel) + .44 * liftAccent : 0;
+      cheekTension += (tension - cheekTension) * damp(14);
+    }
     for (const br of brows) {
       const asym = 1 + 0.14 * Math.sin(2.1 * t + phase) * Math.sign(br.position.z);
-      lift(br, 0.32 * browUp * asym - (inner.includes(br) ? 0.2 * knit : 0), -0.14 * knit);
+      lift(br, Math.min(.64, .32 * browUp + .45 * liftAccent) * asym - (inner.includes(br) ? 0.2 * knit : 0), -0.14 * knit);
     }
-    for (const br of cheeks) lift(br, 0.09 * interest + 0.09 * jawOpen + 0.055 * close);
+    for (const br of cheeks) {
+      const asym = 1 + .11 * Math.sin(phase + t * 2) * Math.sign(br.position.z);
+      lift(br, .09 * interest + .09 * jawOpen + .055 * close + .52 * cheekTension * asym - (lead ? .21 * round : 0),
+        .13 * cheekTension - .15 * purse, .16 * cheekTension);
+    }
     for (const br of corners) lift(br, 0.11 * interest - 0.13 * knit - 0.12 * jawOpen, 0.07 * interest + 0.12 * jawOpen - 0.36 * round, 0.16 * round);
-    for (const br of lips) lift(br, 0.13 * jawOpen, 0, 0.17 * round);
+    for (const br of lips) lift(br, .13 * jawOpen + .22 * cheekTension - .16 * purse,
+      .055 * cheekTension - .084 * purse, .17 * round + .23 * purse);
     head.updateMatrixWorld(true);
   }
   return { update, get jaw() { return jawOpen; }, get blink() { return blink; }, bones: { jaw: !!jaw, lids: lids.top.length, brows: brows.length, eyes: eyes.length } };
