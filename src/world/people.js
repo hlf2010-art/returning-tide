@@ -1394,12 +1394,19 @@ export function splitActions(clips, hand, mixer) {
 // "they all walk alike"): the clip sets carry variants named name~kind (tools/rocketbox/convert.mjs); each person
 // draws one per name and plays it under the plain name, so callers still just play('idle') / play('walk').
 // The story's own people keep the plain clips (a glance at a watch mid-conversation would read as rude).
+// The draw is fixed per avatar, not per person: the crowd's middle tier bakes each avatar once
+// (world/crowdBake.js), and a near person who walked a different variant from their baked self jumped
+// pose, and their gear with it, at the hand-over (tests/crowdGear.test.mjs).
 function pickVariants(CLIPS, cast, role) {
   const pick = {};
   if (cast.named || ['lin', 'su', 'player', 'dad'].includes(role)) return pick;
   const groups = {};
   for (const c of CLIPS) { const [b, k] = c.name.split('~'); if (k) (groups[b] ||= [b]).push(c.name); }
-  for (const [b, list] of Object.entries(groups)) pick[b] = list[Math.floor(Math.random() * list.length)];
+  for (const [b, list] of Object.entries(groups)) {
+    let h = 2166136261;
+    for (const ch of `${role}/${b}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    pick[b] = list[(h >>> 0) % list.length];
+  }
   return pick;
 }
 // the action pools seen through a person's picks: base.idle is their idle, whichever it is (variants themselves hidden)
