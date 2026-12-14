@@ -45,6 +45,15 @@ program's first draw. Programs are built with a render target bound,
 because the scene draws into the composer's target: a program built for
 the canvas has tone mapping and sRGB output and is never used.
 
+None of this may hold the boot. A program can stop answering the readiness
+query: once deleted (its material disposed while it waited), it answers
+null for good. Safari exposes the extension too. So after 1.5 s with no
+program coming in, the warm-up finishes the rest as they are, and it skips
+deleted ones. The boot also waits at most `WARM_BUDGET` (30 s) for each
+warm-up and goes on if one fails. A late one keeps going in the background,
+and the tide line ignores a step the boot has already passed. Without these
+limits, a single program that never answered would hold the title in place.
+
 The title's tide line follows the boot's steps (`BOOT_STEPS` in
 `src/main.js`), and the warm-ups' own counts inside their steps.
 

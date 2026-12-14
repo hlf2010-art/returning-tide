@@ -11,7 +11,7 @@ import '@fontsource/inter/600.css';
 import '@fontsource/inter/800.css';
 import * as THREE from 'three';
 import { scheduleSpotShadows, viewFrustum } from './engine/renderBudget.js';
-import { warmPasses, warmShaders, warmShadows } from './engine/warmup.js';
+import { noLongerThan, warmPasses, warmShaders, warmShadows } from './engine/warmup.js';
 import { createRenderer } from './engine/renderer.js';
 import { loadGfx, saveGfx, tweak as gfxTweak, detail as gfxDetail, createFramePacer, pauseFrameDue, treeStep, resolve as gfxResolve, loadCrowd, saveCrowd, crowdCounts, lightingOf, setLighting } from './engine/gfx.js';
 import { createPlayer } from './engine/player.js';
@@ -279,6 +279,8 @@ const yieldBoot = () => globalThis.scheduler?.yield?.() ?? new Promise((resolve)
 const BOOT_STEPS = [['fonts', 0.03], ['sky', 0.08], ['bund', 0.11], ['traffic', 0.13], ['nanjing', 0.16], ['streets', 0.19],
   ['people', 0.38], ['outdoors', 0.4], ['lobbies', 0.42], ['capture-start', 0.44], ['capture-warm', 0.66], ['capture-end', 0.7],
   ['compile', 0.72]];
+// the longest the boot waits for one shader warm-up (engine/warmup.js: noLongerThan)
+const WARM_BUDGET = 30000;
 export async function start(titleScreen) {
   titleScreen.track(THREE.DefaultLoadingManager);
   const reached = (step) => {
@@ -439,7 +441,7 @@ export async function start(titleScreen) {
   // the capture draws the whole city around the deck: build its shaders first, a few at a time and in the
   // background where the browser can, so the title keeps moving (engine/warmup.js)
   useStandInEnvironment(R.renderer, scene);
-  await warmShaders(R.renderer, scene, camera, { view: false, onProgress: along(0.44, 0.66) });
+  await noLongerThan(WARM_BUDGET, 'capture', warmShaders(R.renderer, scene, camera, { view: false, onProgress: along(0.44, 0.66) }));
   reached('capture-warm');
   captureEnvironment(R.renderer, scene, [vehicles.group, henan.vehicles.group]);
   reached('capture-end');
@@ -614,13 +616,13 @@ export async function start(titleScreen) {
   // the capture: the crowd, the street's people), so the first frame doesn't stop to build its shaders.
   mode = 'entry'; dryRun = true;
   try { frame(performance.now()); } finally { dryRun = false; mode = 'boot'; }
-  await warmShaders(R.renderer, scene, camera, { view: false, onProgress: along(0.72, 0.84) });
-  await warmShadows(R.renderer, scene, camera, { onProgress: along(0.84, 0.87) });   // the shadow maps' own
+  await noLongerThan(WARM_BUDGET, 'scene', warmShaders(R.renderer, scene, camera, { view: false, onProgress: along(0.72, 0.84) }));
+  await noLongerThan(WARM_BUDGET, 'shadows', warmShadows(R.renderer, scene, camera, { onProgress: along(0.84, 0.87) }));   // the shadow maps' own
   // the mirrors' cameras see fewer lights, which makes other programs: the river's far scenery, and the
   // people in the paving where the lighting draws them (frame())
   const mirrors = debug.noReflect ? [] : [world.river.camera, ...(R.peopleReflections ? [world.peopleMirror.camera] : [])];
-  for (const mirror of mirrors) await warmShaders(R.renderer, scene, mirror, { view: false, onProgress: along(0.87, 0.9) });
-  await warmPasses(R.renderer, R.composer.passes, { onProgress: along(0.9, 0.98) });   // and the post-processing's (engine/renderer.js)
+  for (const mirror of mirrors) await noLongerThan(WARM_BUDGET, 'mirror', warmShaders(R.renderer, scene, mirror, { view: false, onProgress: along(0.87, 0.9) }));
+  await noLongerThan(WARM_BUDGET, 'passes', warmPasses(R.renderer, R.composer.passes, { onProgress: along(0.9, 0.98) }));   // and the post-processing's (engine/renderer.js)
   mode = 'entry';
   hud.ready(lifeClock(life.clock.minute));
   titleScreen.ready();
