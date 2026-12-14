@@ -27,11 +27,11 @@ export function lampGeometry(B, x, y, z) {
   // The lower shaft must stay just inside the clue poster at radius .162 m.
   B.iron.cyl(x, y + .64, z, .20, .204, .042, 24);
   B.iron.cyl(x, y + .682, z, .161, .198, .134, 24);
-  B.iron.cyl(x, y + .816, z, .148, .161, 1.724, 24, { open: true });
+  B.iron.cyl(x, y + .816, z, .148, .161, 1.724, 32, { open: true, tileV: 2.8 });
   B.iron.cyl(x, y + 2.54, z, .14, .157, .056, 24);
   B.steel.cyl(x, y + 2.56, z, .157, .157, .017, 24);
   B.iron.cyl(x, y + 2.596, z, .093, .136, .122, 24);
-  B.iron.cyl(x, y + 2.64, z, 0.06, 0.1, 1.6, 24);
+  B.iron.cyl(x, y + 2.64, z, 0.06, 0.1, 1.6, 32, { tileV: 3.4 });
   B.iron.box(x, y + 3.86, z, 0.07, 0.07, 1.5);              // cross arm, along the river
   B.iron.cyl(x, y + 3.829, z, .091, .082, .13, 24);
   for (const s of [-1, 1]) {
@@ -46,6 +46,10 @@ export function lampGeometry(B, x, y, z) {
     B.lampGlass.add(new THREE.SphereGeometry(.19, 44, 24, 0, 2 * Math.PI, .77, 2.17), { x, y: y + 3.52, z: z + s * 0.68 });
     B.iron.cyl(x, y + 3.647, z + s * .68, .105, .164, .083, 24);
     B.iron.cyl(x, y + 3.73, z + s * .68, .039, .105, .05, 20);
+    for (let k = 0; k < 6; k++) {
+      const angle = k * Math.PI / 3;
+      B.steel.cyl(x + .166 * Math.cos(angle), y + 3.641, z + s * .68 + .166 * Math.sin(angle), .009, .009, .021, 6);
+    }
     B.iron.cyl(x, y + 3.324, z + s * .68, .058, .019, .023, 8);
   }
   B.iron.cyl(x, y + 4.24, z, .133, .056, .088, 24);
@@ -229,8 +233,7 @@ export function createPromenade(M) {
     const cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2, w = p.x1 - p.x0, d = p.z1 - p.z0;
     B.granite.box(cx, Y, cz, w, 0.46, d);
     B.granite.box(cx, Y + 0.46, cz, w + 0.06, 0.06, d + 0.06);
-    B.hedge.box(cx, Y + 0.52, cz, w - 0.7, 0.38, d - 0.7);
-    for (const s of [-1, 1]) greenery.edge(cx + s * (w - .7) / 2, Y + .90, p.z0 + .35, p.z1 - .35);
+    greenery.bed(B.hedge, cx, Y + .52, cz, w - .70, d - .70);
   });
 
   greenery.finish();

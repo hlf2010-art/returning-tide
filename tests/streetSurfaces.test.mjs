@@ -269,3 +269,19 @@ assert.equal(deckLamps.filter(z => z === CLUE_LAMP_Z).length, 1);
 assert.ok(colliders.some(c => c.minX < DECK_LAMP_X && c.maxX > DECK_LAMP_X &&
   c.minZ < CLUE_LAMP_Z && c.maxZ > CLUE_LAMP_Z && c.tag === 'lamp'));
 console.log('PASS  exactly one lamp at the notice, including its collision footprint');
+
+// The planted bed has foliage on top, on the two long sides and at both
+// ends. The original atlas and the same two draw batches serve all five.
+const inner = new Batch(), shoots = new Batch(), bed = streetLeaves(shoots, 333);
+bed.bed(inner, 0, 0, 0, 2.5, 11.3);
+bed.finish();
+assert.equal(inner.list.length, 1);
+assert.equal(shoots.list.length, 1);
+const foliage = shoots.geometry();
+foliage.computeBoundingBox();
+assert.ok(foliage.boundingBox.min.x < -1.25 && foliage.boundingBox.max.x > 1.25);
+assert.ok(foliage.boundingBox.min.z < -5.65 && foliage.boundingBox.max.z > 5.65);
+assert.ok(foliage.boundingBox.max.y > .38);
+assert.equal(palette.hedge.map, palette.topiary.map);
+assert.equal(palette.hedge.transparent, false);
+console.log('PASS  rounded planted beds share the original scanned leaf atlas');

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { L } from './layout.js';
 import { rng } from './canvas.js';
 
@@ -46,6 +47,39 @@ export function streetLeaves(batch, seed) {
       for (let z = Math.max(z0, L.zNorth - 12); z < Math.min(z1, L.zSouth + 12); z += .07 + .13 * r()) {
         leaf(x + .07 * (r() - .5), y + .084 * (r() - .5), z, .082 + .07 * r(),
           r() - .5, .24 + .58 * r(), r() - .5, r() * 6.28, .5 + .42 * r());
+      }
+    },
+    // Round the sheared corners of the hedge and let new shoots extend
+    // past all four sides, including the end facing an approaching player.
+    bed(core, x, y, z, w, d) {
+      const h = .38;
+      const g = new RoundedBoxGeometry(w, h, d, 2, .105);
+      const { position: p, uv } = g.attributes;
+      for (let i = 0; i < p.count; i++) {
+        const a = p.getX(i), b = p.getY(i), c = p.getZ(i);
+        const taper = THREE.MathUtils.smoothstep(b, -.19, .08);
+        const height = Math.sin(8*a + 4*c + z) * .024 + Math.sin(11*c - 3*a) * .017;
+        p.setY(i, b + taper * height);
+        // Each box face has its own UV island. Keep leaf sizes in metres.
+        const face = Math.floor(i * 6 / p.count);
+        uv.setXY(i, uv.getX(i) * (face < 2 ? d : w), uv.getY(i) * (face === 2 || face === 3 ? d : h));
+      }
+      core.add(g, { x, y: y + h / 2, z });
+      for (const side of [-1, 1]) {
+        for (const end of [false, true]) {
+          const half = (end ? w : d) / 2;
+          for (let t = .10 - half; t < half - .10; t += .044 + .061*r()) {
+            const a = end ? t : side * w / 2, b = end ? side * d / 2 : t;
+            const u = .04*r() - .008;
+            for (let k = 0; k < 3; k++) {
+              const reach = k === 2 ? -.11 * r() : u;
+              const tip = k === 2 ? h + .053*r() : .06 + .22*r();
+              leaf(x + a + (end ? 0 : side*reach), y + tip, z + b + (end ? side*reach : 0),
+                .095 + .066*r(), end ? r()-.5 : side, k === 2 ? 1.65 : r(), end ? side : r()-.5,
+                r()*6.28, (.41 + .41 * r()) * (.6 + tip));
+            }
+          }
+        }
       }
     },
     finish() {

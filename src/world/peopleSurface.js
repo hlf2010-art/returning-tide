@@ -98,6 +98,47 @@ function fitSkirt(geometry) {
   position.needsUpdate = true;
 }
 
+// These two dresses have different UV islands for the outer panel and the
+// turned-under lining. Ease the centre fold on n1. Move some weight
+// from the hem springs (c2) to the advancing thigh. Leave the centre free to
+// bridge both legs. This also reaches the instanced, baked walkers.
+function fitWalkingSkirt(mesh, knit) {
+  const g = mesh.geometry;
+  const { position: p, uv, skinIndex: ids, skinWeight: weights } = g.attributes;
+  const bones = mesh.skeleton.bones;
+  const left = bones.findIndex(b => b.name === 'Bip01_L_Thigh');
+  const right = bones.findIndex(b => b.name === 'Bip01_R_Thigh');
+  if (left < 0 || right < 0) return;
+  const done = new Uint8Array(p.count);
+  for (const i of g.index.array) {
+    if (done[i]) continue;
+    done[i] = 1;
+    const z = p.getZ(i), x = p.getX(i), v = uv.getY(i), u = Math.abs(uv.getX(i) - .5);
+    if (z < (knit ? 58 : 48) || z >= (knit ? 83 : 74) || Math.abs(x) > 21) continue;
+    if (knit ? u > .2 : v < .248 && u > .19) continue;
+    const ease = 1 - (knit ? smooth(z, 69, 83) : smooth(z, 54, 74));
+    const y = p.getY(i) - 3;
+    const fold = knit ? 0 : 3.6 * (1 - smooth(Math.abs(x), 0, 14)) * (1 - smooth(z, 54, 62));
+    if (!knit) p.setZ(i, z - 2.4 * (1 - smooth(z, 49, 63)));
+    p.setY(i, 3 + y + (1.8 + fold) * ease * THREE.MathUtils.clamp(y / 7, -1, 1));
+    p.setX(i, x + 1.4 * ease * THREE.MathUtils.clamp(x / 11, -1, 1));
+    if (!knit) continue;
+    const thigh = x > 0 ? left : right;
+    let slot = 0;
+    for (let j = 0; j < 4; j++) {
+      if (ids.getComponent(i, j) === thigh) { slot = j; break; }
+      if (weights.getComponent(i, j) < weights.getComponent(i, slot)) slot = j;
+    }
+    const mix = .55 * ease * smooth(Math.abs(x), 0, 5);
+    if (!mix) continue;
+    ids.setComponent(i, slot, thigh);
+    for (let j = 0; j < 4; j++) {
+      weights.setComponent(i, j, weights.getComponent(i, j) * (1 - mix) + (j === slot ? mix : 0));
+    }
+  }
+  p.needsUpdate = ids.needsUpdate = weights.needsUpdate = true;
+}
+
 // The eyes, lip corners, nostrils and undercuts of the collar can be
 // smaller than the depth buffer's AO radius. Estimate the local horizon
 // from neighbouring triangles once per template. A convex surface has
@@ -144,6 +185,8 @@ export function peopleSurface(root, role) {
     const g = o.geometry, { position, skinIndex, skinWeight } = g.attributes;
     if (!g.index || !skinWeight) return;
     if (role === 'su' && mat.name === 'f016_body') fitSkirt(g);
+    if (role === 'c2' && mat.name === 'f011_body') fitWalkingSkirt(o, true);
+    if (role === 'n1' && mat.name === 'f002_body') fitWalkingSkirt(o, false);
     let attr = attrs.get(position);
     if (!attr) {
       attr = new THREE.BufferAttribute(new Uint8Array(position.count * 4), 4, true);

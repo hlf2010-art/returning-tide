@@ -203,10 +203,27 @@ export function streetFinishes(M) {
   const leaves = (id, side) => new THREE.MeshStandardMaterial({
     map: scan(id, 'transparent', true), vertexColors: true, alphaTest: .36, roughness: .72, side,
   });
+  // The same scanned cutouts form three overlapping layers behind the
+  // individual tips. Keep the deep shadow in gaps fully opaque and let
+  // mipmaps filter the fine leaves when viewed from the other bank.
+  const topiary = leaves('leafset024', THREE.DoubleSide);
+  const hedge = new THREE.MeshStandardMaterial({
+    color: 0x182817, roughness: .86, map: topiary.map, bumpMap: topiary.map, bumpScale: .012,
+  });
+  hedge.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec2 st = vMapUv * 2.12;
+      vec4 deep = texture2D(map, st * 1.361 + vec2(.17,.51));
+      vec4 middle = texture2D(map, mat2(.83,.56,-.56,.83)*st + vec2(.42,.05));
+      vec4 outer = texture2D(map, st*.91);
+      diffuseColor.rgb = mix(diffuseColor.rgb, .31*deep.rgb, deep.a);
+      diffuseColor.rgb = mix(diffuseColor.rgb, .56*middle.rgb, middle.a);
+      diffuseColor.rgb = mix(diffuseColor.rgb, .86*outer.rgb, outer.a);
+    `);
+  };
   const result = {
     granite: masonry(runoff), iron, steel, lampGlass, setts,
-    hedge: new THREE.MeshStandardMaterial({ color: 0x304824, roughness: .87 }),
-    topiary: leaves('leafset024', THREE.DoubleSide), leafLitter: leaves('leafset027', THREE.FrontSide),
+    hedge, topiary, leafLitter: leaves('leafset027', THREE.FrontSide),
   };
   finishes.set(M, result);
   return result;

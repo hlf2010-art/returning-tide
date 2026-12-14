@@ -105,6 +105,38 @@ export function conversationPose(person) {
     }
     if (progress >= 1) stepping = false;
   }
+  // During the turn back to the river the wrist can clear the jacket
+  // while the curled fingers are still inside a trouser leg. Measure
+  // against the posed thigh, then swing about the shoulder. The gesture
+  // layer is restored on the next tick, so corrections can't accumulate.
+  const leg = new THREE.Line3(), point = new THREE.Vector3(), nearest = new THREE.Vector3();
+  const shift = new THREE.Vector3(), lever = new THREE.Vector3(), pivot = new THREE.Vector3();
+  function clearThigh(hand, side) {
+    side.thigh.getWorldPosition(leg.start);
+    side.calf.getWorldPosition(leg.end);
+    let gap = .119;
+    for (const finger of hand.fingers) {
+      for (let j = 0; j <= 2; j += 2) {
+        if (!finger[j]) continue;
+        finger[j].getWorldPosition(point);
+        leg.closestPointToPoint(point, true, nearest);
+        const d = point.distanceTo(nearest);
+        if (d < gap) {
+          gap = d;
+          shift.subVectors(point, nearest);
+          lever.copy(point);
+        }
+      }
+    }
+    if (gap >= .119) return;
+    lever.sub(hand.arm.getWorldPosition(pivot));
+    shift.setLength(.119 - gap);
+    point.copy(lever).add(shift);
+    q.setFromUnitVectors(lever.normalize(), point.normalize());
+    hand.arm.parent.getWorldQuaternion(inv);
+    q.multiply(inv).premultiply(inv.invert());
+    hand.arm.quaternion.premultiply(q);
+  }
   function apply() {
     for (let j = 0; j < touched.length; j++) before[j].copy(touched[j].quaternion);
     hipRest.copy(hips.position); applied = true;
@@ -169,6 +201,10 @@ export function conversationPose(person) {
         chain[1]?.rotateZ(curl * 1.20);
         chain[2]?.rotateZ(curl * 0.72);
       }
+    }
+    if (!su) {
+      clearThigh(hands[0], legs[0]);
+      clearThigh(hands[1], legs[1]);
     }
     spine.updateMatrixWorld(true);
   }

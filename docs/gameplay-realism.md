@@ -83,3 +83,7 @@ Record in ABGCDFE order. Read the HUD text before releasing each captured frame.
 ## Seventh revision
 
 Repeat C, G and E with UI=CGE and PATHS=CGE. Keep all other options unchanged. These are the takes that follow pedestrians taking photographs at the railing. The full route set remains available using ABGCDFE. A delayed frame can take seconds of wall time on software rendering. The railing poses, idle clips, shopping bags and flags now share the same simulation delta as locomotion. The verifier checks the crowd animation clock against every game step, and the regression suite holds the simulation still while advancing the wall clock.
+
+## Eighth revision
+
+Repeat C, G, D and E with UI=CGDE and PATHS=CGDE. Lin's finger clearance uses a thigh capsule after the arm gestures. The skirt tests sample actual deformed panels from both sides of the legs at 20 and 60 Hz. Cross sections with less than 8 cm between the measured front and back are excluded, including rays which only hit one side. The pleat of the n1 costume still crosses the advancing leg on some long strides. The checks also cover the shared atlas and silhouette of the planted beds. The latest gameplay may show different pedestrians from earlier recordings.

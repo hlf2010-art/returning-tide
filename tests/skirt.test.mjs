@@ -143,3 +143,110 @@ console.log('PASS  fitted skirt covers the knees through a two-step turn at 20 a
   actor.dispose();
 }
 console.log('PASS  articulated sleeves with independent, animated folds');
+
+// The wrist can travel in a safe arc while the fingertips still cut through
+// the thigh. Replay the approach, line and exit at two simulation rates.
+{
+  const { scene } = await load(manifest.cast.lin.file);
+  const { animations } = await load(manifest.clips.m.file);
+  mergeByMaterial(scene);
+  const spec = npcs.list.find(n => n.id === 'lin');
+  const yaw = Math.atan2(21.74 - spec.x, -15.19 - spec.z);
+  const segment = new THREE.Line3(), sample = new THREE.Vector3(), nearest = new THREE.Vector3();
+  let minimum = Infinity;
+  for (const dt of [1/20, 1/60]) for (let seed = 0; seed < 5; seed++) {
+    const random = Math.random;
+    let state = seed + 1234, actor;
+    try {
+      Math.random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
+      actor = createPerson({ manifest, avatars: { lin: scene }, clips: { m: animations }, umbrellaHand: { m: 'L' } }, 'lin');
+    } finally { Math.random = random; }
+    const pose = conversationPose(actor);
+    actor.root.rotation.y = spec.yaw;
+    for (let t = 0; t < 4.6; t += dt) {
+      const active = t >= .5 && t < 2.1;
+      pose.prepare(dt, active ? yaw : spec.yaw, active, active, 0);
+      actor.play(active ? 'talk2' : 'idle', .38);
+      actor.update(dt, null, pose.apply);
+      actor.root.updateMatrixWorld(true);
+      for (const side of ['L', 'R']) {
+        const at = (key, v) => actor.root.getObjectByName('Bip01_' + side + '_' + key).getWorldPosition(v);
+        at('Thigh', segment.start);
+        at('Calf', segment.end);
+        for (let j = 0; j < 5; j++) for (const tip of ['', '2']) {
+          at('Finger' + j + tip, sample);
+          minimum = Math.min(minimum, segment.closestPointToPoint(sample, true, nearest).distanceTo(sample));
+        }
+      }
+    }
+    actor.dispose();
+  }
+  assert.ok(minimum > .109 && Number.isFinite(minimum));
+  console.log('PASS  Lin finger clearance in the approach, speech and return', minimum);
+}
+
+// Probe the moving cloth in front of and behind the legs. Only count
+// sections where both sides are present. Rays below an angled hem often
+// hit only one side. These samples cannot certify an entire garment.
+for (const role of ['c2', 'n1']) {
+  const { scene } = await load(manifest.cast[role].file);
+  mergeByMaterial(scene);
+  peopleSurface(scene, role);
+  const actor = createPerson({ manifest, avatars: { [role]: scene }, clips: { f: animations }, umbrellaHand: { f: 'L' } }, role);
+  const mesh = actor.root.getObjectsByProperty('isSkinnedMesh', true).find(m => m.material.name.endsWith('_body'));
+  const { position: p, uv, skinWeight: weights } = mesh.geometry.attributes;
+  const ix = mesh.geometry.index.array, hem = role === 'c2' ? 59 : 49;
+  const unique = new Map(), surface = [], vertices = [];
+  for (let i = 0; i < ix.length; i += 3) {
+    const tri = [ix[i], ix[i + 1], ix[i + 2]];
+    if (!tri.some(j => p.getZ(j) > hem - 8 && p.getZ(j) < 76)) continue;
+    for (const j of tri) {
+      vertices[j] ||= new THREE.Vector3();
+      const sum = weights.getX(j) + weights.getY(j) + weights.getZ(j) + weights.getW(j);
+      assert.ok(Math.abs(sum - 1) < .005);
+    }
+    const isLeg = tri.every(j => role === 'c2'
+      ? uv.getY(j) > .139 && uv.getY(j) < .37 && Math.abs(uv.getX(j) - .5) > .20
+      : uv.getY(j) < .248 && Math.abs(uv.getX(j) - .5) > .21);
+    if (!isLeg) surface.push(tri.map(j => vertices[j]));
+    else for (const j of tri) {
+      if (p.getZ(j) > hem + 1 && p.getZ(j) < (role === 'c2' ? 74 : 63)) {
+        unique.set([p.getX(j), p.getY(j), p.getZ(j)].join(','), vertices[j]);
+      }
+    }
+  }
+  for (const a of [actor.actions.base.walk, actor.actions.arm.walk]) a.reset().setEffectiveWeight(1).play();
+  actor.play('walk', 0);
+  for (const dt of [1/20, 1/60]) {
+    let outside = 0, samples = 0;
+    for (let t = 0; t < 2; t += dt) {
+      actor.update(dt);
+      actor.root.updateMatrixWorld(true);
+      vertices.forEach((v, j) => mesh.getVertexPosition(j, v).applyMatrix4(mesh.matrixWorld));
+      for (const { x, y, z } of unique.values()) {
+        let front = -Infinity, back = Infinity;
+        for (const [a, b, c] of surface) {
+          if (x > Math.max(a.x,b.x,c.x) || x < Math.min(a.x,b.x,c.x) ||
+              y > Math.max(a.y,b.y,c.y) || y < Math.min(a.y,b.y,c.y)) continue;
+          const det = (b.y-c.y)*(a.x-c.x) + (c.x-b.x)*(a.y-c.y);
+          if (Math.abs(det) < 1e-12) continue;
+          const h = ((b.y-c.y)*(x-c.x) + (c.x-b.x)*(y-c.y))/det;
+          const k = ((c.y-a.y)*(x-c.x) + (a.x-c.x)*(y-c.y))/det;
+          if (h < 0 || k < 0 || h+k > 1) continue;
+          const depth = h*a.z + k*b.z + (1-h-k)*c.z;
+          front = Math.max(front, depth);
+          back = Math.min(back, depth);
+        }
+        if (front - back < .08) continue;
+        samples++;
+        if (z > front || z < back) outside++;
+      }
+    }
+    console.log('Walking skirt', role, dt, 'outside', outside, 'of', samples);
+    assert.ok(samples > 45 / dt);
+    // n1 has a residual intersection at the centre pleat in long strides.
+    if (role === 'c2') assert.equal(outside, 0);
+    else assert.ok(outside / samples < .005);
+  }
+  actor.dispose();
+}

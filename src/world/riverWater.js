@@ -146,7 +146,7 @@ export function riverWater(reflection, texMatrix, traffic) {
           float drift = age * (.023 + .081 * eddy);
           float across = abs(delta.x - drift + .35 * swell.x);
           float plume = trail * (1. + .32 * gust.y);
-          float jet = smoothstep(-3., 1., stern) * exp(-age * .041)
+          float jet = smoothstep(-3., 1., stern) * exp(-age * .030)
                     * (1. - smoothstep(.13 * plume, plume + spread + aa, across))
                     * (trail + 3.) / (trail + 3. + .56*spread);
           // A second pair of diverging waves starts at the stern.
@@ -166,8 +166,8 @@ export function riverWater(reflection, texMatrix, traffic) {
           float shoulder = abs(x - edge - .9 - .57 * swell.z);
           float pressure = exp(-shoulder / (1.1 + aa)) * smoothstep(-2., 2., bow)
                          * (1. - smoothstep(7., 20., bow));
-          foam += (1.55 * pressure + .97 * crest * energy + 1.23 * jet * (.33 + breakage) + .76 * whitecap)
-                * (.19 + .81 * bubbles);
+          foam += (1.82 * pressure + .97 * crest * energy + 1.52 * jet * (.39 + breakage) + .76 * whitecap)
+                * (.26 + .74 * bubbles);
           slope.x += sign(delta.x) * pressure * .21;
           slope += jet * (.115 * gust.xy + .074 * chop.xy);
         }
