@@ -26,10 +26,11 @@ function shape(mesh, hair, su) {
     g.morphAttributes.position.push(hem);
     g.morphAttributes.normal.push(ripple);
   }
-  // In m008_body the elbow centres are at (+/-41.6, 1.92, 123)
+  // Measured bind elbow centres (absolute X, Y, Z), in centimetres.
   // in the bind mesh. Index the two sleeves separately so gesturing with
   // one hand cannot rumple both cuffs or change the shared crowd rig.
-  const sleeves = mesh.material.name === 'm008_body' ? [delta(), delta()] : null;
+  const elbow = hem ? [35.89, 6.28, 120.98] : mesh.material.name === 'm008_body' ? [41.61, 1.92, 122.99] : null;
+  const sleeves = elbow ? [delta(), delta()] : null;
   const folds = sleeves && [delta(), delta()];
   if (sleeves) {
     g.morphAttributes.position.push(...sleeves);
@@ -68,9 +69,10 @@ function shape(mesh, hair, su) {
     const side = Math.sign(x), span = Math.abs(x);
     if (sleeves && span > 22) {
       const limb = side > 0 ? 0 : 1;
-      const d = (span - 41.6)*.69 - (z - 123)*.72;
+      const d = (span - elbow[0])*.71 - (z - elbow[2])*.70;
+      const front = y - elbow[1];
       const compression = (1 - smoothstep(Math.abs(d), 5, 16))
-        * (1 - smoothstep(y, -1, 8)) * jacket;
+        * (1 - smoothstep(front, -2, 6)) * jacket;
       const a = d * 1.11 + y * .35 + (span + z) * .24;
       const shift = (.38 * Math.sin(a) + .14 * Math.cos(1.8*a)) * compression;
       const tilt = .45 * Math.cos(a) * compression;
@@ -123,8 +125,8 @@ export function garmentMotion(root, su) {
     for (const { mix, hair } of layers) {
       mix[0] = hair ? clamp(drag+.105*Math.sin(3.4*clock),-1,1) : clamp(.24*speed+.57*speaking,-1,1);
       mix[1] = hair ? .37*drag+.12*Math.sin(clock*2.7) : .61*Math.sin(clock*2.1) + .36*speaking;
-      if (mix.length === 3) mix[2] = clamp(twist, -1, 1);
-      if (mix.length === 4) {
+      if (mix.length === 5) mix[2] = clamp(twist, -1, 1);
+      if (mix.length >= 4) {
         // Follow the last completed pose with a little lag in the fabric.
         for (let j = 0; j < 2; j++) {
           const [shoulder, forearm, wrist] = arms[j];
@@ -132,8 +134,10 @@ export function garmentMotion(root, su) {
           elbow.setFromMatrixPosition(forearm.matrixWorld);
           upper.setFromMatrixPosition(shoulder.matrixWorld).sub(elbow).normalize();
           lower.setFromMatrixPosition(wrist.matrixWorld).sub(elbow).normalize();
-          const flex = smoothstep(upper.dot(lower), -.995, -.25);
-          mix[j+2] += (flex - mix[j+2]) * (1 - Math.exp(-dt * 17));
+          // A tailored sleeve retains its set even with a straight arm.
+          const flex = .24 + .76 * smoothstep(upper.dot(lower), -.998, -.44);
+          const index = mix.length - 2 + j;
+          mix[index] += (flex - mix[index]) * (1 - Math.exp(-dt * 17));
         }
       }
     }

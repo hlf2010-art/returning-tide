@@ -70,7 +70,26 @@ export function fixHair(root, tint = null) {
       if (tint) h.color.setRGB(tint[0], tint[1], tint[2]);
       // cards lying on the scalp are often wound inward: seen from outside, three.js lights their back face as if
       // it faced into the head, and they show as near-black slabs with hard edges. Every card is lit as facing out.
-      h.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); };
+      h.onBeforeCompile = sh => {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
+          .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+            #if NUM_DIR_LIGHTS > 0 && defined(USE_MAP)
+              // Estimate the strand tangent from the map's V direction.
+              // A broad longitudinal highlight breaks up dark cards. Scale
+              // by incident diffuse energy to keep shadowed hair dark.
+              vec3 fiber = dFdx(vViewPosition) * dFdy(vMapUv.x)
+                         - dFdy(vViewPosition) * dFdx(vMapUv.x);
+              fiber *= inversesqrt(max(1.e-20,dot(fiber,fiber)));
+              vec3 halfLight = directionalLights[0].direction + normalize(vViewPosition);
+              float cos2 = pow(abs(dot(fiber,halfLight)),2.) / max(dot(halfLight,halfLight),.001);
+              float silk = pow(clamp(1.-cos2,0.,1.), 8.);
+              float lock = clamp(dot(diffuseColor.rgb,vec3(.31,.61,.08))*22.,.12,1.);
+              reflectedLight.directSpecular *= .43+.62*silk;
+              reflectedLight.directDiffuse *= .95+.52*silk*lock;
+              reflectedLight.indirectDiffuse *= 1.06+.18*lock;
+            #endif`);
+      };
       h.customProgramCacheKey = () => 'hair-out';
       done.set(m, h);
     }

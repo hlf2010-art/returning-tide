@@ -7,6 +7,7 @@
 //          card showing the right view and step. One draw call for the whole far crowd.
 // Far figures are lit by where they stand: the gold wash off the Bund's façades, the promenade
 // lamps, the blue of the night sky.
+import { pedestrianHands } from './pedestrianHands.js';
 import * as THREE from 'three';
 import { crowdContactMatrix, footContacts } from './footContacts.js';
 import { PEOPLE_LAYER } from './peopleReflect.js';
@@ -404,6 +405,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   }
   function demote(id, b) {
     const a = b.agent;
+    b.relax?.restore();
     b.agent = null; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false;   // (the carrier bags too: they hang in the group, not on the body)
     live.delete(id);
     if (!mid || !a || a.gone || a.out || a.inside || !mid.has(a.role)) return;
@@ -494,6 +496,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         // a bump: the shoulder swings back, a lean away, a glance at whoever it was (engine/flinch.js)
         const fp = a.flinch ? flinchPose(a.flinch) : null;
         b.person.setFlinch(fp);
+        b.relax?.restore();
         b.person.update(dt, fp && fp.look ? fp.look : (a.glance && a.glance.until > a.glance.now && a.glance.now > a.glance.from ? a.glance.at : null) || a.faceTo || a.photoAt || (Math.hypot(eye.x - a.x, eye.z - a.z) < 3.5 ? [eye.x, eye.z] : null));
         contacts.add(b.person);
         b.umb.visible = u > 0.02;
@@ -517,6 +520,15 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         else if (phoneWalk) holdPhone(b.phone, b.person, root.rotation.y);
         // bags: shared between the hands, or all in the left while the right holds a phone or an umbrella
         const nb = a.bags || 0, busyR = b.phone.visible || b.umb.visible || photo, sn = Math.sin(root.rotation.y), cs = Math.cos(root.rotation.y);
+        // Only the closest tier needs articulated fingers. Keep all authored
+        // poses for photographs, gestures and the hands carrying props.
+        const reach = Math.min(1, (9 - Math.hypot(a.x-eye.x, a.z-eye.z)) / 3);
+        if (reach > 0 && !gesture && !rp && !fp && !b.pw && dt > 0) {
+          b.relax ||= pedestrianHands(b.person);
+          const phase = b.person.mixer.time * (moving ? 5.1 : 2.2) + a.id * 2.36;
+          b.relax.apply(phase, reach, (u > .02 && b.person.umbrellaHand === 'L') || nb > (busyR ? 0 : 1),
+            busyR || nb > 0 || a.kind === 'guide');
+        }
         b.bags.forEach((g, i) => {
           g.visible = i < nb; if (!g.visible) return;
           const right = !busyR && i % 2 === 0, bone = right ? b.person.bones.R : b.person.bones.L; if (!bone) { g.visible = false; return; }

@@ -30,8 +30,10 @@ const LIGHT = `
   float pEdge = 1.0 - saturate(dot(normal, pV));
   reflectedLight.indirectDiffuse *= pAO;
   reflectedLight.directDiffuse *= mix(1.0, pAO, .39+.43*pSkin) * (1.-.23*pSkin);
-  reflectedLight.directSpecular *= 1. - .39*pSkin;
-  reflectedLight.indirectSpecular *= pAO;
+  // The cheek and ear scatter more of their incident light than
+  // the oilier bridge of the nose. Keep eye highlights independent.
+  reflectedLight.directSpecular *= 1. - (.45 + .26*vSurface.z)*pSkin;
+  reflectedLight.indirectSpecular *= pAO * (1. - .19*pSkin);
   #if NUM_DIR_LIGHTS > 0
     vec3 pL = directionalLights[0].direction;
     float pCos = dot(normal, pL);
@@ -69,7 +71,7 @@ function shade(shader, head) {
       vec3 tx = cross(py, normal), ty = cross(normal, px);
       float det = dot(px, tx);
       vec3 grad = dFdx(sheen)*tx + dFdy(sheen)*ty;
-      float height = mix(.0012, .00043, pSkin) * (1. - pEye);
+      float height = mix(.0014, .00054, pSkin) * (1. - pEye);
       normal = normalize(normal - grad * (sign(det)*height / max(abs(det) + length(grad)*height*6., 1.e-10)));`)
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + LIGHT + (head ? '' : CLOTH));
 }

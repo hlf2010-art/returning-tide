@@ -25,28 +25,33 @@ export function lampGeometry(B, x, y, z) {
     return;
   }
   // The lower shaft must stay just inside the clue poster at radius .162 m.
-  B.iron.cyl(x, y + .64, z, .20, .204, .042, 12);
-  B.iron.cyl(x, y + .682, z, .161, .198, .134, 12);
-  B.iron.cyl(x, y + .816, z, .148, .161, 1.724, 12, { open: true });
-  B.iron.cyl(x, y + 2.54, z, .14, .157, .056, 12);
-  B.steel.cyl(x, y + 2.56, z, .157, .157, .017, 12);
-  B.iron.cyl(x, y + 2.596, z, .093, .136, .122, 12);
-  B.iron.cyl(x, y + 2.64, z, 0.06, 0.1, 1.6, 10);
+  B.iron.cyl(x, y + .64, z, .20, .204, .042, 24);
+  B.iron.cyl(x, y + .682, z, .161, .198, .134, 24);
+  B.iron.cyl(x, y + .816, z, .148, .161, 1.724, 24, { open: true });
+  B.iron.cyl(x, y + 2.54, z, .14, .157, .056, 24);
+  B.steel.cyl(x, y + 2.56, z, .157, .157, .017, 24);
+  B.iron.cyl(x, y + 2.596, z, .093, .136, .122, 24);
+  B.iron.cyl(x, y + 2.64, z, 0.06, 0.1, 1.6, 24);
   B.iron.box(x, y + 3.86, z, 0.07, 0.07, 1.5);              // cross arm, along the river
+  B.iron.cyl(x, y + 3.829, z, .091, .082, .13, 24);
   for (const s of [-1, 1]) {
+    // Socket, retaining lip and the rain cap over each arm fitting.
+    B.iron.cyl(x, y + 3.831, z + s * .68, .049, .047, .12, 16);
+    B.iron.cyl(x, y + 3.951, z + s * .68, .011, .048, .026, 16);
+    B.steel.cyl(x, y + 3.644, z + s * .68, .166, .169, .012, 28);
     // A curved forged brace between the arm and the shaft.
-    const brace = new THREE.TorusGeometry(.40, .017, 8, 18, Math.PI / 2);
+    const brace = new THREE.TorusGeometry(.40, .017, 8, 32, Math.PI / 2);
     B.iron.add(brace, { x, y: y + 3.46, z: z + s * .46, ry: s * Math.PI / 2 });
-    B.iron.cyl(x, y + 3.66, z + s * 0.68, 0.024, 0.024, 0.22, 8);
+    B.iron.cyl(x, y + 3.66, z + s * 0.68, 0.024, 0.024, 0.22, 16);
     B.lampGlass.add(new THREE.SphereGeometry(.19, 44, 24, 0, 2 * Math.PI, .77, 2.17), { x, y: y + 3.52, z: z + s * 0.68 });
     B.iron.cyl(x, y + 3.647, z + s * .68, .105, .164, .083, 24);
     B.iron.cyl(x, y + 3.73, z + s * .68, .039, .105, .05, 20);
     B.iron.cyl(x, y + 3.324, z + s * .68, .058, .019, .023, 8);
   }
-  B.iron.cyl(x, y + 4.24, z, .133, .056, .088, 12);
-  B.iron.cyl(x, y + 4.328, z, .166, .155, .034, 12);
+  B.iron.cyl(x, y + 4.24, z, .133, .056, .088, 24);
+  B.iron.cyl(x, y + 4.328, z, .166, .155, .034, 24);
   B.lampGlass.add(new THREE.SphereGeometry(.24, 44, 24, 0, 2 * Math.PI, .31, 2.14), { x, y: y + 4.52, z });
-  B.iron.cyl(x, y + 4.74, z, 0.02, 0.12, 0.14, 8);
+  B.iron.cyl(x, y + 4.74, z, 0.02, 0.12, 0.14, 20);
 }
 
 function tree(B, x, y, z, seed, { h = 3.4, spread = 2.1, leaf = 'leaf' } = {}) {

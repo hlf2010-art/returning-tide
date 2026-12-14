@@ -52,6 +52,29 @@ Object.defineProperty(window, '__bund', {
         E: [0.72, -4.72, -1.57, 0.14],
         F: [-5.04, 2.31, 2.42, -0.115], // walk from the east curb towards the stopped northbound lanes
       };
+      // G is optional. Choose a real pedestrian near the route, leaving
+      // appearance, traffic, movement and the crowd pool untouched.
+      let wearer;
+      const pedestrianStart = () => {
+        const candidates = g.world.crowd.agents.filter(a =>
+          a.look?.acc?.mask && !a.gone && !a.out && !a.inside &&
+          a.x > 11 && a.x < 25.8 && a.z > -245 && a.z < 82);
+        const options = [];
+        for (const a of candidates) {
+          const distance = 3.21 + Math.min(2.9, 1.95 * a.v);
+          for (const turn of [0, .45, -.45, 1, -1]) {
+            const dir = a.heading + turn;
+            const x = a.x + distance*Math.sin(dir), z = a.z + distance*Math.cos(dir);
+            if (x < 11 || x > 25.35) continue;
+            const cost = Math.abs(turn) + a.v + Math.abs(z+10)*.006;
+            options.push({a, cost, point: [x,z,dir+.16,-.081]});
+          }
+        }
+        options.sort((a,b) => a.cost - b.cost);
+        if (!options.length) return [18, 0, -.5, -.08];
+        wearer = options[0].a;
+        return options[0].point;
+      };
       let paths = [...opts.paths],
         id = '',
         i = -1,
@@ -100,7 +123,7 @@ Object.defineProperty(window, '__bund', {
         f = -14;
         angle = up = 0;
         calls = [];
-        g.player.teleport(...points[id]);
+        g.player.teleport(...(id === 'G' ? pedestrianStart() : points[id]));
         console.log('RUN start', id, g.mode, performance.now(), g.R.pixels);
       };
       c.render = (dt) => {
@@ -130,6 +153,11 @@ Object.defineProperty(window, '__bund', {
             target: g.target?.id,
             controls: calls,
           };
+          if (id === 'G' && wearer) {
+            const mask = g.world.crowdView.bodyOf(wearer)?.kit?.mask?.obj;
+            row.wearer = { id: wearer.id, role: wearer.role, near: !!mask?.visible,
+              distance: Math.hypot(p.body.x - wearer.x, p.body.z - wearer.z) };
+          }
           let name = id + String(f).padStart(3, '0');
           pending = opts.ui.includes(id);
           queued.push(writeFrame(name, can.toDataURL('image/png'), row));
@@ -198,6 +226,7 @@ Object.defineProperty(window, '__bund', {
         mouse(x - angle, y - up);
         angle = x;
         up = y;
+        if (id === 'G' && f === 24) key('KeyW', false);
         if (id === 'C' && f === 32) {
           key('KeyW', false);
           tap('Space');

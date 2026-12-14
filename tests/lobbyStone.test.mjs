@@ -81,6 +81,15 @@ const renderer = {
     assert.notEqual(target, main);
     assert.deepEqual(camera.position.toArray(), [1, -1.7, 2]);
     assert.equal(reflected.children.length, 1);
+    // Off-axis mirror rays just below each skirting must not escape into
+    // daylight, and the reflection-only backing must stop at the slab.
+    const roomMesh = reflected.children[0];
+    for (const [x, z] of [[1, .24], [-1, .62], [.19, 1], [-.51, -1]]) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(0, -.07, 0), new THREE.Vector3(x, 0, z).normalize());
+      assert.ok(ray.intersectObject(roomMesh).length);
+      ray.ray.origin.y = .08;
+      assert.equal(ray.intersectObject(roomMesh).length, 0);
+    }
     assert.equal(mirror.uniforms.stoneDepth.value, target.depthTexture);
     assert.ok(target.depthTexture?.isDepthTexture);
     assert.deepEqual(mirror.uniforms.mirrorClip.value.toArray(), [eye.near, eye.far]);

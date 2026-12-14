@@ -101,10 +101,11 @@ const transmission = /* glsl */ `
   float incidence = abs(dot(normalize(vViewPosition),normal));
   float glazing = smoothstep(.92,1.04,carPoint.y) * (1. - smoothstep(1.52,1.84,abs(carPoint.z)));
   float rear = 1. - smoothstep(-.42,-.15,carPoint.z);
-  float light = glazing * (.63 - .22*rear) * (1. - pow(1.-incidence,3.));
+  float privacy = smoothstep(.05,.24,carRise);
+  float light = glazing * (.63 - (.22 + .23*privacy)*rear) * (1. - pow(1.-incidence,3.));
   float coverage = 1. - light;
   diffuseColor.a = coverage;
-  outgoingLight *= mix(1.,.68,glazing) / coverage;
+  outgoingLight *= mix(1., .68-.24*rear*privacy, glazing) / coverage;
 `;
 
 // Trace the sightline inside the tinted cabin to the opposite window.

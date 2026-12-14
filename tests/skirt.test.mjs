@@ -65,7 +65,12 @@ for (const dt of [1 / 20, 1 / 60]) {
   actor.root.rotation.y = spec.yaw;
   const pose = conversationPose(actor), mesh = actor.root.getObjectByName(model.name);
   assert.notEqual(mesh.geometry, model.geometry);
-  assert.equal(mesh.geometry.morphAttributes.position.length, 3);
+  assert.equal(mesh.geometry.morphAttributes.position.length, 5);
+  for (const i of [3, 4]) {
+    const fold = mesh.geometry.morphAttributes.position[i];
+    assert.ok(fold.array.every(Number.isFinite) && fold.array.some(d => Math.abs(d) > .1));
+    for (const k of knees) assert.equal(fold.getX(k) || fold.getY(k) || fold.getZ(k), 0);
+  }
   const hem = mesh.geometry.morphAttributes.position[2];
   assert.ok(hem.array.some(x => Math.abs(x) > .45));
   for (const k of knees) assert.equal(hem.getX(k) || hem.getY(k) || hem.getZ(k), 0);
@@ -81,6 +86,7 @@ for (const dt of [1 / 20, 1 / 60]) {
     response.fabric = Math.max(response.fabric, Math.abs(mesh.morphTargetInfluences[0]));
     response.hem = Math.max(response.hem, Math.abs(mesh.morphTargetInfluences[2]));
     if (frame < 0) continue;
+    assert.ok(mesh.morphTargetInfluences.slice(3).every(w => w > .21 && w <= 1));
     actor.root.updateMatrixWorld(true);
     const waist = actor.root.getObjectByName('Bip01_Spine1').getWorldPosition(new THREE.Vector3());
     const lateral = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), actor.root.rotation.y + pose.twist);

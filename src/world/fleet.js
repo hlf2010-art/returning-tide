@@ -10,7 +10,7 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fitText, makeCanvas, tex, FONT } from './canvas.js';
 import { T } from './text.js';
 import { finishCoachwork } from './vehicleGlass.js';
-import { reshape, cab, wagon, cabinMesh, wheelCovers } from './fleetCabin.js';
+import { pillarFinish, reshape, cab, wagon, cabinMesh, wheelCovers } from './fleetCabin.js';
 import { rollingAxles } from './fleetWheels.js';
 
 const NEAR = 38, MAX = 64;            // m to the lighter version; cars of one model at most
@@ -91,6 +91,11 @@ export function createFleet({ base = './models/cars/' } = {}) {
         finishCoachwork(mat, kind === 'glass', castShadow, profile);
       }
       const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      if (kind === 'lamp') {
+        mat = mat.clone();
+        mat.vertexColors = true;
+        pillarFinish(geo, profile);
+      }
       reshape(geo, profile);
       const im = new THREE.InstancedMesh(geo, mat, MAX); im.count = 0; im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.castShadow = castShadow && kind !== 'glass'; im.receiveShadow = true; im.name = `fleet-${kind || 'part'}`;

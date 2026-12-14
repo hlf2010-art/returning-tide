@@ -149,13 +149,24 @@ export function riverWater(reflection, texMatrix, traffic) {
           float jet = smoothstep(-3., 1., stern) * exp(-age * .041)
                     * (1. - smoothstep(.13 * plume, plume + spread + aa, across))
                     * (trail + 3.) / (trail + 3. + .56*spread);
+          // A second pair of diverging waves starts at the stern.
+          // The longest gravity waves survive the distance. Fade the
+          // shorter components as their projected period drops below 2 px.
+          float kelvin = across - ship.w*.88 - .354*age;
+          float extent = smoothstep(0.,5.,age) * (1.-smoothstep(46.,88.,age));
+          float focus = extent * exp(-abs(kelvin) * .125);
+          float phase = kelvin * .81 + .67*gust.x + .31*swell.z;
+          float wave = sin(phase) * focus * (1. - smoothstep(1.,4.,pixel));
+          slope += wave * vec2(.153*sign(delta.x), .082*sign(ship.z));
+          float breakage = smoothstep(-.45,.48, gust.y + .68*gust.z + .48*swell.x);
+          float whitecap = focus * smoothstep(.26,.93,cos(phase)) * breakage;
           float bubbles = smoothstep(-.43,.62,chop.z + wind.z + .63 * swell.z + .86 * gust.z);
           // White water climbs the outer faces of the bow. At grazing
           // angles the hull occludes the inner half of the pressure wave.
           float shoulder = abs(x - edge - .9 - .57 * swell.z);
           float pressure = exp(-shoulder / (1.1 + aa)) * smoothstep(-2., 2., bow)
                          * (1. - smoothstep(7., 20., bow));
-          foam += (2.1 * pressure + 1.4 * crest * energy + 1.72 * jet)
+          foam += (1.55 * pressure + .97 * crest * energy + 1.23 * jet * (.33 + breakage) + .76 * whitecap)
                 * (.19 + .81 * bubbles);
           slope.x += sign(delta.x) * pressure * .21;
           slope += jet * (.115 * gust.xy + .074 * chop.xy);

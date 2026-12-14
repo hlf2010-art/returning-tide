@@ -66,6 +66,20 @@ function reflectionGeometry(group, room, omit, local = false, glass = false) {
   }
   visit(group);
   if (!positions.length) return null;
+  // The mirror camera sits under the slab. A bilinear sample on the
+  // skirting can otherwise see sky through the open bottom of the room.
+  // Continue the foundation below finished floor level, in the static
+  // reflection mesh only. Leave every opening above the slab unobstructed.
+  if (!local) {
+    const x0 = min.x - .015, x1 = max.x + .015, z0 = min.z - .015, z1 = max.z + .015;
+    const start = positions.length / 3;
+    for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]) {
+      const a = positions.length / 3, b = a === start + 6 ? start : a + 2;
+      positions.push(x, min.y - 1.5, z, x, min.y + .003, z);
+      colors.push(.007, .005, .004, .015, .011, .009);
+      indices.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));

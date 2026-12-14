@@ -324,6 +324,11 @@ export function trafficPaint(options) {
       .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vMapUv );', `vec4 sampledDiffuseColor;
         { vec2 qa = mat2(0.8, 0.6, -0.6, 0.8) * vPaintXZ * 0.47 + vec2(0.17, 0.61);
           vec2 qb = mat2(0.28, -0.96, 0.96, 0.28) * vPaintXZ * 0.29 + vec2(0.53, 0.29);
+          // Warp the chip field on a much larger scale than an
+          // individual fleck. The changing shear breaks up repeated pits.
+          vec2 shear = vec2(pwN(vPaintXZ * .71 + 2.3), pwN(vPaintXZ * .53 - 7.6));
+          qa += .29 * shear;
+          qb += .17 * shear.yx;
           vec4 ca = texture2D(map, qa), cb = texture2D(map, qb);
           sampledDiffuseColor = vec4(mix(ca.rgb, cb.rgb, 0.5), mix(ca.a, cb.a, smoothstep(.33, .67, pwN(vPaintXZ * .9 + 5.)))); }`));
   };
@@ -615,7 +620,7 @@ export function createMaterials() {
       d[i * 4 + 3] = 99 + scuff[i] * 174 + r() * 64;
     }
     for (let i = 0; i < 260; i++) {
-      const x = r() * S, y = r() * S, rad = 0.6 + r() * r() * r() * 5;
+      const x = r() * S, y = r() * S, rad = 0.6 + r() * r() * r() * 3.7;
       for (let yy = Math.floor(y - rad); yy <= y + rad; yy++) for (let xx = Math.floor(x - rad); xx <= x + rad; xx++) {
         if ((xx - x) ** 2 + (yy - y) ** 2 > rad * rad * (0.5 + 0.5 * r())) continue;
         const q = (((yy % S) + S) % S) * S + (((xx % S) + S) % S); d[q * 4 + 3] = 0;

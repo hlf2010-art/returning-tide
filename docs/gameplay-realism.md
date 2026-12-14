@@ -12,7 +12,7 @@ npm run test:startup
 export CHROMIUM=/usr/bin/chromium
 npm run test:renderer
 OUT=$(mktemp -d)
-UI=ABCDFE PATHS=ABCDFE FRAMES=42 LONG_FRAMES=250 SIZE=1024 \
+UI=ABCDFGE PATHS=ABCDFGE FRAMES=42 LONG_FRAMES=250 SIZE=1024 \
   AO=1 MSAA=2 MIRROR=1024 GAME_QUERY='nolock&lang=zh&fresh&hour=14:16&weather=clear' \
   python3 -u tools/gameplay/record.py dist "$OUT" >"$OUT/log" 2>&1
 python3 tools/gameplay/verify.py "$OUT"
@@ -59,4 +59,9 @@ The stage 13 capture leaves full city drawing enabled. Every route uses the same
 
 The camera integrates a short exposure in the daylight pass from current-frame colour, depth and camera motion. It clears on a cut and honours reduced motion and resolution scaling. The lobby's baked light visibility uses a cylindrical approximation for fixed furniture. The simulated vehicle variants reuse the same existing model and axles. Neither the cabin geometry nor the directional occlusion is a scan of the real location.
 
-The baseline and first revision use ABCD at 42 frames per route. The second revision uses ABCDFE with 48 frames for the short routes and 250 for E. The next revision uses the same six routes, with the short routes back at 42 frames for a direct comparison with the baseline. The plate wear pattern follows ground coordinates in metres. The nearby hub covers use the same angle stream as the tyres. The two sleeves of the male conversation actor have independent bend-dependent morphs.
+The baseline and first revision use ABCD at 42 frames per route. The second revision uses ABCDFE with 48 frames for the short routes and 250 for E. The next revision uses the same six routes, with the short routes back at 42 frames for a direct comparison with the baseline. The road paint wear pattern follows ground coordinates in metres. The nearby hub covers use the same angle stream as the tyres. The two sleeves of the male conversation actor have independent bend-dependent morphs.
+
+
+The fourth revision adds route G to the preceding six takes. The camera starts on the promenade in front of an existing pedestrian wearing a face covering, walks with W, and pans. The person's role, position, accessories and animation are unchanged. The recorder logs the selection and the distance to the wearer. The verifier requires at least one frame with the actual close-range accessory mesh enabled. This condition alone cannot prove that it is in view or unoccluded. Inspect the captured frames. If nobody qualifies, the verifier flags G. The continuous E take still starts at the foot of the stairs.
+
+The fourth revision uses an indexed cloth panel fitted to each face, layers finger articulation onto unoccupied hands at close range, and uses separate elbow measurements on the two speakers. Other changes include the reflection-only backing under lobby walls, darker trim on the rear pillars of traffic models, updated lamp fittings and diverging stern waves. The room backing ends below the polished floor. Ray tests check both the sealed lower edge and the clear space above it. These changes retain the original scene geometry for gameplay collisions.

@@ -7,6 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createPerson, mergeByMaterial } from '../src/world/people.js';
 import { accessoriesFor, makeLook, markZones, wearAccessories } from '../src/world/crowdLooks.js';
 import { createCrowdMid } from '../src/world/crowdMid.js';
+import { pedestrianHands } from '../src/world/pedestrianHands.js';
 import { bakeBones } from '../src/world/crowdBake.js';
 
 globalThis.self = globalThis;
@@ -101,3 +102,55 @@ mid.end();
 assert.ok(batches.every((m) => !m.visible && m.count === 0));
 p.dispose();
 console.log('PASS  uncovered forearms, scarf and bag continuity on a full gait, 160 items in 3 batches');
+
+// A mask must be one continuous piece. Retaining whole cheek triangles
+// used to leave isolated points on the neck on some faces.
+const female = (await load(manifest.clips.f.file)).animations;
+let fitted = 0;
+for (const key of Object.keys(manifest.cast).filter(k => /^n\d+$/.test(k))) {
+  const { scene } = await load(manifest.cast[key].file);
+  mergeByMaterial(scene);
+  const actor = createPerson({ manifest, avatars: { [key]: scene }, clips: { m: animations, f: female }, umbrellaHand: { m: 'R', f: 'L' } }, key);
+  const kit = accessoriesFor(actor, scene);
+  assert.ok(kit.mask, 'Missing mask on ' + key);
+  const mask = kit.mask.obj, g = mask.geometry;
+  assert.equal(mask.parent.name, 'Bip01_Head');
+  const corners = g.attributes.position;
+  assert.ok(corners.array.every(Number.isFinite));
+  assert.ok(g.index);
+  const graph = Array.from({ length: corners.count }, () => []);
+  for (let i = 0; i < g.index.count; i += 3) {
+    const a = g.index.getX(i), b = g.index.getX(i+1), c = g.index.getX(i+2);
+    graph[a].push(b,c); graph[b].push(a,c); graph[c].push(a,b);
+  }
+  const connected = new Set([0]);
+  for (const i of connected) for (const j of graph[i]) connected.add(j);
+  assert.equal(connected.size, corners.count, key + ' mask has loose triangles');
+  actor.withRestPose(() => {
+    actor.root.updateMatrixWorld(true);
+    box.setFromObject(mask,true);
+    const lip = actor.root.getObjectByName('Bip01_MBottomLip');
+    const eye = actor.root.getObjectByName('Bip01_LEye');
+    const lipY = lip.getWorldPosition(point).y, eyeY = eye.getWorldPosition(point).y;
+    assert.ok(box.min.y > lipY - .05 && box.min.y < lipY, key + ' hem misses the jaw');
+    assert.ok(box.max.y < eyeY && box.max.y > lipY, key + ' upper seam misses the face');
+  });
+  const hands = pedestrianHands(actor);
+  const joint = side => actor.root.getObjectByName('Bip01_' + side + '_Finger21').quaternion;
+  const l = joint('L').clone(), r = joint('R').clone();
+  for (let i = 0; i < 40; i++) {
+    hands.apply(i*.24, .85, false, true);
+    assert.ok(joint('R').equals(r), key + ' changed the phone hand');
+    assert.ok(joint('L').angleTo(l) > .18 && joint('L').angleTo(l) < .4);
+    hands.restore();
+    assert.ok(joint('L').equals(l), key + ' accumulated finger curl');
+  }
+  hands.apply(1, 1, true, false);
+  assert.ok(joint('L').equals(l) && joint('R').angleTo(r) > .18);
+  hands.restore();
+  assert.ok(joint('R').equals(r));
+  fitted++;
+  actor.dispose();
+}
+assert.equal(fitted,10);
+console.log('PASS  connected face coverings fitted to ' + fitted + ' pedestrian rigs');

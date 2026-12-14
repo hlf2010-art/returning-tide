@@ -143,6 +143,13 @@ for route in opts["paths"]:
         issues.append(f"{route} invalid movement")
     if route != "D" and s["turn_deg"] < 10:
         issues.append(f"{route} missing turn")
+    if route == "G":
+        visible = [r["wearer"] for r in rows if r.get("wearer", {}).get("near")]
+        s["fitted_frames"] = len(visible)
+        if visible:
+            s["closest_m"] = round(min(r["distance"] for r in visible), 3)
+        else:
+            issues.append("G did not encounter a pedestrian with a fitted mask")
     if route in "DE" and ("KeyE+" not in keys or "dialogue" not in mode):
         issues.append(f"{route} missing interaction")
     if route == "E" and max(r["body"][1] for r in rows) < 2.95:

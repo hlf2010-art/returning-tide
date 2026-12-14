@@ -5,8 +5,22 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const smooth = T.MathUtils.smoothstep;
-export const cab = { rise: .113, rake: .23, brow: .028 };
+export const cab = { rise: .131, rake: .331, brow: .028 };
 export const wagon = { rise: .239, rake: .458, brow: .096 };
+
+// The C-pillar appliqué lives in the imported lamp draw. Tint just
+// that insert before changing the roof line. Keep both light clusters
+// white in vertex colour so the lamp material remains authoritative.
+export function pillarFinish(geo, profile) {
+  const p = geo.attributes.position;
+  const trim = new T.Color(profile === wagon ? 0x292c32 : profile === cab ? 0x687171 : 0x9a9da0);
+  const color = new T.Uint8BufferAttribute(new Uint8Array(p.count * 3).fill(255), 3, true);
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) > .98 && p.getZ(i) < -.93 && p.getZ(i) > -1.8 && Math.abs(p.getX(i)) > .51)
+      color.setXYZ(i, trim.r, trim.g, trim.b);
+  }
+  geo.setAttribute('color', color);
+}
 
 // The wheel centres, mirrors' mountings below the belt and licence plate
 // frames stay in the same coordinates. Use the same map for both LODs.

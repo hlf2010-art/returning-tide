@@ -179,7 +179,14 @@ export function streetFinishes(M) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= streetLamps;')
       .replace('#include <opaque_fragment>', `
         float rim = 1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.);
-        outgoingLight *= mix(vec3(1.), vec3(.59,.65,.73), rim * rim * (1.-streetLamps));
+        // The opal globes sit between opaque cast sockets. Daylight
+        // drops under the cap and returns from the sky at the shoulder.
+        float y = dot(normal,viewMatrix[1].xyz);
+        float cap = smoothstep(.39,.82,y);
+        float foot = smoothstep(.65,.98,-y);
+        float daylight = 1.-streetLamps;
+        outgoingLight *= mix(vec3(1.), vec3(.51,.59,.68), rim * rim * daylight);
+        outgoingLight *= 1. - (.49*cap+.31*foot)*(.55+.45*daylight);
         #include <opaque_fragment>`);
   };
   const setts = new THREE.MeshStandardMaterial({

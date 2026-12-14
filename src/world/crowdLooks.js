@@ -328,34 +328,40 @@ export function setLookUniforms(U, look) {
 }
 
 // ---- what they wear and carry, made once per full body (fitted to it) and shown per person ----
-// a piece of a skinned mesh's surface as it stands now (person's frame), where keep(point, normal) says, lifted
-// `lift` metres off it along its normals: { geometry (centred), at (where its centre goes) } or null
-function surfaceShell(person, re, keep, lift) {
-  const root = person.root; root.updateMatrixWorld(true);
-  const toBody = new THREE.Matrix4().compose(root.position, root.quaternion, new THREE.Vector3(1, 1, 1)).invert();
-  const out = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
-  root.traverse((o) => {
-    if (!o.isSkinnedMesh || !re.test(o.material.name || '')) return;
-    o.skeleton.update();
-    const idx = o.geometry.index, nt = idx ? idx.count / 3 : o.geometry.attributes.position.count / 3, at = (k) => (idx ? idx.getX(k) : k);
-    const P = (k, v) => { o.getVertexPosition(at(k), v); return o.localToWorld(v).applyMatrix4(toBody); };
-    for (let t = 0; t < nt; t++) {
-      P(t * 3, a); P(t * 3 + 1, b); P(t * 3 + 2, c);
-      n.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a)); if (n.lengthSq() < 1e-14) continue; n.normalize();
-      const m = e1.copy(a).add(b).add(c).multiplyScalar(1 / 3);
-      if (keep(m, n)) out.push(a.clone(), b.clone(), c.clone(), n.clone());
+// A single pleated panel, fitted in metres in the person's neutral frame.
+// Selecting entire head triangles by centroid used to include parts of the
+// neck and leave disconnected blue fragments at the jaw. Measure the face
+// once per avatar, then share this indexed fabric mesh across the pool.
+function faceCover(head, eyeX, eyeY, lipY, hz) {
+  const points = head.filter(p => p.y < eyeY && p.y > lipY - .052 && p.z > hz);
+  if (!points.length) return null;
+  const across = points.reduce((r,p) => Math.max(r, Math.abs(p.x - eyeX)), 0);
+  const radius = THREE.MathUtils.clamp(.86 * across, .052, .075);
+  const nose = points.reduce((z, p) => Math.max(z,p.z), hz);
+  const at = new THREE.Vector3(eyeX, (eyeY + lipY) / 2, nose);
+  const columns = 20, rows = 16;
+  const geometry = new THREE.PlaneGeometry(1, 1, columns, rows);
+  const { position, uv } = geometry.attributes;
+  // Use a smooth envelope of the front surface so the cloth bridges the
+  // lips and nostrils. Keep its hem entirely above the neck.
+  for (let i = 0; i < position.count; i++) {
+    const u = 2 * uv.getX(i) - 1, v = uv.getY(i);
+    const side = Math.abs(u), bulge = 1 - side * side;
+    const x = eyeX + radius * u * (.94 + .06 * Math.sin(Math.PI*v));
+    const top = eyeY - .039 + .022 * (1 - Math.sqrt(side));
+    const bottom = lipY - .036 + .025 * side * side;
+    const y = bottom + (top-bottom) * v;
+    let surface = hz;
+    for (const p of points) {
+      const dx = x - p.x, dy = y - p.y;
+      surface = Math.max(surface, p.z - 53*dx*dx - 28*dy*dy);
     }
-  });
-  if (out.length < 24) return null;
-  // smooth normals per corner (by place), so the lifted shell stays closed
-  const key = (v) => `${Math.round(v.x * 2000)},${Math.round(v.y * 2000)},${Math.round(v.z * 2000)}`, acc = new Map();
-  for (let i = 0; i < out.length; i += 4) for (let k = 0; k < 3; k++) { const kk = key(out[i + k]), v = acc.get(kk) || acc.set(kk, new THREE.Vector3()).get(kk); v.add(out[i + 3]); }
-  const box = new THREE.Box3(); for (let i = 0; i < out.length; i += 4) for (let k = 0; k < 3; k++) box.expandByPoint(out[i + k]);
-  const ctr = box.getCenter(new THREE.Vector3()), pos = new Float32Array((out.length / 4) * 9);
-  let o2 = 0;
-  for (let i = 0; i < out.length; i += 4) for (let k = 0; k < 3; k++) { const v = out[i + k], nn = acc.get(key(v)).clone().normalize(); pos[o2++] = v.x + nn.x * lift - ctr.x; pos[o2++] = v.y + nn.y * lift - ctr.y; pos[o2++] = v.z + nn.z * lift - ctr.z; }
-  const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geometry.computeVertexNormals();
-  return { geometry, at: ctr };
+    const tuck = .00165 * Math.sin(6*Math.PI*v - .35*bulge);
+    const z = surface + .0036 + bulge * (.002 + (tuck + .004) * Math.sin(Math.PI*v));
+    position.setXYZ(i, x - at.x, y - at.y, z - at.z);
+  }
+  geometry.computeVertexNormals();
+  return { geometry, at };
 }
 const std = (roughness = 0.8) => new THREE.MeshStandardMaterial({ roughness, metalness: 0 });
 // (fitting is a few tens of milliseconds a body; the first body of an avatar is fitted, the rest copy its kit: the same
@@ -417,10 +423,7 @@ export function makeAccessories(person) {
     g.traverse((o) => { if (o.isMesh) o.material = m; });
     kit.glasses = { obj: attach(person, 'Bip01_Head', g, new THREE.Vector3(eyeX, eyeY + 0.002, brow.z - 0.004)), mat: m };
   }
-  // a face mask over the nose and mouth: the face's own surface from the bridge of the nose to under the chin and
-  // across to the cheeks, lifted 5 mm off it (so it fits every face it goes on), its edge left as the triangles fall
-  const y1 = eyeY - 0.026, y0 = lipY - 0.045, faceHalf = (() => { const f = head.filter((p) => Math.abs(p.y - (lipY + 0.02)) < 0.01); return f.length ? (f.reduce((m, p) => Math.max(m, p.x), -1) - f.reduce((m, p) => Math.min(m, p.x), 1)) / 2 : 0.07; })();
-  const shell = surfaceShell(person, /_head$/, (p, n) => p.y > y0 && p.y < y1 && Math.abs(p.x - eyeX) < faceHalf * 0.86 && n.z > 0.15 && p.z > hz, 0.005);
+  const shell = faceCover(head, eyeX, eyeY, lipY, hz);
   if (shell) {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
     kit.mask = { obj: attach(person, 'Bip01_Head', new THREE.Mesh(shell.geometry, m), shell.at), mat: m };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { cab, wagon, reshape, cabinMesh, wheelCovers } from '../src/world/fleetCabin.js';
+import { pillarFinish, cab, wagon, reshape, cabinMesh, wheelCovers } from '../src/world/fleetCabin.js';
 import { vehicleContacts } from '../src/world/vehicleContacts.js';
 import { tyreSeat, FLEET_MODELS } from '../src/world/fleet.js';
 import { finishCoachwork } from '../src/world/vehicleGlass.js';
@@ -246,3 +246,21 @@ console.log('PASS  fleet profiles retain axle alignment, cabin clearance and nor
   }
 }
 console.log('PASS  two world-space paint samples, tyre film and four rolling hub covers');
+
+{
+  const trim = [];
+  for (const profile of [null, cab, wagon]) {
+    const sample = new THREE.BufferGeometry();
+    sample.setAttribute('position', new THREE.Float32BufferAttribute([
+      .65,1.1,-1.2, -.65,1.1,-1.2, .71,.76,2.35, .69,.83,-2.24,
+    ],3));
+    pillarFinish(sample, profile);
+    const color = sample.attributes.color;
+    assert.equal(color.getX(0), color.getX(1));
+    assert.equal(color.getX(2), 1);
+    assert.equal(color.getX(3), 1);
+    trim.push(color.getX(0));
+  }
+  assert.ok(trim[0] > trim[1] && trim[1] > trim[2]);
+}
+console.log('PASS  C-pillar finishes independent of head and tail lamps');
