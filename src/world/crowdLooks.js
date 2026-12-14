@@ -361,6 +361,7 @@ const std = (roughness = 0.8) => new THREE.MeshStandardMaterial({ roughness, met
 // (fitting is a few tens of milliseconds a body; the first body of an avatar is fitted, the rest copy its kit: the same
 // pieces on the same bones, each with its own material for its own colours)
 const kitOf = new WeakMap();
+export const hasAccessories = (avatar) => kitOf.has(avatar);   // (fitted already: crowdView fits them ahead, in the background)
 export function accessoriesFor(person, avatar) {
   const proto = kitOf.get(avatar);
   // fitted in the plain idle's first moment: upright, facing forward. Fitted mid-clip (a bowed head, a torso turned by
