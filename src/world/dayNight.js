@@ -32,7 +32,7 @@ export function glassByDay(m, dayColor = [0.42, 0.46, 0.5]) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float todDay, todWin, todAmb; uniform vec3 todGlass;')
       .replace('#include <map_fragment>', `#include <map_fragment>
       { float l = clamp(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)), 0.0, 1.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.35, 1.0, todWin), todGlass * todAmb * (0.72 + 0.7 * l), todDay); }`);
+        diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.35, 1.0, todWin), todGlass * todAmb * (0.8 + 0.16 * l), todDay); }`);   // (by day a lit office and a dark one are the same tinted pane: at 0.7 the night atlas showed through as a scatter of pale cells)
   };
   m.customProgramCacheKey = () => `tod-glass|${prev ? prev.toString() : ''}`;
   m.needsUpdate = true;

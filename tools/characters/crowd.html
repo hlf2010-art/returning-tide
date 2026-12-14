@@ -12,6 +12,7 @@
 //   /tools/characters/crowd.html                 24 people, one of each body, then repeats
 //   /tools/characters/crowd.html?n=32&seed=5&roles=c1,c2&raw=1&cols=8&yaw=0&zones=1
 //   raw=1: the bodies as they come (no look); zones=1: the zones as colours (top red, bottom blue, hair green)
+//   acc=all: every accessory on everyone (beanie, glasses, mask, scarf, backpack), to check the fit; t=s: that far into their idle
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadPeople, createPerson } from '/src/world/people.js';
@@ -47,7 +48,12 @@ for (let i = 0; i < n; i++) {
     p.root.scale.set(0.01 * look.w, 0.01 * look.h, 0.01 * look.w);
   }
   p.play('idle', 0); p.update(0.01, null);
-  if (!raw && !qs.get('zones')) wearAccessories(makeAccessories(p), look);
+  if (!raw && !qs.get('zones')) {
+    const kit = p.withRestPose ? p.withRestPose(() => makeAccessories(p)) : makeAccessories(p);   // (fitted as the crowd fits them)
+    wearAccessories(kit, look);
+    if (qs.get('acc') === 'all') for (const [k, it] of Object.entries(kit)) if (k !== 'cap' && k !== 'cross') it.obj.visible = true;   // every piece at once, to check the fit
+    if (qs.get('t')) { p.mixer.setTime(+qs.get('t')); p.update(0.001, null); }
+  }
   p.root.position.set((i % cols) * 0.9, (rows - 1 - Math.floor(i / cols)) * 2.1, 0); p.root.rotation.y = yaw;
   scene.add(p.root);
   const lab = document.createElement('b'); lab.textContent = role; lab.style.left = `${(i % cols) * 200 + 6}px`; lab.style.top = `${Math.floor(i / cols) * 420 + 4}px`; document.body.appendChild(lab);

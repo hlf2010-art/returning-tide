@@ -35,7 +35,7 @@ const HAIR_OLD = ['#8a8884', '#b8b6b2', '#a09d98', '#6e6b67', '#c9c7c3'];
 const SCARVES = ['#a3242c', '#d9c7a5', '#7a7a7e', '#232c45', '#b08a5e', '#e6dccb', '#3d5a40', '#c86a7a', '#1c1c1f', '#6b2430', '#d8a03a'];
 const HATS = ['#1c1c1f', '#7a7a7e', '#e6dccb', '#6b2430', '#232c45', '#b08a5e', '#3d5a40', '#d4a5a5'];
 const MASKS = ['#e9eef2', '#e9eef2', '#e9eef2', '#a9c6df', '#1c1c1f'];
-const BAGS = ['#1c1c1f', '#1c1c1f', '#5a4130', '#8a6b4e', '#c8b28a', '#3a3b3f', '#232c45', '#a3242c', '#e6dccb'];
+const BAGS = ['#1c1c1f', '#1c1c1f', '#5a4130', '#8a6b4e', '#b09d7c', '#3a3b3f', '#232c45', '#7e2428', '#8f8a80'];   // (no near-white: a cream pack read as a blank box)
 const FRAMES = ['#141414', '#141414', '#4a3326', '#8a8f96', '#6b4a2e'];
 
 // sRGB hex -> linear [r, g, b] (what the shader works in)
@@ -363,7 +363,10 @@ const std = (roughness = 0.8) => new THREE.MeshStandardMaterial({ roughness, met
 const kitOf = new WeakMap();
 export function accessoriesFor(person, avatar) {
   const proto = kitOf.get(avatar);
-  if (!proto) { const kit = makeAccessories(person); kitOf.set(avatar, kit); return kit; }
+  // fitted in the plain idle's first moment: upright, facing forward. Fitted mid-clip (a bowed head, a torso turned by
+  // a look-around: the idle variants) the scarf was cut for a neck that wasn't there, and every copy of the kit wore it
+  // across the mouth (blind judges, 2026-12-13)
+  if (!proto) { const kit = person.withRestPose ? person.withRestPose(() => makeAccessories(person)) : makeAccessories(person); kitOf.set(avatar, kit); return kit; }
   const kit = {};
   for (const [k, it] of Object.entries(proto)) {
     const bone = person.root.getObjectByName(it.obj.parent && it.obj.parent.name); if (!bone) continue;

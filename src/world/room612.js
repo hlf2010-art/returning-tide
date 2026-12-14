@@ -294,9 +294,13 @@ export function buildRoom612({ group, F, H, lights }) {
   };
   M.sheer.customProgramCacheKey = () => 'sheer-voile';
   const metric = (geo, tile) => { const uv = geo.attributes.uv, p = geo.parameters || {}; if (geo.type === 'PlaneGeometry') for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * p.width / tile, uv.getY(i) * p.height / tile);
-    else if (geo.type === 'BoxGeometry') { const d = [[p.depth, p.height], [p.depth, p.height], [p.width, p.depth], [p.width, p.depth], [p.width, p.height], [p.width, p.height]]; for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * d[f][0] / tile, uv.getY(i) * d[f][1] / tile); } } return geo; };
+    else if (geo.type === 'BoxGeometry') { const d = [[p.depth, p.height], [p.depth, p.height], [p.width, p.depth], [p.width, p.depth], [p.width, p.height], [p.width, p.height]]; for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * d[f][0] / tile, uv.getY(i) * d[f][1] / tile); } }
+    else if (geo.type === 'RoundedBoxGeometry') {   // (each face 0..1 as made: the burl was stretched across every cabinet front, 'stretched wood grain')
+      const d = [[p.depth, p.height], [p.depth, p.height], [p.width, p.depth], [p.width, p.depth], [p.width, p.height], [p.width, p.height]], idx = geo.index, done = new Uint8Array(uv.count);
+      geo.groups.forEach((g, f) => { for (let j = g.start; j < g.start + g.count; j++) { const i = idx ? idx.getX(j) : j; if (done[i]) continue; done[i] = 1; uv.setXY(i, uv.getX(i) * d[f][0] / tile, uv.getY(i) * d[f][1] / tile); } });
+    } return geo; };
   const TILE = new Map([[M.buff, 2], [M.ceil, 2], [M.burl, 0.9], [M.marbleB, 0.9], [M.marbleW, 1.1], [M.cord, 0.25]]);
-  const add = (geo, mat, x, y, z, ry = 0, rx = 0, parent = group) => { if (TILE.has(mat) && (geo.type === 'PlaneGeometry' || geo.type === 'BoxGeometry')) metric(geo, TILE.get(mat)); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); m.receiveShadow = true; if (!mat.transparent && !mat.isMeshBasicMaterial) m.castShadow = true; parent.add(m); return m; };
+  const add = (geo, mat, x, y, z, ry = 0, rx = 0, parent = group) => { if (TILE.has(mat) && (geo.type === 'PlaneGeometry' || geo.type === 'BoxGeometry' || geo.type === 'RoundedBoxGeometry')) metric(geo, TILE.get(mat)); const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); m.receiveShadow = true; if (!mat.transparent && !mat.isMeshBasicMaterial) m.castShadow = true; parent.add(m); return m; };
   const box = (w, h, d, mat, x, y, z, ry = 0, parent) => add(new THREE.BoxGeometry(w, h, d), mat, x, y + h / 2, z, ry, 0, parent);
   const rbox = (w, h, d, r, mat, x, y, z, ry = 0, parent) => add(new RoundedBoxGeometry(w, h, d, 3, r), mat, x, y + h / 2, z, ry, 0, parent);
   // a wall from (ax, az) to (bx, bz) facing (cx, cz), y0..y1 above the floor
@@ -365,7 +369,23 @@ export function buildRoom612({ group, F, H, lights }) {
   const room = lobbyRoom('room612', { x0: R.x0, x1: R.x1, z0: R.z0, z1: R.z1, y0: F, y1: F + H, probe: [-37.6, F + 1.55, -229.0] });
   const winGlass = lobbyGlass(room), roomMirror = lobbyGlass(room, { mirror: true, tint: 0xd8d4ca });
   const drapes = [];   // { m, s, closedW, band, tassel }: drawn back or across (setCurtains)
-  const drape = new THREE.MeshPhysicalMaterial({ color: 0x55636e, roughness: 0.9, sheen: 0.7, sheenColor: new THREE.Color(0x98a6b2), side: THREE.DoubleSide });
+  // the drapes' cloth: a heavy slubbed weave, its rows and the odd thick thread catching the light (a smooth
+  // colour read as "faceted, plastic curtains" to the blind judges)
+  const weave = (() => {
+    const S = 256, [c, x] = makeCanvas(S, S), [hc, hx] = makeCanvas(S, S), r = rng(612);
+    x.fillStyle = '#ececec'; x.fillRect(0, 0, S, S); hx.fillStyle = '#808080'; hx.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 2) { const v = Math.floor(118 + r() * 34); hx.fillStyle = `rgb(${v},${v},${v})`; hx.fillRect(0, y, S, 1); }   // weft rows
+    hx.fillStyle = 'rgba(50,50,50,0.22)'; for (let k = 0; k < S; k += 2) hx.fillRect(k, 0, 1, S);                                        // warp
+    for (let i = 0; i < 460; i++) {                                                                                                       // slubs
+      const y = Math.floor(r() * S / 2) * 2, x0 = r() * S, len = 6 + r() * r() * 48, lite = r() < 0.55;
+      hx.fillStyle = 'rgba(215,215,215,0.75)'; x.fillStyle = lite ? 'rgba(255,255,255,0.4)' : 'rgba(140,140,140,0.3)';
+      for (const o of [0, -S]) { hx.fillRect(x0 + o, y, len, 2); x.fillRect(x0 + o, y, len, 2); }
+    }
+    const map = tex(c, { aniso: 8 }), normalMap = tex(normalFromHeight(hc, 1.4), { srgb: false, aniso: 8 });
+    map.repeat.set(5, 14); normalMap.repeat.set(5, 14);
+    return { map, normalMap };
+  })();
+  const drape = new THREE.MeshPhysicalMaterial({ color: 0x5b6974, map: weave.map, normalMap: weave.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 0.9, sheen: 0.7, sheenColor: new THREE.Color(0x98a6b2), side: THREE.DoubleSide });
   for (const [a, b] of R.win) {
     const zc = (a + b) / 2, w = b - a, gx = R.gx, d = R.x1 - gx;
     wall(R.x1, a, gx, a, R.sill, R.head, M.buff, R.x1 - 1, zc); wall(R.x1, b, gx, b, R.sill, R.head, M.buff, R.x1 - 1, zc);

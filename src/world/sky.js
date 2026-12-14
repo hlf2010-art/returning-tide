@@ -105,7 +105,7 @@ export function createSky() {
         float deck = fbm(cp * vec2(0.7, 1.1) * 1.6) - 0.5;
         float broad = fbm(cp * vec2(0.35, 0.5) + 3.7) - 0.5, lumps = fbm(cp * vec2(2.6, 3.4) + 11.0) - 0.5;
         vec3 dayGrey = vec3(0.6, 0.615, 0.64) * (0.82 + 0.4 * h) * (1.0 + broad * 0.55 + lumps * 0.22) + vec3(0.2, 0.18, 0.14) * pow(sd, 3.0);
-        vec3 grey = mix((vec3(0.05, 0.045, 0.045) + vec3(0.05, 0.03, 0.02) * exp(-h * 2.5)) * (1.0 + deck * 0.35), dayGrey, day) * (1.0 - 0.18 * haze);
+        vec3 grey = mix((vec3(0.05, 0.045, 0.045) + vec3(0.05, 0.03, 0.02) * exp(-h * 2.5)) * (1.0 + broad * 0.6 + deck * 0.3 + lumps * 0.2), dayGrey, day) * (1.0 - 0.18 * haze);   // (by night too the city-lit deck has its thick and thin: a flat brown dome read as flat sky with grain)
         col = mix(col, grey, cover * mix(0.55, 1.0, smoothstep(0.0, 0.12, h + 0.05)));
         col *= mix(1.0, gain, day);
         gl_FragColor = vec4(col, 1.0);

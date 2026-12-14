@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { crowdContactMatrix, footContacts } from './footContacts.js';
 import { PEOPLE_LAYER } from './peopleReflect.js';
+import { makeCanvas, tex, FONT } from './canvas.js';
 import { createPerson } from './people.js';
 import { holdPhone } from './pedestriansReal.js';
 import { applyPose, blendPose, palmPhone, phoneMesh, phoneCase } from './photoPose.js';
@@ -177,16 +178,78 @@ export function lightAt(x, z, y) {
   return [r, g, b];
 }
 
-const FLAG_COLORS = ['#e8302a', '#f4c51b', '#1d6fe0', '#e64ba0'];
-function flagMesh(color) {
+const FLAG_COLORS = ['#d8322b', '#efbe1e', '#1d6fe0', '#d9479a'];
+// A tour guide's pennant (blind judges, 2026-12-13, read the old one as a game marker: a flat glowing triangle on an
+// invisible stick): printed cloth with the group's name and number, hanging in soft folds from a telescopic pole
+// you can see, lit like everything else (no glow of its own).
+const FLAG_TEXT = [['上海一日游', '12团'], ['外滩 · 城隍庙', '3号团'], ['浦江夜游', '08团'], ['江南古镇行', '21团']];
+function flagMesh(color, i = 0) {
   const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.1, 5), new THREE.MeshStandardMaterial({ color: 0xc8c8c8, metalness: 0.8, roughness: 0.3 }));
-  pole.position.y = 0.55; g.add(pole);
-  const shape = new THREE.Shape(); shape.moveTo(0, 0); shape.lineTo(0.42, -0.13); shape.lineTo(0, -0.26); shape.lineTo(0, 0);
-  const cloth = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide, emissive: new THREE.Color(color).multiplyScalar(0.25) }));
-  cloth.position.set(0.008, 1.1, 0); g.add(cloth);
-  g.userData.cloth = cloth;
+  const metal = new THREE.MeshStandardMaterial({ color: 0x9a9da2, metalness: 0.85, roughness: 0.35 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.011, 1.15, 8), metal);
+  pole.position.y = 0.575; g.add(pole);
+  for (const y of [0.42, 0.8]) { const k = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.02, 8), metal); k.position.y = y; g.add(k); }   // (the telescope's joints)
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), metal); tip.position.y = 1.16; g.add(tip);
+  // the cloth: printed both sides, a hem along the pole
+  const [c, x] = makeCanvas(256, 128), [zh, no] = FLAG_TEXT[i % FLAG_TEXT.length];
+  x.fillStyle = color; x.fillRect(0, 0, 256, 128);
+  x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, 0, 14, 128);
+  x.save(); x.beginPath(); x.moveTo(0, 0); x.lineTo(256, 64); x.lineTo(0, 128); x.clip();
+  const lum = new THREE.Color(color).getHSL({}).l;
+  x.fillStyle = lum > 0.5 && new THREE.Color(color).g > 0.5 ? '#7a1c12' : '#fff6e8'; x.textBaseline = 'middle';   // (dark print on yellow)
+  x.font = `700 25px ${FONT.sans}`; x.fillText(zh, 22, 52);
+  x.font = `600 17px ${FONT.sans}`; x.fillText(no, 24, 80);
+  x.restore();
+  const map = tex(c, { repeat: false });
+  const W = 0.44, H = 0.27, geo = new THREE.PlaneGeometry(W, H, 12, 4), P = geo.attributes.position, uv = geo.attributes.uv;
+  const idx = [];
+  for (let k = 0; k < P.count; k++) {
+    const u = P.getX(k) / W + 0.5, v = P.getY(k) / H + 0.5;
+    // taper to the point, a sag at the free end, folds that grow away from the pole
+    const y = (v - 0.5) * H * (1 - u * 0.97) - u * u * 0.03;
+    P.setXYZ(k, u * W, y, Math.sin(u * 9.5 + v * 1.4) * 0.018 * u + u * u * 0.02);
+    uv.setXY(k, u, 0.5 + (v - 0.5) * (1 - u * 0.97));
+  }
+  geo.computeVertexNormals();
+  const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.85, side: THREE.DoubleSide }));
+  cloth.position.set(0.01, 1.135 - H / 2, 0); cloth.castShadow = true; g.add(cloth);
+  g.userData.cloth = cloth; g.name = 'tour-flag';
   return g;
+}
+
+// Paper carrier bags (blind judges, 2026-12-13: "a pure white featureless box in his hand"): open at the top (dark
+// inside), the paper a little crumpled, a shop's print on both faces, twisted paper-rope handles
+function paperBagGeometry() {
+  const geo = new THREE.BoxGeometry(0.3, 0.34, 0.11, 6, 8, 2), P = geo.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), n = Math.sin(x * 41 + y * 23) * Math.sin(y * 37 - x * 13) * 0.004;
+    const pinch = y > 0.1 ? (y - 0.1) / 0.07 * 0.012 : 0;                     // (the top edge pulled in by the handles)
+    P.setXYZ(i, x, y, z + Math.sign(z) * (n - pinch) * (Math.abs(z) > 0.05 ? 1 : 0));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function bagHandles() {
+  const pts = (sx) => [[-0.06, 0], [-0.05, 0.07], [0, 0.1], [0.05, 0.07], [0.06, 0]].map(([x, y]) => new THREE.Vector3(x, y, sx));
+  const a = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts(0.045)), 12, 0.004, 5, false), b = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts(-0.045)), 12, 0.004, 5, false);
+  const g = new THREE.BufferGeometry(), pa = [...a.attributes.position.array, ...b.attributes.position.array], na = [...a.attributes.normal.array, ...b.attributes.normal.array];
+  const ia = [...a.index.array, ...b.index.array.map((k) => k + a.attributes.position.count)];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pa, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(na, 3)); g.setIndex(ia);
+  return g;
+}
+// four made-up shops' prints in a 2 x 2 atlas (white ground: the bag's colour shows through, the print stays dark)
+let _bagPrints = null;
+function bagPrints() {
+  if (_bagPrints) return _bagPrints;
+  const [c, x] = makeCanvas(512, 512);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 512, 512); x.textAlign = 'center'; x.textBaseline = 'middle';
+  const cell = (i, draw) => { x.save(); x.translate((i & 1) * 256, (i >> 1) * 256); draw(); x.restore(); };
+  cell(0, () => { x.fillStyle = '#2b2622'; x.font = `600 30px ${FONT.serif}`; x.fillText('老城茶号', 128, 120); x.font = `400 13px ${FONT.sans}`; x.fillText('SINCE 1936 · SHANGHAI', 128, 156); });
+  cell(1, () => { x.strokeStyle = '#2b2622'; x.lineWidth = 3; x.strokeRect(70, 70, 116, 116); x.fillStyle = '#2b2622'; x.font = `700 22px ${FONT.sans}`; x.fillText('MAREN', 128, 118); x.font = `400 11px ${FONT.sans}`; x.fillText('MAISON', 128, 146); });
+  cell(2, () => { x.fillStyle = '#2b2622'; x.beginPath(); x.arc(128, 112, 34, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.font = `700 30px ${FONT.serif}`; x.fillText('福', 128, 114); x.fillStyle = '#2b2622'; x.font = `500 15px ${FONT.sans}`; x.fillText('南京路 · 点心', 128, 172); });
+  cell(3, () => { x.fillStyle = '#2b2622'; x.font = `300 26px ${FONT.sans}`; x.fillText('north/bund', 128, 126); x.fillRect(84, 150, 88, 2); });
+  _bagPrints = tex(c, { repeat: false }); _bagPrints.repeat.set(0.5, 0.5);
+  return _bagPrints;
 }
 
 export function createCrowdView({ scene, renderer, people, crowd, roles, nearCount = 16, midCount = 0, camera, lod = true }) {
@@ -229,8 +292,8 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   const far = new THREE.Mesh(geo, mat); far.frustumCulled = false; far.name = 'crowd-impostors'; far.layers.enable(PEOPLE_LAYER);   // (in the paving's reflection: world/peopleReflect.js)
   group.add(far);
   // soft contact shadows under the far figures
-  const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.72)'); g.addColorStop(0.45, 'rgba(0,0,0,0.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-  const blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), N);
+  const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(0.35, 'rgba(0,0,0,0.26)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  const blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.5, 0.68).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), N);
   blobs.frustumCulled = false; blobs.count = 0; blobs.name = 'crowd-blobs'; group.add(blobs);
   const _m = new THREE.Matrix4();
   // umbrellas in the drizzle: most people have one (each decides at their own point as it gets
@@ -284,14 +347,20 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     const canopy = new THREE.Mesh(canopyGeometry({ r: 0.55, h: 0.24 }), cmat); canopy.position.y = 0.95; canopy.castShadow = true;   // (apex: clear of the head)
     umb.add(shaft, canopy); group.add(umb);
     // paper carrier bags (after a shop), in the hands
-    const bags = [0, 1, 2].map(() => { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ roughness: 0.75 }); const bx = new THREE.Mesh(BAG_BOX, m); bx.position.y = -0.27; bx.castShadow = true; g.add(bx, new THREE.Mesh(BAG_CORD, phoneMat)); g.children[1].position.y = -0.1; g.visible = false; group.add(g); return g; });
+    const bags = [0, 1, 2].map(() => {
+      const g = new THREE.Group(), paper = new THREE.MeshStandardMaterial({ roughness: 0.8 }), print = paper.clone();
+      print.map = bagPrints().clone(); print.map.needsUpdate = true;
+      const bx = new THREE.Mesh(BAG_BOX, [paper, paper, BAG_INSIDE, paper, print, print]); bx.position.y = -0.27; bx.castShadow = true;
+      g.add(bx, new THREE.Mesh(BAG_CORD, BAG_ROPE)); g.children[1].position.y = -0.1; g.visible = false; g.userData.mats = [paper, print]; group.add(g); return g;
+    });
     const b = { person, phone, agent: null, flag: null, umb, canopy, bodyMat, bags, pk: null, pw: 0, lookMats, kit };
     pool.push(b);
     return b;
   }
-  const BAG_BOX = new THREE.BoxGeometry(0.3, 0.34, 0.11), BAG_CORD = new THREE.TorusGeometry(0.055, 0.006, 4, 12, Math.PI);
-  const BAG_COLORS = [0xf3f1ec, 0x1a1a1c, 0xb98a55, 0xb3262e, 0xe7d9c4, 0x2b4a7a, 0xe86a2a].map((c) => new THREE.Color(c));
-  const flags = crowd.tours.map((t, i) => { const f = flagMesh(t.flag || FLAG_COLORS[i % 4]); group.add(f); return f; });
+  const BAG_BOX = paperBagGeometry(), BAG_CORD = bagHandles();
+  const BAG_INSIDE = new THREE.MeshStandardMaterial({ color: 0x1b1712, roughness: 0.95 }), BAG_ROPE = new THREE.MeshStandardMaterial({ color: 0x2a241d, roughness: 0.9 });
+  const BAG_COLORS = [0xe9e4da, 0x1a1a1c, 0xb98a55, 0xa8282e, 0xd9c9ae, 0x2b4a7a, 0xc8b08a].map((c) => new THREE.Color(c));
+  const flags = crowd.tours.map((t, i) => { const f = flagMesh(t.flag || FLAG_COLORS[i % 4], i); group.add(f); return f; });
   const _e = new THREE.Vector3(), _t = new THREE.Vector3(), _p = new THREE.Vector3(), _h = new THREE.Vector3();
   // at the railing (engine/crowd.js railSpot): which pose now (world/photoPose.js) over which clip, and is a
   // phone in hand. A photo isn't one long hold: the phone goes up for a few seconds, comes down to look at
@@ -453,7 +522,8 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
           const right = !busyR && i % 2 === 0, bone = right ? b.person.bones.R : b.person.bones.L; if (!bone) { g.visible = false; return; }
           bone.getWorldPosition(_h); const off = (right ? -1 : 1) * 0.08 * (right ? i >> 1 : busyR ? i : i >> 1);
           g.position.set(_h.x + cs * off, _h.y, _h.z - sn * off); g.rotation.set(moving ? Math.sin(t0 + i) * 0.08 : 0, root.rotation.y + (right ? -0.15 : 0.2), 0);
-          g.children[0].material.color.copy(BAG_COLORS[Math.floor(hash(a.id, 7 + i) * BAG_COLORS.length)]);
+          const bc = BAG_COLORS[Math.floor(hash(a.id, 7 + i) * BAG_COLORS.length)], [pm, pr] = g.userData.mats, d = Math.floor(hash(a.id, 11 + i) * 4);
+          pm.color.copy(bc); pr.color.copy(bc); pr.map.offset.set((d & 1) * 0.5, (d >> 1) * 0.5);
         });
       }
       // the guides' flags: in the hand when near, held up above the card when far
