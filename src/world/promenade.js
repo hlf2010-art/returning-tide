@@ -7,6 +7,7 @@ import { buildSteps } from './streetSurfaces.js';
 import { streetLeaves } from './streetPlanting.js';
 import { streetFinishes } from './streetFinishes.js';
 import { ARCADE } from './floodWall.js';
+import { ThinBatch, thinMesh } from './thinMembers.js';
 
 const Y = L.deckY, FAR = 430;
 
@@ -76,20 +77,26 @@ export { tree };
 // All pickets have the same section and both ends are hidden in the rails.
 // Write just the exposed sides into one buffer instead of merging thousands
 // of small BoxGeometries and processing invisible caps in every shadow pass.
+// Each picket also carries its centre line, so far off it thins into a steady line (world/thinMembers.js).
 function railingPickets(iron, x, centres) {
   const section = new THREE.CylinderGeometry(.0163, .0163, .66, 4, 1, true);
   section.rotateY(Math.PI / 4 + .34);
   section.translate(x, Y + .76, 0);
   const picket = section.toNonIndexed();
   picket.computeVertexNormals();
+  const n = picket.attributes.position.count, axis = new Float32Array(n * 4), along = new Float32Array(n * 3);
+  const half = 2 * .0163 * Math.SQRT2 / Math.PI;      // a square's mean half-width: twice its side over pi
+  for (let i = 0; i < n; i++) { axis.set([x, picket.attributes.position.getY(i), 0, half], i * 4); along[i * 3 + 1] = 1; }
+  picket.setAttribute('thinAxis', new THREE.BufferAttribute(axis, 4));
+  picket.setAttribute('thinAlong', new THREE.BufferAttribute(along, 3));
   const g = new THREE.BufferGeometry();
   for (const [name, attr] of Object.entries(picket.attributes)) {
-    const src = attr.array, data = new Float32Array(src.length * centres.length);
+    const src = attr.array, data = new Float32Array(src.length * centres.length), size = attr.itemSize;
     for (let i = 0; i < centres.length; i++) {
       const offset = i * src.length;
       data.set(src, offset);
-      if (name === 'position') {
-        for (let k = 2; k < src.length; k += 3) data[offset + k] += centres[i];
+      if (name === 'position' || name === 'thinAxis') {
+        for (let k = 2; k < src.length; k += size) data[offset + k] += centres[i];
       }
     }
     g.setAttribute(name, new THREE.BufferAttribute(data, attr.itemSize));
@@ -101,6 +108,8 @@ export function createPromenade(M) {
   const group = new THREE.Group(); group.name = 'promenade';
   const st = L.stair, hw = st.halfW;
   const B = batchSet(['deck', 'granite', 'iron', 'lampGlass', 'hedge', 'topiary', 'wood', 'steel', 'bark', 'leaf', 'binBlue', 'binGrey']);
+  // the railings' rails, posts and pickets: thin members, steady lines from afar (world/thinMembers.js)
+  const roadRail = new ThinBatch(), riverSteel = new ThinBatch(), riverIron = new ThinBatch();
 
   const greenery = streetLeaves(B.topiary, 8744);
 
@@ -122,9 +131,9 @@ export function createPromenade(M) {
     // top rail), as the flood wall has, so from the street you see the promenade's people through it
     B.granite.box(L.wallX + 0.06, Y, zc, 0.4, 0.24, len);
     B.granite.box(L.wallX + 0.06, Y + 0.24, zc, 0.44, 0.04, len);
-    B.steel.box(L.wallX + 0.06, Y + 1.1, zc, 0.09, 0.035, len);
-    for (const hy of [0.46, 0.66, 0.86]) B.steel.box(L.wallX + 0.06, Y + hy, zc, 0.035, 0.035, len);
-    for (let z = hw + 0.6; z < FAR; z += 1.8) B.steel.box(L.wallX + 0.06, Y + 0.28, s * z, 0.05, 0.82, 0.05);
+    roadRail.member(L.wallX + 0.06, Y + 1.1, zc, 0.09, 0.035, len);
+    for (const hy of [0.46, 0.66, 0.86]) roadRail.member(L.wallX + 0.06, Y + hy, zc, 0.035, 0.035, len);
+    for (let z = hw + 0.6; z < FAR; z += 1.8) roadRail.box(L.wallX + 0.06, Y + 0.28, s * z, 0.05, 0.82, 0.05);
     B.granite.box(3.1, Y, zc, 1.8, 0.42, len);                   // hedge trough behind it
     B.hedge.box(3.1, Y + 0.42, zc, 1.5, 0.3, len - 0.3);
     greenery.edge(3.85, Y + .72, zc - len / 2, zc + len / 2);
@@ -168,20 +177,22 @@ export function createPromenade(M) {
     B.granite.box(rx + .12, Y + .225, zc, .533, .035, len);
     // Hands wear the crown smoother than the dark enamel below. Join
     // the two arcs at common vertices to keep a single continuous profile.
-    for (const [batch, start, segments] of [[B.steel, 5, 2], [B.iron, 7, 10]]) {
-      const rail = new THREE.CylinderGeometry(.054, .054, len, segments, 1, true,
+    // (both arcs share the handrail's centre line, so far off they widen together as one rail)
+    const line = { p: new THREE.Vector3(rx, Y + 1.17, zc), dir: new THREE.Vector3(0, 0, 1), half: .054 * (1 + .73) / 2 };
+    for (const [batch, start, segments] of [[riverSteel, 5, 2], [riverIron, 7, 10]]) {
+      const rail = new THREE.CylinderGeometry(.054, .054, len, segments, Math.ceil(len / 2), true,
         start * Math.PI / 6, segments * Math.PI / 6);
       const uv = rail.attributes.uv;
       for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len);
       rail.rotateX(Math.PI / 2);
-      batch.add(rail, { x: rx, y: Y + 1.17, z: zc, sy: .73 });
+      batch.add(rail, { x: rx, y: Y + 1.17, z: zc, sy: .73, line });
     }
-    B.iron.box(rx, Y + 1.09, zc, .042, .045, len);
-    B.iron.box(rx, Y + .39, zc, .045, .04, len);
+    riverIron.member(rx, Y + 1.09, zc, .042, .045, len);
+    riverIron.member(rx, Y + .39, zc, .045, .04, len);
     const count = Math.round(len / 2.4), bay = len / count;
     for (let i = 0; i <= count; i++) {
       const z = a + i * bay;
-      B.iron.box(rx, Y + .26, z, .091, .964, .091);
+      riverIron.box(rx, Y + .26, z, .091, .964, .091);
       if (z < L.zNorth - 40 || z > L.zSouth + 40) continue;
       B.iron.box(rx, Y + .26, z, .155, .045, .155);
       B.iron.box(rx, Y + .305, z, .123, .134, .123);
@@ -191,7 +202,7 @@ export function createPromenade(M) {
       for (let j = 1; j < 15; j++) pickets.push(z + j * bay / 15);
     }
   }
-  railingPickets(B.iron, rx, pickets);
+  railingPickets(riverIron, rx, pickets);
   for (const z of [PIER.z0 - .25, PIER.z1 + .25]) B.granite.box(rx + .05, Y, z, .6, 1.5, .6);
 
   // lamps along the river
@@ -235,9 +246,11 @@ export function createPromenade(M) {
   }
 
   const std = (o) => new THREE.MeshStandardMaterial(o);
-  flush(B, {
+  const mats = {
     ...M, ...streetFinishes(M), bark: std({ color: 0x3a3229, roughness: 0.9 }), leaf: std({ color: 0x2c4a2c, roughness: 0.8, emissive: 0x0b140a }),
     binBlue: std({ color: 0x1c4f8f, roughness: 0.5, metalness: 0.3 }), binGrey: std({ color: 0x16171a, roughness: 0.5, metalness: 0.3 }),
-  }, group, 'prom-');
+  };
+  flush(B, mats, group, 'prom-');
+  group.add(thinMesh(roadRail, mats.steel, 'prom-road-rail'), thinMesh(riverSteel, mats.steel, 'prom-river-crown'), thinMesh(riverIron, mats.iron, 'prom-river-rail'));
   return { group };
 }
