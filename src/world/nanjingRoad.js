@@ -11,6 +11,7 @@ import { hoardingMaterial } from './streetDetail.js';
 import { L, NJ, METRO, METRO_DEPTH, DUMPLING, njRuns, njCross, njLamps } from './layout.js';
 import { createBronzeCovers } from './njCovers.js';
 import { Batch, batchSet, flush } from './geo.js';
+import { ThinBatch, thinMesh } from './thinMembers.js';
 import { mirrorPeople, streetWash } from './materials.js';
 import { tiers } from './bund.js';
 import { makeCanvas, tex, rng, FONT } from './canvas.js';
@@ -112,7 +113,7 @@ function landingSign() {
 
 export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   const group = new THREE.Group(); group.name = 'nanjing-road';
-  const B = batchSet(NAMES), P = { paving: new Batch(), asphalt: new Batch(), granite: new Batch(), paint: new Batch(), yellow: new Batch(), steel: new Batch(), hoard: new Batch(), dark: new Batch(), tile: new Batch() };
+  const B = batchSet(NAMES), P = { paving: new Batch(), asphalt: new Batch(), granite: new Batch(), paint: new Batch(), yellow: new Batch(), steel: new Batch(), rail: new ThinBatch(), hoard: new Batch(), dark: new Batch(), tile: new Batch() };
   const r = rng(1851), h = NJ.henan, lights = [];
   // ---- the ground ----
   const holes = [[h.x0, h.x1], ...METRO.map((m) => [m.x0, m.x1])].sort((a, b) => a[0] - b[0]);
@@ -360,8 +361,9 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
     for (let x = X.x0 + 0.5; x < X.x1 - 0.5; x += 0.9) P.paint.floor(x, x + 0.45, NJ.zc - 3.4, NJ.zc + 3.4, 0.012);    // the zebra (closed: railed)
     for (const sx of [-0.18, 0.18]) P.yellow.floor((X.x0 + X.x1) / 2 + sx - 0.07, (X.x0 + X.x1) / 2 + sx + 0.07, NJ.zc - HZ, NJ.zc + HZ, 0.012);
     // the pedestrian railing along the kerb (Shanghai's white-and-grey steel), with its posts
-    for (let z = NJ.z0 - 1; z <= NJ.z1 + 1; z += 2.2) P.steel.box(X.x1 + 0.4, CH, z, 0.06, 1.1, 0.06);
-    for (const y of [0.35, 1.05]) P.steel.box(X.x1 + 0.4, CH + y, NJ.zc, 0.05, 0.05, NJ.z1 - NJ.z0 + 2);
+    // (rails and posts as thin members: a steady line from far up the street, world/thinMembers.js)
+    for (let z = NJ.z0 - 1; z <= NJ.z1 + 1; z += 2.2) P.rail.box(X.x1 + 0.4, CH, z, 0.06, 1.1, 0.06);
+    for (const y of [0.35, 1.05]) P.rail.member(X.x1 + 0.4, CH + y, NJ.zc, 0.05, 0.05, NJ.z1 - NJ.z0 + 2);
     // across the road: Nanjing West Road runs on west between New World City (新世界城, the north-west
     // corner, the Radisson New World's saucer-topped tower rising behind it) and People's Park (the
     // south-west corner: trees behind a low railing); buildings line Xizang Road north and south of them
@@ -390,10 +392,10 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
       ] }); }
     runZ(NJ.zc - 165, NJ.zc - 81, W0 - 30, W0 - 4, 'ENS', rx, { front: 'E' });
     // People's Park: a low railing on the corner, the park's trees (world/trees.js), the city beyond
-    for (let x = W0 - 4; x > W0 - 140; x -= 2.4) P.steel.box(x, CH, WZ1 + 0.6, 0.05, 1.0, 0.05);
-    P.steel.box(W0 - 72, CH + 0.9, WZ1 + 0.6, 136, 0.05, 0.05);
-    for (let z = WZ1 + 0.6; z < NJ.zc + 130; z += 2.4) P.steel.box(W0 - 6.2, CH, z, 0.05, 1.0, 0.05);
-    P.steel.box(W0 - 6.2, CH + 0.9, (WZ1 + NJ.zc + 130) / 2, 0.05, 0.05, NJ.zc + 130 - WZ1);
+    for (let x = W0 - 4; x > W0 - 140; x -= 2.4) P.rail.box(x, CH, WZ1 + 0.6, 0.05, 1.0, 0.05);
+    P.rail.member(W0 - 72, CH + 0.9, WZ1 + 0.6, 136, 0.05, 0.05);
+    for (let z = WZ1 + 0.6; z < NJ.zc + 130; z += 2.4) P.rail.box(W0 - 6.2, CH, z, 0.05, 1.0, 0.05);
+    P.rail.member(W0 - 6.2, CH + 0.9, (WZ1 + NJ.zc + 130) / 2, 0.05, 0.05, NJ.zc + 130 - WZ1);
     P.paving.box(W0 - 86, -0.3, NJ.zc + 72, 160, 0.3 + CH - 0.02, 120, { tile: 2.4 });
     { const T = (x, z) => parkTrees.push({ x, y: CH, z, h: 9 + rx() * 5, species: rx() < 0.6 ? 'camphor' : 'plane', seed: 900 + parkTrees.length });   // its edge rows only: the
       for (let x = W0 - 10; x > W0 - 95; x -= 8.5 + rx() * 2) { T(x, WZ1 + 4 + rx()); T(x - 4, WZ1 + 11 + rx() * 2); }                       // park reads from its kerb
@@ -489,6 +491,7 @@ export function createNanjingRoad(M, { roomSize = 512 } = {}) {
   group.add(P.paint.mesh(paint, 'henan-paint'), P.yellow.mesh(yellow, 'henan-yellow'));
   const steel = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.85, roughness: 0.35 });
   group.add(P.steel.mesh(steel, 'nj-steel'), P.hoard.mesh(hoardingMaterial('#2f6aa8'), 'nj-hoarding'));
+  if (!P.rail.empty) group.add(thinMesh(P.rail, steel, 'nj-rail'));
   group.add(P.tile.mesh(new THREE.MeshStandardMaterial({ color: 0x8e8b86, roughness: 0.35 }), 'metro-landing'), walls.mesh(new THREE.MeshStandardMaterial({ color: 0xa9aba9, roughness: 0.45 }), 'metro-walls'));
   if (!P.dark.empty) group.add(P.dark.mesh(new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.15, metalness: 0.6 }), 'metro-panels'));
   group.add(glassB.mesh(glassMat, 'metro-glass'), strips.mesh(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.7) }), 'metro-strips'));
