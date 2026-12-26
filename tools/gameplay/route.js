@@ -185,6 +185,9 @@ Object.defineProperty(window, '__bund', {
             yaw: p.yaw,
             pitch: p.pitch,
             fov: cam.fov,
+            zoom: cam.zoom,
+            effectiveFov: cam.getEffectiveFOV(),
+            linClose: !!g.npcs?.byId?.lin?.closeActive,
             target: g.target?.id,
             controls: calls,
           };
