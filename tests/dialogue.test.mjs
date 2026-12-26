@@ -193,7 +193,12 @@ const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if
     conv.enterInteraction(line);
     await decoded();
     ok(d.linJaw === null && audio.getStatus().mode === 'subtitles', 'subtitles retain the fallback without a Web Audio context');
+    ok(!!d.phrase, 'an active subtitle line supplies a phrase');
+    d.pause = true;   // interrupt Lin in the silence between two subtitle phrases
     device.getContext = () => ctx;
+    conv.enterInteraction({ ...line, speaker: 'su', clip: 'su' });
+    await decoded();
+    ok(d.phrase === null && !d.pause, 'Su never inherits a subtitle-only pause from Lin');
     conv.enterInteraction(line);
     await decoded();
     ok(d.linJaw > 0 && d.phrase === null && !d.pause, 'new recording clears interrupted subtitle delivery');

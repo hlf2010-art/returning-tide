@@ -121,6 +121,12 @@ tick(15,2);check(false,'outerApproach');
 tick(10,4);check(true,'nearApproach');healthy();
 tick(15,3);check(true,'innerRetreat');
 tick(19,3);check(false,'farRetreat');
+// The original rig must follow the same decoded line before the close-up
+// takes over, including an authored lip seal that is numerically zero.
+tick(17.5,20,{active:true,jaw:.82,round:.1});check(false,'stockSpeech');
+assert.ok(Math.abs(c.face.jaw-.82)<.005,'Original rig ignores the recorded vowel');
+tick(17.5,18,{active:true,jaw:0,round:0});
+assert.ok(c.face.jaw<.005,'Original rig keeps speaking through recorded silence');
 tick(2.2,120,{talk:true});check(true,'engaged');
 assert.equal(lens.pass.enabled,true);
 const coordinates=portrait.geometry.attributes.position.array;

@@ -87,9 +87,9 @@ export function createRealNpcs(people) {
       } else if (c.reaction?.faceTo) c.look.set(c.reaction.faceTo[0], c.headOffset.y, c.reaction.faceTo[1]);
       else if (other) c.look.copy(other.headOffset);
       const ph = voice && speaking ? voice.phrase : null;
-      // (the jaw follows the conversation itself; the voice's phrases only add the pauses, so faces
-      // still talk with subtitles only or without a speech voice)
-      c.face.update(dt, { speaking, engaged: interacting, pause: !!(ph && voice.pause), question: !!(ph && ph.question), annoyed: !!(c.reaction && c.reaction.kind === 'scold'), lookAt: c.look });
+      // The stock Lin and the streamed portrait share the same recording clock.
+      // Other speakers and unrecorded lines retain the procedural phrase animation.
+      c.face.update(dt, { speaking, voice: c === lin ? voice : null, engaged: interacting, pause: !!(ph && voice.pause), question: !!(ph && ph.question), annoyed: !!(c.reaction && c.reaction.kind === 'scold'), lookAt: c.look });
       if (dt > 0 && c.nodT > 0) {                                                       // a listener's nod
         c.nodT = Math.max(0, c.nodT - dt);
         const k = Math.sin((1 - c.nodT / 0.45) * Math.PI) * 0.12, side = new THREE.Vector3(Math.cos(c.root.rotation.y), 0, -Math.sin(c.root.rotation.y));

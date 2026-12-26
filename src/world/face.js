@@ -103,10 +103,16 @@ export function createFace(person, rnd = Math.random) {
     // Vary vowel duration, stress and lip rounding independently. All distances
     // below are in the Biped's centimetres, in the rest frame of the head.
     if (talking) syll += dt * (4.35 + 0.93 * Math.sin(t * 1.7) + 0.72 * Math.sin(t * 5.3));
-    const stress = 0.68 + 0.19 * Math.sin(2.3 * t + phase) + 0.13 * Math.sin(9 * t);
-    const vowel = talking ? Math.max(0, 0.35 + 0.65 * Math.sin(syll * Math.PI * 2)) * stress : 0;
-    jawOpen += (vowel - jawOpen) * damp(talking ? 24 : 18);
-    round += ((talking ? (0.5 + 0.5 * Math.sin(syll * 2.37)) * vowel : 0) - round) * damp(22);
+    // Lin's original rig remains visible at a distance, during streaming and
+    // in stock mode. A recorded zero means a lip seal. Null keeps the fallback.
+    const voice = talking && person.role === 'lin' ? s.voice : null;
+    const opening = voice?.linJaw, rounding = voice?.linRound;
+    const recorded = Number.isFinite(opening) && Number.isFinite(rounding);
+    const stress = recorded ? Math.max(opening, rounding) : 0.68 + 0.19 * Math.sin(2.3 * t + phase) + 0.13 * Math.sin(9 * t);
+    const vowel = recorded ? opening : talking ? Math.max(0, 0.35 + 0.65 * Math.sin(syll * Math.PI * 2)) * stress : 0;
+    const targetRound = recorded ? rounding : (0.5 + 0.5 * Math.sin(syll * 2.37)) * vowel;
+    jawOpen += (vowel - jawOpen) * damp(recorded ? 38 : talking ? 24 : 18);
+    round += (targetRound - round) * damp(recorded ? 32 : 22);
     if (jaw) jaw.quaternion.copy(rotations.get(jaw)).premultiply(q.setFromAxisAngle(side, jawOpen * 0.15));
     interest += ((s.engaged && !s.annoyed ? 1 : 0) - interest) * damp(3.6);
     const wantUp = (s.question ? 0.65 : 0) + (talking ? 0.38 * stress : 0.12 * interest) + 0.06 * Math.sin(1.8 * t + phase);
@@ -116,11 +122,12 @@ export function createFace(person, rnd = Math.random) {
       // A phrase accent lasts longer than an individual vowel. Let the
       // upper lip anticipate rounding, with slower recovery in the cheek.
       const envelope = Math.max(0, Math.sin(3.8 * t + phase + .4 * Math.sin(1.9 * t)));
-      const accent = talking ? stress * (.23 + .77 * envelope) : .085 * interest;
+      const accent = recorded ? stress : talking ? stress * (.23 + .77 * envelope) : .085 * interest;
       liftAccent += (accent - liftAccent) * damp(accent > liftAccent ? 11 : 5);
       const seal = talking ? .5 + .5 * Math.sin((syll + .16) * 2.37) : 0;
-      purse += (seal * vowel - purse) * damp(31);
-      const tension = talking ? .56 * (vowel - seal * vowel) + .44 * liftAccent : 0;
+      const targetPurse = recorded ? rounding : seal * vowel;
+      purse += (targetPurse - purse) * damp(31);
+      const tension = talking ? .56 * Math.max(0, vowel - targetPurse) + .44 * liftAccent : 0;
       cheekTension += (tension - cheekTension) * damp(14);
     }
     for (const br of brows) {

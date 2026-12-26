@@ -227,6 +227,8 @@ export function createDialogueAudio({
     playToken++;
     activeSpeakerId = null;
     sampleLin = null;
+    delivery.phrase = null;
+    delivery.pause = false;
     if (activeSource) {
       try { activeSource.onended = null; activeSource.stop(); activeSource.disconnect(); } catch {}
       activeSource = null;
@@ -240,10 +242,6 @@ export function createDialogueAudio({
     }
     activeUtterance = null;
   }
-
-  const unsubMute = audio.onMute((muted) => {
-    if (muted) stop();
-  });
 
   async function loadClip(url, ctx) {
     if (bufferCache.has(url)) return bufferCache.get(url);
@@ -333,6 +331,10 @@ export function createDialogueAudio({
     get linRound() { return audio.muted ? null : sampleLin?.()?.round ?? null; },
   };
 
+  const unsubMute = audio.onMute((muted) => {
+    if (muted) stop();
+  });
+
   async function playRecordedClip(url, line, myToken, onEnd, onRecordedStart) {
     const ctx = audio.getContext();
     const master = audio.getMaster();
@@ -371,9 +373,6 @@ export function createDialogueAudio({
       const start = ctx.currentTime;
       src.start();
       if (line.speaker === 'lin' && !audio.muted) {
-        // Do not inherit a subtitle-only phrase or its pause on interruption.
-        delivery.phrase = null;
-        delivery.pause = false;
         // start() may detach earlier views of an AudioBuffer. Get ours after
         // playback starts. A missing PCM view must never interrupt playback.
         try { sampleLin = linMouth(ctx, buf, start, visemesFor(path, linVisemes), line.id); } catch { sampleLin = null; }
