@@ -32,10 +32,19 @@ function phoneMats() {
 }
 export function phoneMesh(count = 0) {
   const m = phoneMats();
-  const mesh = count ? new THREE.InstancedMesh(PHONE_GEO, m.list, count) : new THREE.Mesh(PHONE_GEO, m.list.map((x) => (x === m.body ? x.clone() : x)));
+  // (a phone of its own: one case material on all five sides, so its colour isn't on one edge only)
+  const own = count ? null : m.body.clone();
+  const mesh = count ? new THREE.InstancedMesh(PHONE_GEO, m.list, count) : new THREE.Mesh(PHONE_GEO, m.list.map((x) => (x === m.body ? own : x)));
   if (count) { mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3); mesh.frustumCulled = false; }
   mesh.castShadow = false;
   return mesh;
+}
+
+// a phone from phoneMesh() put away for good: its own case material (the shared ones stay)
+export function disposePhone(mesh) {
+  const m = phoneMats();
+  for (const x of new Set([].concat(mesh.material))) if (x !== m.body && x !== m.screen) x.dispose();
+  mesh.removeFromParent();
 }
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3();
@@ -204,7 +213,7 @@ export function palmPhone(person) {
 // blend a pose in by weight w (0..1) against the clip underneath: every touched bone slerped between
 // the two. -> the phone's world matrix (or null). from: a palm phone matrix to ease out of (the check
 // pose), so the phone travels with the hand instead of jumping
-const _keep = new Map();
+const _keep = new WeakMap();                    // (by bone: a retired body's bones go with it)
 const _hi = new THREE.Matrix4(), _rel = new THREE.Matrix4(), _p1 = new THREE.Vector3(), _p2 = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s1 = new THREE.Vector3();
 export function blendPose(person, kind, w, opts = {}) {
   const R = rig(person); if (!R.ok || w <= 0.001) return null;

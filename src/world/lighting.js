@@ -209,26 +209,32 @@ export function createLighting(scene, lanterns, extra = []) {
 // environment at all, every lit material would get a shader without the environment map, then a second
 // one for the game's own frames once the capture is in place: twice the shader builds. So the capture
 // renders with a stand-in environment of the same size whose strength is zero: the picture is the same
-// (zero adds nothing) and its shaders are the very ones the game's frames then use.
+// (zero adds nothing) and its shaders are the very ones the game's frames then use. The boot puts the
+// stand-in in place first (useStandInEnvironment) so those shaders can be built ahead of the capture,
+// in the background where the browser can (engine/warmup.js).
 const ENV_SIZE = 256;
+const standIns = new WeakMap();   // stand-in texture -> its render target
+export function useStandInEnvironment(renderer, scene) {
+  if (scene.environment) return;
+  // Filtering black gives black. Allocate zeroed storage with Three r187's
+  // PMREM layout (down to 8 px) instead of rendering 42 empty cube faces.
+  const standIn = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { depthBuffer: false });
+  for (let size = ENV_SIZE; size >= 8; size /= 2) {
+    standIn.texture.mipmaps.push({ width: size, height: size });
+  }
+  standIn.texture.isPMREMTexture = true;
+  renderer.initRenderTarget(standIn);
+  scene.environment = standIn.texture;
+  scene.environmentIntensity = 0;
+  standIns.set(standIn.texture, standIn);
+}
 export function captureEnvironment(renderer, scene, traffic = []) {
   const rt = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { type: THREE.HalfFloatType });
   const cam = new THREE.CubeCamera(0.5, 4000, rt);
   cam.position.set(13, L.deckY + 5.5, 14);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  let standIn = null;
-  if (!scene.environment) {
-    // Filtering black gives black. Allocate zeroed storage with Three r187's
-    // PMREM layout (down to 8 px) instead of rendering 42 empty cube faces.
-    standIn = new THREE.WebGLCubeRenderTarget(ENV_SIZE, { depthBuffer: false });
-    for (let size = ENV_SIZE; size >= 8; size /= 2) {
-      standIn.texture.mipmaps.push({ width: size, height: size });
-    }
-    standIn.texture.isPMREMTexture = true;
-    renderer.initRenderTarget(standIn);
-    scene.environment = standIn.texture;
-  }
-  if (standIn) scene.environmentIntensity = 0;
+  useStandInEnvironment(renderer, scene);
+  const standIn = standIns.get(scene.environment) || null;
   // Do not bake moving traffic into the reflection. During boot unplaced
   // buses overlap at the origin and can poison the entire filtered cube.
   const visible = traffic.filter(group => group.visible);

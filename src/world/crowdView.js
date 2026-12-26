@@ -16,14 +16,14 @@ import { PEOPLE_LAYER } from './peopleReflect.js';
 import { makeCanvas, tex, FONT } from './canvas.js';
 import { createPerson } from './people.js';
 import { holdPhone } from './pedestriansReal.js';
-import { applyPose, blendPose, palmPhone, phoneMesh, phoneCase } from './photoPose.js';
+import { applyPose, blendPose, palmPhone, phoneMesh, phoneCase, disposePhone } from './photoPose.js';
 import { L, deckLamps, DECK_LAMP_X } from './layout.js';
 import { flinchPose } from '../engine/flinch.js';
 import { nearRank, viewCos } from '../engine/crowd.js';
 import { bakeBones } from './crowdBake.js';
 import { createCrowdMid } from './crowdMid.js';
 import { canopyGeometry } from './umbrella.js';
-import { lookOf, markZones, lookMaterial, lookPartOf, setLookUniforms, accessoriesFor, wearAccessories, cardTint } from './crowdLooks.js';
+import { lookOf, markZones, lookMaterial, lookPartOf, setLookUniforms, accessoriesFor, hasAccessories, wearAccessories, cardTint } from './crowdLooks.js';
 
 // a reaction to being bumped (engine/social.js kinds, set by main.js on a crowd person) -> clip
 const GESTURE = { sorry: 'wave', fine: 'shrug', scold: 'angry', tut: 'look', look: 'look' };
@@ -323,17 +323,47 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   // the near people: skinned, from per-avatar pools
   const contacts = footContacts(group, nearCount);
   const pools = {}, live = new Map();            // agent id -> body
-  let made = 0; const cap = Math.max(nearCount * 2, nearCount + 8);
+  // At most `cap` bodies in all, kept per avatar. Once they're all made, someone near whose avatar has no
+  // idle body gets one by retiring the body idle longest (of whatever avatar): a few a second at most
+  // (`spare`, renewed at every ranking), as a new body is a clone with its own materials. Until then they
+  // stay in the middle tier (promote). Before 14 Dec 2026 a full pool turned them away altogether and
+  // left them drawn in no tier: people vanished in the street (tests/crowdTiers.test.mjs).
+  let made = 0, serial = 0, spare = 0; const cap = Math.max(nearCount * 2, nearCount + 8);
   const phoneMat = new THREE.MeshStandardMaterial({ color: 0x16161a, roughness: 0.3, metalness: 0.5 });
+  function retire(b) {
+    const pool = pools[b.person.role]; pool.splice(pool.indexOf(b), 1); made--; S.retired++;
+    group.remove(b.phone, b.umb, ...b.bags);
+    b.person.dispose();                                    // (off the culling list; its skeleton freed. Geometry is the avatar's: kept)
+    const mats = new Set([...b.lookMats, b.bodyMat, b.canopy.material, ...Object.values(b.kit).map((k) => k.mat)]);
+    for (const g of b.bags) { const [paper, print] = g.userData.mats; mats.add(paper); mats.add(print); print.map.dispose(); }
+    for (const m of mats) if (m) m.dispose();
+    disposePhone(b.phone);
+    for (const o of b.umb.children) o.geometry.dispose();
+  }
+  // Each avatar's things to wear are fitted on its first full body (crowdLooks.js accessoriesFor), a stall of
+  // 50-90 ms in software GL. Now that every avatar gets a body sooner or later, they're fitted ahead: a few
+  // seconds into the walk, one avatar every half second, never on a frame that made a body.
+  const unfitted = roles.filter((r) => people.avatars[r]);
+  let fitT = 6;
+  function fitAhead(dt) {
+    if (!unfitted.length || (fitT -= dt) > 0) return;
+    fitT = 0.5;
+    const role = unfitted.shift(), avatar = people.avatars[role];
+    if (hasAccessories(avatar)) return;
+    const p = createPerson(people, role); accessoriesFor(p, avatar); p.dispose();   // (the fitted kit stays as the pattern for this avatar's bodies)
+  }
   function body(role) {
     const pool = pools[role] || (pools[role] = []);
     const free = pool.find((b) => !b.agent);
     if (free) return free;
-    // A long walk can fill the pool with repeated roles from a different
-    // street. Allow one first body per previously unseen avatar. Storage
-    // stays bounded by cap + roles.length, active bodies by nearCount.
-    if (made >= cap && pool.length) return null;
-    made++;
+    if (made >= cap) {
+      if (spare <= 0) return null;
+      let old = null;
+      for (const k in pools) for (const b of pools[k]) if (!b.agent && (!old || b.idle < old.idle)) old = b;
+      if (!old) return null;
+      spare--; retire(old);
+    }
+    made++; serial++;
     const person = createPerson(people, role);
     let bodyMat = null; const lookMats = [], ref = people.avatars[role].userData.zoneRef;
     person.root.traverse((o) => {
@@ -345,7 +375,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       else if (!bodyMat && o.material && /_body$/i.test(o.material.name || '')) { o.material = bodyMat = o.material.clone(); }
     });
     const kit = accessoriesFor(person, people.avatars[role]);                                     // (scarf, hats, glasses, mask, bags: shown per person)
-    const phone = phoneMesh(); phone.visible = false; phone.material[0].color.copy(phoneCase(made));
+    const phone = phoneMesh(); phone.visible = false; phone.material[0].color.copy(phoneCase(serial));
     group.add(person.root, phone);
     const umb = new THREE.Group(); umb.visible = false;
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.92, 6), phoneMat); shaft.position.y = 0.46;
@@ -359,7 +389,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       const bx = new THREE.Mesh(BAG_BOX, [paper, paper, BAG_INSIDE, paper, print, print]); bx.position.y = -0.27; bx.castShadow = true;
       g.add(bx, new THREE.Mesh(BAG_CORD, BAG_ROPE)); g.children[1].position.y = -0.1; g.visible = false; g.userData.mats = [paper, print]; group.add(g); return g;
     });
-    const b = { person, phone, agent: null, flag: null, umb, canopy, bodyMat, bags, pk: null, pw: 0, lookMats, kit };
+    const b = { person, phone, agent: null, flag: null, umb, canopy, bodyMat, bags, pk: null, pw: 0, lookMats, kit, idle: S.animationTime };
     pool.push(b);
     return b;
   }
@@ -384,7 +414,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
   }
   const _pp = new THREE.Vector3(), _pq2 = new THREE.Quaternion(), _ps = new THREE.Vector3();
   let nearSet = new Set(), rankT = 0, rankFx = 0, rankFz = 0;
-  const S = { near: 0, mid: 0, far: 0, animationTime: 0 };
+  const S = { near: 0, mid: 0, far: 0, animationTime: 0, bodies: 0, retired: 0, waiting: 0 };
   const handoff = crowdHandoff(N, S);
   // middle tier state per agent: in it (fading in), leaving it (fading out); its own stride phase
   let midSet = new Set();
@@ -401,6 +431,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     if (!b) {
       // The ranking pass already removed this id from the middle set.
       // Keep the animated body until this role can actually be promoted.
+      S.waiting++;
       handoff.hold(id, mid?.has(a.role), nearSet, pendNear, midSet, fading, midFade);
       return;
     }
@@ -418,7 +449,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
     const a = b.agent;
     b.relax?.restore();
     b.stairs?.restore();
-    b.agent = null; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false;   // (the carrier bags too: they hang in the group, not on the body)
+    b.agent = null; b.idle = S.animationTime; b.person.root.visible = false; b.phone.visible = false; b.umb.visible = false; for (const g of b.bags) g.visible = false;   // (the carrier bags too: they hang in the group, not on the body)
     live.delete(id);
     if (!mid || !a || a.gone || a.out || a.inside || !mid.has(a.role)) return;
     midFade[id] = 1; midYaw[id] = b.person.root.rotation.y;
@@ -443,7 +474,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       // mixer. Wall time can advance seconds while shaders compile, a
       // tab is hidden or the game is paused. Keep all three LODs in sync.
       S.animationTime += dt;
-      const nowS = S.animationTime;
+      const nowS = S.animationTime, serial0 = serial;
       rain = opts.rain || 0;
       // every quarter second, or at once when you turn: the nearest few become full people, those in
       // view first (engine/crowd.js nearRank), with some hysteresis
@@ -456,7 +487,7 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       rankT -= dt;
       if ((fx || fz) && (rankFx || rankFz) && fx * rankFx + fz * rankFz < 0.9) rankT = 0;   // turned more than ~25 degrees since the last ranking
       if (rankT <= 0) {
-        rankT = 0.25; rankFx = fx; rankFz = fz;
+        rankT = 0.25; rankFx = fx; rankFz = fz; spare = 2;
         const cand = [];
         for (const a of crowd.agents) if (!a.gone && !a.out && !a.inside) {
           const dy = (a.y - eye.y) * 2, d = Math.hypot(a.x - eye.x, a.z - eye.z, dy);
@@ -609,13 +640,16 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
         mid.end();
         S.mid = mid.stats.drawn;
       }
-      // the far crowd
+      // The far card gives way only to a middle-tier figure actually submitted this frame.
       frameNo++;
       let n = 0, nu = 0;
       for (const a of crowd.agents) {
         if (a.gone || a.out || a.inside) continue;
         if (live.has(a.id)) continue;  // near figures have animated contacts in the batch above
         const contribution = handoff.opacity(a.id, midFade[a.id]);
+        // Restart the fade after a missed draw, except for pending promotions.
+        // A saturated middle tier must not strand a near agent on its card forever.
+        if (!contribution && !pendNear.has(a.id)) midFade[a.id] = 0;
         const inMid = contribution >= 1;
         const dx = a.x - eye.x, dz = a.z - eye.z;
         if (dx * dx + dz * dz > 330 * 330) continue;
@@ -658,7 +692,8 @@ export function createCrowdView({ scene, renderer, people, crowd, roles, nearCou
       iPos.needsUpdate = iCell.needsUpdate = iTint.needsUpdate = iFade.needsUpdate = true; blobs.instanceMatrix.needsUpdate = true;
       iPos.clearUpdateRanges(); iCell.clearUpdateRanges(); iTint.clearUpdateRanges(); iFade.clearUpdateRanges();
       iPos.addUpdateRange(0, n * 4); iCell.addUpdateRange(0, n * 4); iTint.addUpdateRange(0, n * 3); iFade.addUpdateRange(0, n);
-      S.near = live.size; S.far = n;
+      S.near = live.size; S.far = n; S.bodies = made;
+      if (serial === serial0) fitAhead(dt);
     },
   };
   return view;

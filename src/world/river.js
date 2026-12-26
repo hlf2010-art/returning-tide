@@ -32,6 +32,7 @@ export function createRiver({ pulse = false } = {}) {
 
   return {
     group, boats, barges: boats.filter(b => b.g.name === 'barge'),
+    camera: mirrorCam,   // (its layers choose what the mirror shows, and which lights: the boot builds its shaders)
     // show: the clock for the light shows (tools can hold it still)
     update(t, dt, show = t) {
       mat.uniforms.time.value = t;

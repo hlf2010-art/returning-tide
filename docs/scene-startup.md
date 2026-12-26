@@ -26,9 +26,40 @@ console.table(performance.getEntriesByType('mark')
   are built. The gap from `tide-streets` to `tide-people` measures the
   remaining wait for the cast.
 - `tide-capture-start` and `tide-capture-end` bracket the environment probe.
-- `tide-compile` starts shader preparation for the initial view.
-  `tide-ready` records when the entry controls become available. GPU work
-  can still be pending. Check the first rendered frames separately.
+  `tide-capture-warm` falls between them: everything before it builds the
+  probe's shaders and uploads its textures (`warmShaders` in
+  `src/engine/warmup.js`); after it, the probe draws.
+- `tide-compile` starts shader preparation for the initial view: a rehearsal
+  of the first frame that draws nothing, then the scene's shaders, the shadow
+  maps', the mirrors' (the river, the people in the paving) and the
+  post-processing passes'. `tide-ready` records when the entry controls
+  become available. GPU work can still be pending. Check the first rendered
+  frames separately.
+
+The warm-up builds a few materials at a time and hands the main thread back
+between steps, so the title keeps animating. Where the browser builds
+shaders in the background (`KHR_parallel_shader_compile`: Chrome, not
+headless SwiftShader), it waits for them without blocking, then finishes
+each program, the part that otherwise runs on the main thread at a
+program's first draw. Programs are built with a render target bound,
+because the scene draws into the composer's target: a program built for
+the canvas has tone mapping and sRGB output and is never used.
+
+None of this may hold the boot. A program can stop answering the readiness
+query: once deleted (its material disposed while it waited), it answers
+null for good. Safari exposes the extension too. So after 1.5 s with no
+program coming in, the warm-up finishes the rest as they are, and it skips
+deleted ones. The boot also waits at most `WARM_BUDGET` (30 s) for each
+warm-up and goes on if one fails. A late one keeps going in the background,
+and the tide line ignores a step the boot has already passed. Without these
+limits, a single program that never answered would hold the title in place.
+
+The title's tide line follows the boot's steps (`BOOT_STEPS` in
+`src/main.js`), and the warm-ups' own counts inside their steps.
+
+Headless SwiftShader compiles at first draw, so its timings put the cost in
+the wrong places. Measure shader work on a real GPU with a cold shader
+cache: a browser profile or GPU driver cache that has not seen this build.
 
 For a travel smoke test, take the Peace Hotel lift to the sixth floor and
 travel to the Yangpu makerspace. Check the room, workbench and lighting on
