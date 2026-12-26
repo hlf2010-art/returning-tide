@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { computeDistanceGain } from './conversation.js';
 import { shape, moodOf } from './delivery.js';
+import { loadVoiceClip } from './voice.js';
+import { LIN_VISEMES } from './linVisemes.js';
 
 const SPEAKER_PROFILE = {
   lin: { pitch: 0.88, rate: 0.94, hints: ['yunxi', 'kangkang', 'yunjian', 'yunyang', 'danny', 'male', '男'] },
@@ -12,6 +14,108 @@ const SPEAKER_PROFILE = {
 
 const _fwd = new THREE.Vector3();
 const _up = new THREE.Vector3();
+
+// Vowel peaks and lip seals are measured on a particular decoded take. A
+// missing or malformed track must keep the original acoustic animation.
+function visemesFor(path, tracks) {
+  const key = /^\.\/voice\/lin-zh\/([0-9a-f]{8})\.mp3$/.exec(path)?.[1];
+  const points = key && tracks?.[key];
+  if (!Array.isArray(points) || !points.length) return null;
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
+    if (!Array.isArray(point) || point.length < 3) return null;
+    const [t, jaw, round] = point;
+    if (!Number.isFinite(t) || t < 0 || (i && t < points[i-1][0]) ||
+        !Number.isFinite(jaw) || !Number.isFinite(round) || jaw < 0 || jaw > 1 || round < 0 || round > 1) return null;
+  }
+  return points;
+}
+
+// Evaluate from the audio clock even after a long frame. Both vowels blend
+// briefly, but a long gap has no active pose. Hold a bilabial seal on both
+// sides of its marker so that it survives the rig's jaw and lip damping.
+function sampleVisemes(mouth, points, t, pcm, frame, rate) {
+  let lo = 0, hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (points[mid][0] <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  const a = points[lo - 1], b = points[lo];
+  const { smoothstep } = THREE.MathUtils;
+  const gap = a && b ? b[0] - a[0] : 0;
+  const hold = Math.min(.029, gap * .32);
+  const u = !a ? 1 : !b ? 0 : smoothstep(t,
+    a[0] + (!a[1] && !a[2] ? hold : 0), b[0] - (!b[1] && !b[2] ? hold : 0));
+  const left = a ? (1 - u) * (1 - smoothstep(t - a[0], .082, .207)) : 0;
+  const right = b ? u * (1 - smoothstep(b[0] - t, .064, .160)) : 0;
+  // Gate the signal in 8 ms bins *before* averaging over the 56 ms window.
+  // Otherwise one loud pulse at the edge of a pause can hold the whole mouth
+  // open until the last sample leaves the window. Interpolate the two end bins.
+  const size = Math.max(1, Math.round(.008 * rate));
+  const index = Math.floor(frame / size), phase = frame / size - index;
+  let gate = 0, loud = 0;
+  for (let i = -1; i <= 6; i++) {
+    const from = (index + i) * size, to = Math.min(pcm.length, from + size);
+    if (from < 0 || from >= to) continue;
+    let power = 0, slope = 0, prev = pcm[from];
+    for (let j = from; j < to; j++) {
+      const x = pcm[j];
+      power += x * x;
+      slope += (x - prev) * (x - prev);
+      prev = x;
+    }
+    const db = 10 * Math.log10(power / (to - from) + 1e-10);
+    const brightness = Math.sqrt(slope / (power + 1e-10)) * rate / (2 * Math.PI);
+    const air = smoothstep(brightness, 1350, 3150);
+    const weight = (i === -1 ? 1 - phase : i === 6 ? phase : 1) / 7;
+    const energy = weight * smoothstep(db - 16 * air, -43, -28) * (1 - .83 * air);
+    gate += energy;
+    loud += energy * THREE.MathUtils.clamp((db + 44) / 37, 0, 1);
+  }
+  mouth.jaw = ((a?.[1] ?? 0) * left + (b?.[1] ?? 0) * right) * (.76 * gate + .24 * loud);
+  mouth.round = ((a?.[2] ?? 0) * left + (b?.[2] ?? 0) * right) * (.88 * gate + .12 * loud);
+  return mouth;
+}
+
+// The waterfront recordings are mono. Sample the decoded source, before
+// distance attenuation, so moving the camera can't change the performance.
+function linMouth(ctx, buffer, start, points, id) {
+  const rate = buffer.sampleRate;
+  if (!buffer.getChannelData || !rate) return null;
+  const pcm = buffer.getChannelData(0);
+  const mouth = { jaw: 0, round: 0, cue: points ? { id, elapsed: 0 } : null };
+  let last = -1;
+  return () => {
+    const now = ctx.currentTime;
+    if (now === last) return mouth;
+    const frame = Math.floor((now - start) * rate);
+    if (frame < 0 || frame >= pcm.length) return null;
+    last = now;
+    if (points) mouth.cue.elapsed = now - start;
+    // The 20 ms lead matches the centre of the RMS window.
+    if (points) return sampleVisemes(mouth, points, now - start + .020, pcm, frame, rate);
+    // A short look-ahead lets the lips lead the sound and avoids jitter
+    // between glottal pulses. The audio clock also handles dropped frames.
+    const from = Math.max(0, frame - Math.round(rate * 0.008));
+    const to = Math.min(pcm.length, frame + Math.round(rate * 0.048));
+    let power = 0, slope = 0, prev = pcm[from];
+    for (let i = from; i < to; i++) {
+      const x = pcm[i];
+      power += x * x;
+      slope += (x - prev) * (x - prev);
+      prev = x;
+    }
+    // RMS drives opening. Reduce it for sibilants and estimate lip
+    // rounding from the relative strength of lower frequencies.
+    const db = 10 * Math.log10(power / (to - from) + 1e-10);
+    const brightness = Math.sqrt(slope / (power + 1e-10)) * rate / (2 * Math.PI);
+    const open = THREE.MathUtils.clamp((db + 44) / 37, 0, 1);
+    mouth.jaw = open ** 1.4 * (1 - 0.7 * THREE.MathUtils.smoothstep(brightness, 900, 2700));
+    mouth.round = mouth.jaw * (1 - THREE.MathUtils.smoothstep(brightness, 175, 720));
+    return mouth;
+  };
+}
 
 function isMandarinVoice(v) {
   const lang = (v.lang || '').toLowerCase();
@@ -38,6 +142,7 @@ export function createDialogueAudio({
   maxDistance = 18.0,
   clips = {},
   clipFor = null,      // (line) => url of its recorded clip, or null (engine/voice.js)
+  linVisemes = LIN_VISEMES,
   speakLive = null,    // (line, onEnd) => a live voice for lines with no clip (new, generated ones)
 } = {}) {
   const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
@@ -46,6 +151,7 @@ export function createDialogueAudio({
   let ttsError = null;
 
   const bufferCache = new Map();
+  let sampleLin = null;
   let activeSource = null;
   let activePanner = null;
   let activeSpeakerId = null;
@@ -120,6 +226,7 @@ export function createDialogueAudio({
   function stop() {
     playToken++;
     activeSpeakerId = null;
+    sampleLin = null;
     if (activeSource) {
       try { activeSource.onended = null; activeSource.stop(); activeSource.disconnect(); } catch {}
       activeSource = null;
@@ -218,14 +325,22 @@ export function createDialogueAudio({
     next();
   }
   // what the voice is doing right now, for faces and listeners: { phrase, pause, onBackchannel }
-  const delivery = { phrase: null, pause: false, onBackchannel: null };
+  const delivery = {
+    phrase: null, pause: false, onBackchannel: null,
+    // Zero is closed. Null requests the existing procedural animation.
+    get linCue() { return audio.muted ? null : sampleLin?.()?.cue ?? null; },
+    get linJaw() { return audio.muted ? null : sampleLin?.()?.jaw ?? null; },
+    get linRound() { return audio.muted ? null : sampleLin?.()?.round ?? null; },
+  };
 
-  async function playRecordedClip(url, line, myToken, onEnd) {
+  async function playRecordedClip(url, line, myToken, onEnd, onRecordedStart) {
     const ctx = audio.getContext();
     const master = audio.getMaster();
     if (!ctx || !master) return false;
     try {
-      const buf = await loadClip(url, ctx);
+      // A fallback can have entirely different timing. Use the URL that
+      // actually decoded, never the originally requested URL, for lip sync.
+      const { path, buf } = await loadVoiceClip(url, async path => ({ path, buf: await loadClip(path, ctx) }));
       if (playToken !== myToken) return true;
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -250,17 +365,27 @@ export function createDialogueAudio({
       activeBackend = 'recorded';
       spokenCount++;
       src.onended = () => {
-        if (activeSource === src) { activeSource = null; activePanner = null; }
+        if (activeSource === src) { activeSource = null; activePanner = null; sampleLin = null; }
         if (playToken === myToken && onEnd) onEnd();
       };
+      const start = ctx.currentTime;
       src.start();
+      if (line.speaker === 'lin' && !audio.muted) {
+        // Do not inherit a subtitle-only phrase or its pause on interruption.
+        delivery.phrase = null;
+        delivery.pause = false;
+        // start() may detach earlier views of an AudioBuffer. Get ours after
+        // playback starts. A missing PCM view must never interrupt playback.
+        try { sampleLin = linMouth(ctx, buf, start, visemesFor(path, linVisemes), line.id); } catch { sampleLin = null; }
+        onRecordedStart?.(buf.duration);
+      }
       return true;
     } catch {
       return false;
     }
   }
 
-  function playLine(line, { isGreeting = false, onEnd } = {}) {
+  function playLine(line, { isGreeting = false, onEnd, onRecordedStart } = {}) {
     stop();
     const myToken = playToken;
     activeSpeakerId = line.speaker;
@@ -272,7 +397,7 @@ export function createDialogueAudio({
 
     const clipUrl = (clipFor && clipFor(line)) || clips[line.id];
     if (clipUrl) {
-      playRecordedClip(clipUrl, line, myToken, onEnd).then((ok) => {
+      playRecordedClip(clipUrl, line, myToken, onEnd, onRecordedStart).then((ok) => {
         if (!ok && playToken === myToken) playWithSynthesis(line, dist, gain, myToken, onEnd);
       });
       return;
@@ -289,12 +414,12 @@ export function createDialogueAudio({
     return {
       mode,
       labelZh: mode === 'recorded'
-        ? '实景录音'
+        ? '预制配音'
         : mode === 'tts-fallback'
           ? (noVoiceNote ? '语音合成暂代（未检测到中文语音）' : '语音合成暂代')
           : '语音不可用（仅字幕）',
       labelEn: mode === 'recorded'
-        ? 'Recorded audio'
+        ? 'Pre-rendered voice'
         : mode === 'tts-fallback'
           ? (noVoiceNote ? 'Mandarin TTS fallback (no zh-CN voice)' : 'Mandarin TTS fallback')
           : 'TTS unavailable',

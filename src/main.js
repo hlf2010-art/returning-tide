@@ -88,7 +88,7 @@ import { createEbikeView } from './world/ebikeView.js';
 import { createSignals } from './world/signals.js';
 import { createPedestrians } from './world/pedestrians.js';
 import { loadPeople, cullPeople } from './world/people.js';
-import { createRealNpcs } from './world/npcsReal.js';
+import { createRealNpcs, portraitLens, portraitDrop } from './world/npcsReal.js';
 import { createRealPedestrians } from './world/pedestriansReal.js';
 import { createPlayerBody } from './world/playerBody.js';
 import { WALK_SPEED, RUN_SPEED } from './engine/movement.js';
@@ -571,7 +571,7 @@ export async function start(titleScreen) {
   if (params.get('ssr') !== '0') R.setReflectors(reflectors);
   dialogueAudio = createDialogueAudio({
     speakLive: (line, onEnd) => { const p = npcs.getSpeakerPosition(line.speaker); voice.say({ zh: line.text, en: line.en, who: line.speaker, at: p ? [p.x, p.y, p.z] : null, onEnd }).then((h) => { if (!h && onEnd) onEnd(); }); },
-    clipFor: (line) => voice.clipUrl(voice.langFor(line.speaker, line.text, line.en), voice.langFor(line.speaker, line.text, line.en) === 'zh' ? line.text : line.en),
+    clipFor: voice.clipFor,
     audio,
     camera,
     getSpeakerPosition: (id) => npcs.getSpeakerPosition(id),
@@ -1909,6 +1909,7 @@ let lastFrameAt = performance.now(), lastCpu = 0;
 // the boot's rehearsal of the first frame: everything updates and nothing is drawn (start(), before the
 // last shader warm-up, so the warm-up sees what the first frame will)
 let dryRun = false;
+let linPortrait = false;
 function frame(now) {
   // the frame-rate cap (settings): skip this display refresh if it comes too soon
   const uncapped = params.has('q') || shotRun?.uncapped;
@@ -1936,7 +1937,8 @@ function frame(now) {
     const dz = targetPos.z - player.body.z;
     const horiz = Math.hypot(dx, dz) || 1;
     const targetYaw = Math.atan2(-dx, -dz);
-    const targetPitch = Math.max(-0.4, Math.min(0.4, Math.atan2(targetPos.y - (player.body.y + L.eye), horiz)));
+    const drop = portraitDrop(world.npcs.byId.lin);
+    const targetPitch = Math.max(drop ? -0.57 : -0.4, Math.min(0.4, Math.atan2(targetPos.y - drop - (player.body.y + L.eye), horiz)));
     const lk = 1 - Math.exp(-4.5 * dt);
     player.yaw += wrapAngle(targetYaw - player.yaw) * lk;
     player.pitch += (targetPitch - player.pitch) * lk;
@@ -2079,6 +2081,13 @@ function frame(now) {
     voice: dialogueAudio ? dialogueAudio.delivery : null,
     eye: camera.position,
   });
+  const showLinCard = !!world.npcs.byId.lin?.closeActive && mode === 'dialogue';
+  if (showLinCard !== linPortrait) {
+    linPortrait = showLinCard;
+    document.documentElement.classList.toggle('lin-portrait', showLinCard);
+  }
+  portraitLens(camera, world.npcs.byId.lin, mode === 'pause' ? 0 : dt, mode === 'dialogue', player.reducedMotion);
+  R.setLinFocus(world.npcs.byId.lin, mode === 'dialogue', mode === 'pause', player.reducedMotion);
   if (mission1) mission1.update();
   updateTraffic(mode === 'pause' || debug.freezeTraffic ? 0 : dt);
   if (mode === 'play' && bumps) bumps.update(t, bumpActors(), player.body);

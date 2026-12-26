@@ -13,6 +13,7 @@ import { mobileDevice } from './gfx.js';
 import { createGradePass } from './grade.js';
 import { TemporalPass } from './temporal.js';
 import { createAerialPass } from './aerial.js';
+import { createLinLens } from './linLens.js';
 
 // Each step is cheaper than the one before: anti-aliasing goes first, then resolution.
 // ssr: screen-space reflections on the wet ground (about 2.5 scene renders), top two steps only
@@ -57,12 +58,20 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   // of drawing the whole scene a second time for it)
   const makeTarget = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: quality.msaa, depthTexture: new THREE.DepthTexture(1, 1) });
   const composer = new EffectComposer(renderer, makeTarget());
+  const linLens = createLinLens(camera, mobile);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
   // the depth the scene pass wrote this frame (ambient occlusion and the aerial perspective read it)
   let sceneDepth = null;
   const renderPassRender = renderPass.render.bind(renderPass);
-  renderPass.render = (r, w, read, ...a) => { sceneDepth = read.depthTexture; renderPassRender(r, w, read, ...a); };
+  const saveFocus = (r, depth) => {
+    if (linLens.pass.enabled) linLens.capture(r, depth, sceneW, sceneH, quality.scale < .85);
+  };
+  renderPass.render = (r, w, read, ...a) => {
+    sceneDepth = read.depthTexture;
+    renderPassRender(r, w, read, ...a);
+    saveFocus(r, sceneDepth);
+  };
   // bloom a little tighter than before: lamps glow, they don't fog the frame
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.24, 0.45, 1.0);
   // One non-finite half-float can poison the entire bloom mip chain.
@@ -122,12 +131,32 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   composer.addPass(aerial);
   composer.addPass(temporal);
   composer.addPass(gtao);
+  composer.addPass(linLens.pass);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const smaa = new SMAAPass();
   composer.addPass(smaa);
   const grade = createGradePass();                    // the camera: upscale + sharpening, lens, sensor noise (engine/grade.js)
   composer.addPass(grade);
+  // Preserve the street camera's current grade (including user overrides).
+  // At night its high ISO and unsharp mask accentuate subpixel eyebrow hairs.
+  let beforePortrait = null;
+  function setLinFocus(lin, dialogue, paused, reduced) {
+    linLens.aim(lin,dialogue,paused,reduced);
+    const u=grade.uniforms;
+    if (!linLens.pass.enabled) {
+      if (beforePortrait) for (const [name,value] of Object.entries(beforePortrait)) u[name].value=value;
+      beforePortrait=null;
+      return;
+    }
+    if (paused) return;
+    beforePortrait ??= {sharpen:u.sharpen.value,grain:u.grain.value,chroma:u.chroma.value,fringe:u.fringe.value};
+    const strength=THREE.MathUtils.smoothstep(camera.zoom,1.015,1.72);
+    u.sharpen.value=beforePortrait.sharpen*(1-.78*strength);
+    u.grain.value=beforePortrait.grain*(1-.73*strength);
+    u.chroma.value=beforePortrait.chroma*(1-.84*strength);
+    u.fringe.value=beforePortrait.fringe*(1-.62*strength);
+  }
   // The second colour pass writes back to the original depth target.
   // GTAO samples depth in private targets and can safely occupy that slot.
   // Recheck at draw time because captures may disable temporal independently.
@@ -204,6 +233,7 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
   }
   return {
     renderer, composer, bloom, gtao, temporal, aerial, grade, resize, tick, setLevel,
+    setLinFocus,
     // new graphics settings: applied at once (auto starts again from the top)
     apply(g) { G = g; limit = limitForSettings(); drop = 0; level = fixedLevel ?? 0; monitor.reset(); rebuild(); },
     get gfx() { return G; }, get drop() { return drop; }, get dpr() { return lastRatio / quality.scale; },
@@ -221,6 +251,11 @@ export function createRenderer(canvas, scene, camera, { fixedLevel = null, gfx =
       // SSRPass ships a 16-bit depth texture: with a 0.1 m..4.5 km camera that has no precision left at
       // the Pudong skyline, and the towers' layered surfaces z-fight (white-hot facades). Use 32-bit float.
       ssr.beautyRenderTarget.depthTexture.type = THREE.FloatType;
+      const drawSSR = ssr.render.bind(ssr);
+      ssr.render = (r, ...args) => {
+        drawSSR(r, ...args);
+        saveFocus(r, ssr.beautyRenderTarget.depthTexture);
+      };
       // the mask sets how much each pixel reflects (puddles about half, damp stone a sheen); rays fade
       // out by ~30 m, so nearby cars, people, lamps and the façades across the road show in the puddles
       ssr.thickness = 0.35; ssr.maxDistance = 32; ssr.opacity = 1; ssr.blur = true; ssr.infiniteThick = false; ssr.fresnel = true; ssr.distanceAttenuation = true;

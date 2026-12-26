@@ -113,7 +113,7 @@ export const S = {
   // dialogue
   stepBack: { zh: '结束对话', en: 'Step back' }, choose: { zh: '选择', en: 'choose' }, confirm: { zh: '确认', en: 'confirm' },
   holdE: { zh: '按住 E', en: 'hold E' }, leaveIt: { zh: '先放着', en: 'Leave it for now' }, putBack: { zh: '放回去', en: 'Put it back' },
-  ttsRecorded: { zh: '实景录音', en: 'Recorded voice' }, ttsFallback: { zh: '语音合成', en: 'Synthesised voice' },
+  ttsRecorded: { zh: '预制配音', en: 'Pre-rendered voice' }, ttsFallback: { zh: '语音合成', en: 'Synthesised voice' },
   ttsNoVoice: { zh: '语音合成（本机没有中文语音）', en: 'Synthesised voice (no Chinese voice on this device)' }, ttsNone: { zh: '仅字幕', en: 'Subtitles only' },
   shanghainese: { zh: '沪语', en: 'in Shanghainese' },
   // mission

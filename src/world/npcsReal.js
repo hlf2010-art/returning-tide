@@ -13,6 +13,7 @@ const std = (o) => new THREE.MeshStandardMaterial(o);
 
 export function createRealNpcs(people) {
   const group = new THREE.Group(); group.name = 'npcs';
+  let close = null, requested = false;
   const contacts = footContacts(group, npcLayout.list.length);
   const chars = npcLayout.list.map((spec) => {
     const person = createPerson(people, spec.id);
@@ -42,6 +43,16 @@ export function createRealNpcs(people) {
   function getSpeakerPosition(id) { const c = byId[id]; return c ? c.headOffset : npcLayout.pairFocus; }
 
   function update(t, dt, { activeSpeaker = null, interacting = false, playerPos = null, umbrella = 0, voice = null, eye = null } = {}) {
+    const lin = byId.lin;
+    // Keep the startup path and shader warm-up independent of this optional asset.
+    if (!requested && eye && eye.distanceToSquared(lin.root.position) < 36 * 36) {
+      requested = true;
+      if (new URLSearchParams(globalThis.location?.search).get('lin') !== 'stock') {
+        import('./linClose.js').then(m => m.loadLin(group, lin)).then(update => { close = update; })
+          .catch(err => console.warn('Old Lin close-up unavailable, using original cast.', err));
+      }
+    }
+    if (close) lin.root.visible = true;  // keep the original foot-contact solver active
     contacts.begin();
     for (const c of chars) {
       const speaking = activeSpeaker === c.id;
@@ -86,6 +97,7 @@ export function createRealNpcs(people) {
       }
       // live head position for voices / targeting
       c.person.bones.head.getWorldPosition(c.headOffset); c.headOffset.y += 0.08;
+      if (c === lin && close) close(dt, { speaking, interacting, voice, eye });
       if (c.umbrella) {
         const h = c.umbrella.holder;
         h.visible = umbrella > 0.02;
@@ -107,4 +119,27 @@ export function createRealNpcs(people) {
   // the listener's "嗯": a small nod (the sound is audio.js's 'hum')
   function nod(id) { const c = byId[id]; if (c) c.nodT = 0.45; }
   return { group, chars, byId, getSpeakerPosition, update, react, nod };
+}
+
+// Frame only the existing conversation. No teleport, body motion, changed reach
+// or FOV override in photo mode. Restore the player's own projection on exit.
+export function portraitLens(camera, lin, dt, dialogue, reduced) {
+  const before = camera.zoom;
+  let desired = 1;
+  if (dialogue && lin?.closeActive && !reduced) {
+    const distance = camera.position.distanceTo(lin.headOffset);
+    const height = 2 * distance * Math.tan(camera.fov * Math.PI / 360);
+    const handover = lin.torso.getObjectByName('pouch-lin')?.visible;
+    desired = THREE.MathUtils.clamp(height / (handover ? 1.13 : .55), 1, 8);
+  }
+  const zoom = THREE.MathUtils.damp(before, desired, desired > before ? 4 : 11, dt);
+  camera.zoom = Math.abs(zoom - desired) < .001 ? desired : zoom;
+  if (camera.zoom !== before) camera.updateProjectionMatrix();
+}
+
+// A handover needs both the eyes and the seal in frame. Move only the sight
+// line; positional audio and the interaction cone continue to use the head.
+export function portraitDrop(lin) {
+  if (!lin?.closeActive) return 0;
+  return lin.torso.getObjectByName('pouch-lin')?.visible ? .155 : .076;
 }

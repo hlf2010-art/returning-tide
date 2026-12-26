@@ -3,7 +3,9 @@
 import { L, npcs, colliders, groundHeight } from '../src/world/layout.js';
 import { T, ALL_TEXT } from '../src/world/text.js';
 import { createConversation, computeDistanceGain } from '../src/engine/conversation.js';
+import { createDialogueAudio } from '../src/engine/dialogueAudio.js';
 import { resolve } from '../src/engine/movement.js';
+import './lin-voice.test.mjs';
 
 let failed = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if (!cond) failed++; };
@@ -137,6 +139,68 @@ const ok = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${msg}`); if
   ok(conv.state === 'interacting' && g2.id !== preGreet.id, 'repeated interaction works and varies greeting');
   conv.exitInteraction();
   ok(conv.state === 'resume-pause', 'repeated exit restores cooldown pause cleanly');
+}
+
+// Recorded speech, with a controllable Web Audio clock and no sound device.
+{
+  const nativeFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) });
+  const decoded = () => new Promise(resolve => setImmediate(resolve));
+  const rate = 24000, pcm = new Float32Array(rate * 12);
+  for (let i = 0; i < pcm.length; i++) {
+    const t = i / rate;
+    if (t < 1 || t > 10) pcm[i] = 0.3 * Math.sin(2 * Math.PI * 200 * t);
+  }
+  let source, mute;
+  const ctx = {
+    currentTime: 20,
+    decodeAudioData: async () => ({ sampleRate: rate, duration: 12, getChannelData: () => pcm }),
+    createBufferSource: () => ({ connect: n => n, start() { source = this; }, stop() {}, disconnect() {} }),
+    createPanner: () => ({ connect() {}, disconnect() {} }),
+  };
+  const device = { getContext: () => ctx, getMaster: () => ({}), onMute(fn) { mute = fn; return () => {}; } };
+  const audio = createDialogueAudio({ audio: device, getSpeakerPosition: () => null, clipFor: l => l.clip });
+  const conv = createConversation({ ...T.dialogue, audio });
+  const line = { ...T.mission.lines.sealedRewound, clip: 'zh' }, d = audio.delivery;
+  try {
+    conv.enterInteraction(line);
+    ok(d.linJaw === null, 'waiting for decode does not provide a stale jaw');
+    await decoded();
+    conv.update(0.5); ctx.currentTime += 0.5;
+    ok(d.linJaw > 0 && d.linJaw <= 1 && d.linRound > 0 && d.linRound <= 1, 'voiced Lin sample drives bounded opening and rounding');
+    conv.update(3); ctx.currentTime += 3;
+    ok(d.linJaw === 0 && d.linRound === 0, 'recorded silence is a closed mouth, distinct from missing audio');
+    conv.update(7); ctx.currentTime += 7;
+    ok(conv.activeSpeaker === 'lin' && d.linJaw > 0, 'the last words after a long pause outlive the text estimate');
+    source.onended();
+    ok(d.linJaw === null && !conv.isSpeaking, 'natural playback end releases the sample and the speaker');
+    conv.enterInteraction({ ...line, clip: 'en' });
+    await decoded();
+    ok(d.linJaw > 0, 'dubbed recording starts on its own audio clock');
+    conv.setPaused(true);
+    ok(d.linJaw === null && !conv.isSpeaking, 'pause releases the active mouth track');
+    conv.setPaused(false);
+    conv.enterInteraction(line);
+    await decoded();
+    mute(true);
+    ok(d.linJaw === null, 'mute releases the active mouth track');
+    conv.enterInteraction({ ...line, clip: 'slow' });
+    conv.enterInteraction({ ...line, speaker: 'su', clip: 'su' });
+    await decoded();
+    conv.update(9.5);
+    ok(d.linJaw === null && !conv.isSpeaking, 'interrupted decode cannot take over Su or extend her timeout');
+    device.getContext = () => null;
+    conv.enterInteraction(line);
+    await decoded();
+    ok(d.linJaw === null && audio.getStatus().mode === 'subtitles', 'subtitles retain the fallback without a Web Audio context');
+    device.getContext = () => ctx;
+    conv.enterInteraction(line);
+    await decoded();
+    ok(d.linJaw > 0 && d.phrase === null && !d.pause, 'new recording clears interrupted subtitle delivery');
+  } finally {
+    audio.dispose();
+    globalThis.fetch = nativeFetch;
+  }
 }
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed');

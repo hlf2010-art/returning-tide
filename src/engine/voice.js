@@ -1,6 +1,5 @@
-// People's voices. Every scripted line has a real voice recorded for it ahead of time
-// (tools/voice/generate.py: Kokoro-82M, an open neural speech model; each character has their own
-// voice), in Mandarin and in English. Lines nobody could record in advance (numbers in them, what an
+// People's voices. The original Kokoro-82M tracks (tools/voice/generate.py) have 21 Mandarin overrides for Lin.
+// Lines nobody could record in advance (numbers in them, what an
 // AI-driven conversation says) go to a local voice server if one is running (tools/voice/server.py,
 // the same model live); otherwise the subtitle carries them. The browser's own (robotic) speech is
 // never used.
@@ -23,6 +22,23 @@ export function voiceKey(lang, text) {
   return h.toString(16).padStart(8, '0');
 }
 const CJK = /[一-鿿]/;
+
+// The stock manifest maps text, not speakers. Only these authored takes have a
+// second cast. Do not redirect anonymous ambience, other actors, or live lines.
+const LIN_ZH = new Set([
+  'ddb83121', 'b3d4cf6b', 'c445b83e', 'df0895f6', '9e174bc5', '95d9fa28',  // waterfront
+  'bf5712e4', '07d40f59', '02d21c1a',                                      // greetings
+  '5852d74b', '306b2730', 'de6473f8', 'a41a9658', '1ba33138', '6149ea9d', '9d28a287', '6c81aba8',  // mission
+  '28025d73', '057942e9', '4d4f4e9c', '0e4fdb4b',                          // bumps
+]);
+const LIN_PATH = './voice/lin-zh/';
+
+// Both the positional conversation and HUD speech use their normal caches.
+// Retry only a failed Lin take; the original tracks retain their original URLs.
+export function loadVoiceClip(url, load) {
+  if (!url.startsWith(LIN_PATH)) return load(url);
+  return load(url).catch(() => load('./voice/' + url.slice(LIN_PATH.length)));
+}
 
 // a browser voice that sounds least like a machine: the neural / natural / premium ones first
 export function rankVoices(voices, lang, sex = null) {
@@ -70,6 +86,17 @@ export function createVoice({ audio, getLang, camera = null }) {
     if (S.mode === 'dubbed') return getLang() === 'zh' ? (zh ? 'zh' : 'en') : (en ? 'en' : 'zh');
     if (zh && CJK.test(zh) && !/^bump:visitor|^tourist/.test(who || '')) return 'zh';
     return en ? 'en' : 'zh';
+  }
+  // Preserve the third argument for the crowd's sex-specific recordings.
+  function clipUrl(lang, text, sex = null, who = null) {
+    const key = voiceKey(lang, text);
+    if (lang === 'zh' && (who === 'lin' || who === 'bump:lin') && LIN_ZH.has(key)) return LIN_PATH + key + '.mp3';
+    const c = manifest && ((sex && manifest.clips[voiceKey(`${lang}-${sex}`, text)]) || manifest.clips[key]);
+    return c ? `./voice/${c[0]}` : null;
+  }
+  function clipFor({ speaker, text, en }) {
+    const lang = langFor(speaker, text, en);
+    return clipUrl(lang, lang === 'zh' ? text : en, null, speaker);
   }
   function play(buf, { at, phone, gain = 1, onEnd, rate = 1 }) {
     const out = bus(); if (!out) return null;
@@ -133,12 +160,7 @@ export function createVoice({ audio, getLang, camera = null }) {
     speaking() { return [...S.active].map((h) => ({ at: h.at || null, gain: h.gain })); },
     get stats() { return { clips: S.clipHits, server: S.serverHits, synth: S.synthHits, loaded: !!manifest, size: manifest ? Object.keys(manifest.clips).length : 0, last: S.last, serverUp: server }; },
     has(lang, text) { return !!(manifest && manifest.clips[voiceKey(lang, text)]); },
-    // sex: a passer-by's line exists in a man's and a woman's voice (keys 'zh-m|…', 'zh-f|…'): theirs first
-    clipUrl(lang, text, sex = null) {
-      const c = manifest && ((sex && manifest.clips[voiceKey(`${lang}-${sex}`, text)]) || manifest.clips[voiceKey(lang, text)]);
-      return c ? `./voice/${c[0]}` : null;
-    },
-    langFor,
+    clipUrl, clipFor, langFor,
     update() { listener(); for (const h of S.active) if (h.at && h.pan && h.follow) { const p = h.follow(); if (p) { h.pan.positionX.value = p[0]; h.pan.positionY.value = p[1]; h.pan.positionZ.value = p[2]; } } },
     stopAll() { for (const h of [...S.active]) h.stop(); S.active.clear(); },
     // { zh, en, who, sex, at, phone, gain, onEnd, voice (server voice id), rate, noSynth }
@@ -150,9 +172,15 @@ export function createVoice({ audio, getLang, camera = null }) {
       if (!text) { o.onEnd && o.onEnd(); return null; }
       S.last = { lang, text: text.slice(0, 40), who: o.who };
       if (!bus()) return o.noSynth ? silent(text, lang, o) : synthSay(text, lang, o);
-      const url = this.clipUrl(lang, text, o.sex);
+      const url = clipUrl(lang, text, o.sex, o.who);
       try {
-        if (url) { const b = await buffer(url); S.clipHits++; return play(b, o); }
+        if (url) {
+          const b = await loadVoiceClip(url, buffer);
+          // The crowd pitch offset would change Lin's age between a greeting and a bump.
+          if (o.who === 'bump:lin' && url.startsWith(LIN_PATH)) o.rate = 1;
+          S.clipHits++;
+          return play(b, o);
+        }
         if (await checkServer()) {
           const r = await fetch(`${serverUrl()}/tts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, lang, who: o.who || '', voice: o.voice || '' }), signal: AbortSignal.timeout(20000) });
           if (r.ok) { const b = await ctx.decodeAudioData(await r.arrayBuffer()); S.serverHits++; return play(b, o); }

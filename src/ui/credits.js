@@ -8,11 +8,19 @@ const B = (zh, en) => ({ zh, en });
 export const CREDITS = [
   {
     id: 'kokoro',
-    what: B('全部配音、收款播报、人群低语与晚上十点的惊叹声、地铁广播', 'Every voice, the payment speakers, the crowd\'s murmur and the 22:00 sigh, the metro announcements'),
+    what: B('原版全部配音、收款播报、人群低语与晚上十点的惊叹声、地铁广播', 'Original voice tracks, payment speakers, crowd murmur, 22:00 sigh and metro announcements'),
     who: 'Kokoro-82M by hexgrad',
     licence: B('Apache-2.0', 'Apache-2.0'),
     url: 'https://huggingface.co/hexgrad/Kokoro-82M', licenceUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
     files: ['public/ambience/murmur.mp3', 'public/ambience/lights-out.mp3', 'public/ambience/pay', 'public/voice'],
+  },
+  {
+    id: 'lin-zh',
+    what: B('老林中文配音，使用本地模型合成的原创虚构声线', 'Old Lin’s Chinese dialogue, a fictional voice designed and synthesized locally'),
+    who: 'Returning Tide · Qwen3-TTS VoiceDesign + Base by Qwen',
+    licence: B('语音模型采用 Apache-2.0', 'Voice model under Apache-2.0'),
+    url: 'https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign', licenceUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
+    files: ['public/voice/lin-zh'],
   },
   {
     id: 'synth',

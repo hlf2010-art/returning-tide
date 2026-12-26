@@ -420,3 +420,13 @@ html[lang="zh-CN"] #controls h3 { letter-spacing: 0.3em; }
 @media (max-width: 480px) {
   #settings .panel, #controls .panel, #saves .panel { padding: 18px 14px !important; }
 }
+
+/* The seal and actor share the middle third during the handover. */
+html.lin-portrait #mission-card {
+  left: auto; right: 3.5vw; top: 9%; transform: none;
+  box-sizing: border-box; width: min(29vw, 322px); white-space: normal;
+  padding: 16px 15px 18px !important;
+}
+html.lin-portrait #mission-card .mc-kicker { font-size: 11px !important; letter-spacing: .16em !important; }
+html.lin-portrait #mission-card .mc-title { font-size: clamp(19px, 2.65vw, 32px) !important; }
+html.lin-portrait #mission-card .mc-outcome { font-size: 13px; line-height: 1.6; }

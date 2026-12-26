@@ -116,6 +116,13 @@ export function createConversation({
       audio.playLine(line, {
         isGreeting,
         estimatedDuration: est,
+        onRecordedStart: (duration) => {
+          // Lin's recorded pauses can outlast the text estimate (especially
+          // m1-sealed-rewound). Keep onEnd in charge, with a bounded timeout.
+          if (token === myToken && line.speaker === 'lin' && Number.isFinite(duration)) {
+            maxLineDur = Math.max(maxLineDur, elapsedInLine + duration + 0.25);
+          }
+        },
         onEnd: () => {
           if (token !== myToken) return;
           if (elapsedInLine >= 0.45) {
