@@ -1,12 +1,14 @@
 // DOM overlay: entry card, prompt, toasts. Deliberately tiny. One language at a time (ui/i18n.js):
 // pass { zh, en } pairs; the chosen one is shown.
 import { t, tr, getLang, onLang, applyStatic } from './i18n.js';
+import { createLinSubtitles } from './linSubtitles.js';
 import { menuOpen } from './menu.js';
 const $ = (id) => document.getElementById(id);
 
 export function createHud() {
   let toastTimer = 0, thoughtTimer = 0, cardTimer = 0, lastSubKey = '', lastObjKey = '', lastStep = null, isReady = false;
   let missionStep = null, questStep = null;
+  const linSubtitles = createLinSubtitles();
   applyStatic();
   let placeTime = null;
   const placeSub = () => { if (placeTime) document.querySelector('#place [data-t="placeSub"], #place .kicker span:last-child').textContent = `${t('month')} · ${placeTime}`; };
@@ -117,7 +119,9 @@ export function createHud() {
       const el = $('thought'); el.textContent = getLang() === 'zh' ? zh : en; el.classList.add('on');
       timeThought();
     },
-    subtitle(on, { speaker = '', text = '', source = '', interacting = false, showText = true, choices = null } = {}) {
+    subtitle(on, { speaker = '', text = '', source = '', interacting = false, showText = true, choices = null, linId = null, linCue = null } = {}) {
+      // Update only the visible phrase between changes to the full line.
+      if (on) linSubtitles(interacting && getLang() === 'zh' ? linId : null, showText ? text : '', linCue);
       const key = `${!!on}|${!!interacting}|${!!showText}|${choices ? choices.index : '-'}|${speaker}|${source}|${text}`;
       if (key === lastSubKey) return;
       lastSubKey = key;
@@ -132,8 +136,8 @@ export function createHud() {
       }
       el.classList.toggle('interacting', !!interacting);
       if (!on) return;
-      $('sub-speaker').textContent = speaker;
-      $('sub-source').textContent = source;
+      if ($('sub-speaker').textContent !== speaker) $('sub-speaker').textContent = speaker;
+      if ($('sub-source').textContent !== source) $('sub-source').textContent = source;
       const textEl = $('sub-text');
       // Preserve the decorated line and its running highlight as the answer changes.
       const line = showText ? text : '';

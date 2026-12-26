@@ -34,7 +34,9 @@ function watch({ box, text, who }) {
   const decorate = () => {
     if (busy) return;
     const txt = T.textContent, whoTxt = W ? W.textContent : '';
-    if (txt === last && whoTxt === lastWho) return;
+    // Toggling subtitles or language twice in one frame can restore the
+    // same text as a bare node. Keep an existing highlight, not a missing one.
+    if (txt === last && whoTxt === lastWho && (!txt || T.firstElementChild?.classList.contains('w'))) return;
     if (last && txt !== last) sink(lastWho, last);
     last = txt; lastWho = whoTxt;
     B.classList.toggle('me', ME.has(whoTxt));

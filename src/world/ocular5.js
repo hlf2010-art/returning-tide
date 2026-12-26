@@ -50,7 +50,7 @@ const eyeBase = `
  float lowerEye=linLower(xEye,linOrbit.w,bEye);
  float upperEye=linUpper(xEye,linOrbit.w,bEye);
  float seamEye=yEye-lowerEye, lidEye=upperEye-yEye;
- float lidShadow=mix(.39,1.,smoothstep(-.35,3.33,lidEye));
+ float lidShadow=mix(.43,1.,smoothstep(-.35,3.33,lidEye));
  float rimEye=mix(.75,1.,smoothstep(-.16,1.07,seamEye));
  float cornerEye=smoothstep(5.72,10.,abs(xEye));
  float innerEye=smoothstep(6.5,9.2,-xEye);
@@ -67,8 +67,8 @@ const eyeBase = `
  float fibers=smoothstep(1.99,2.61,planeR)*(1.-smoothstep(4.50,5.58,planeR));
  vec2 readEye=mix(apex,plane,1.-smoothstep(5.7,8.8,length(apex)));
  vec3 linBase=texture2D(map,.5+readEye*vec2(.025,-.025)).rgb;
- vec3 linIris=linBase*vec3(1.32,1.34,1.26)
-    + fibers*vec3(.018,.009,.003)*(1.-smoothstep(-2.,3.0,plane.y));
+ vec3 linIris=linBase*vec3(1.42,1.38,1.31)
+    + fibers*vec3(.029,.013,.004)*(1.-smoothstep(-2.,3.0,plane.y));
  vec3 linWhite=linBase*mix(vec3(.87,.86,.83),vec3(.78,.61,.54),cornerEye);
  linWhite=mix(linWhite,vec3(.24,.092,.063),innerEye*.84);
  diffuseColor.rgb*=mix(linWhite,linIris,irisMix);
@@ -87,7 +87,7 @@ const eyeFilm = `
  // multiple punctual specular lights from the game's existing fill.
  vec3 linSpec=reflectedLight.directSpecular+reflectedLight.indirectSpecular;
  outgoingLight=max(vec3(0.),outgoingLight-.79*linSpec);
- outgoingLight+=diffuseColor.rgb*mix(.14,.28,irisMix);
+ outgoingLight+=diffuseColor.rgb*mix(.17,.31,irisMix);
  outgoingLight*=lidShadow*rimEye*(1.-.22*cornerEye);
  // Warm interreflection at the conjunctiva and transmission at the limbus.
  float halo=(1.-smoothstep(.05,.74,abs(planeR-5.68)));
@@ -96,18 +96,18 @@ const eyeFilm = `
  outgoingLight*=mix(.68,1.,smoothstep(.04,.91,lidEye));
  vec3 reflectedEye=reflect(-linView,normal);
  vec2 reflection=mix(reflectedEye.xy,apex*.21-vec2(0.,.36),.26);
- vec2 linPatch=reflection-vec2(-.35,-.17);
+ vec2 linPatch=reflection-vec2(-.32,-.18);
  float fadeEye=smoothstep(-.21,.56,reflectedEye.z)*eyeOpen*smoothstep(.1,.97,lidEye)*smoothstep(.12,.78,seamEye);
  float specFoot=min(.12,.38*length(fwidth(reflection)));
- vec2 wEye=vec2(.103,.072)+specFoot;
+ vec2 wEye=vec2(.127,.083)+specFoot;
  vec2 qEye=linPatch/wEye;
  float windowEye=exp(-dot(qEye,qEye)*1.65)*(.085*.063/(wEye.x*wEye.y));
  float horizon=exp(-pow(abs((linPatch.y-.022)/.048),2.))*exp(-pow(abs((linPatch.x-.02)/.46),2.));
- vec2 q2=(reflection-vec2(.29,-.24))/(vec2(.123,.042)+specFoot);
+ vec2 q2=(reflection-vec2(.29,-.20))/(vec2(.123,.042)+specFoot);
  float quayEye=exp(-dot(q2,q2)*1.56)*(.042/(.042+specFoot));
  float skyEye=smoothstep(-.55,.24,reflection.y);
- outgoingLight+=fadeEye*(vec3(1.,.924,.768)*(3.18*windowEye+.059*horizon)
-    +vec3(.68,.83,1.)*(.205*quayEye+skyEye*.032+.004));
+ outgoingLight+=fadeEye*(vec3(1.,.924,.768)*(4.85*windowEye+.072*horizon)
+    +vec3(.68,.83,1.)*(.42*quayEye+skyEye*.042+.005));
  float wetWidth=.128+min(.51,.43*fwidth(seamEye));
  float meniscus=exp(-pow(abs((seamEye-.114)/wetWidth),2.))*.128/wetWidth;
  float wetAtten=smoothstep(.10,1.,lidEye)*(1.-smoothstep(4.7,7.8,abs(xEye)));
@@ -123,7 +123,7 @@ export function refineEyes(root) {
     const m=o.material;
     m.roughness=.235;
     m.envMapIntensity=.74;
-    m.customProgramCacheKey=()=> 'lin-eye-film-v5';
+    m.customProgramCacheKey=()=> 'lin-eye-film-v6';
     m.onBeforeCompile=shader=>{
       shader.vertexShader=declarations+shader.vertexShader.replace('#include <morphtarget_vertex>',eyeVertex);
       shader.fragmentShader=declarations+profile+shader.fragmentShader
@@ -144,7 +144,7 @@ export function refineLids(root){
   const m=o.material;
   if(m.name==='hair'){
    const shade=m.onBeforeCompile;
-   m.customProgramCacheKey=()=> 'lin4-hair';
+   m.customProgramCacheKey=()=> 'lin6-hair';
    m.onBeforeCompile=s=>{
     shade(s);
     s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
@@ -158,11 +158,20 @@ export function refineLids(root){
   if(m.name==='oral'){m.roughness=.87;m.color.setRGB(.83,.57,.42);return}
   if(m.name==='whiskers'||m.name==='brows'){
    m.roughness=.91;m.metalness=0;m.color.setRGB(.85,.81,.73)
+   // Short strands catch almost no environment at night. A small bounce
+   // prevents their diced tips from turning into black points on the skin.
+   m.customProgramCacheKey=()=> 'lin6-short-hair';
+   m.onBeforeCompile=s=>{
+     s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+       outgoingLight+=vec3(.025,.015,.010);
+       outgoingLight=outgoingLight/(1.+1.65*outgoingLight);
+       #include <opaque_fragment>`);
+   }
    return
   }
   if(m.name!=='portrait')return;
   const prev=m.onBeforeCompile;
-  m.customProgramCacheKey=()=> 'lin-lids-5';
+  m.customProgramCacheKey=()=> 'lin-lids-6';
   m.onBeforeCompile=s=>{
    prev(s);
    const attr='varying vec4 linRestEye;\n';

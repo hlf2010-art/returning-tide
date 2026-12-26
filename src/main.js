@@ -2145,6 +2145,8 @@ function frame(now) {
       text: line ? lineText(line) : '',
       source: sourceLabel,
       interacting: true,
+      linId: showLinCard && line?.speaker === 'lin' ? line.id : null,
+      linCue: showLinCard ? dialogueAudio?.delivery.linCue : null,
       showText: subtitlesOn,
       choices: mission1 ? mission1.dialogueChoices : null,
     });

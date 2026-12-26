@@ -231,3 +231,68 @@ html body #hud.sub-on #thought { bottom: calc(clamp(56px, 13vh, 132px) + 230px);
   }
   html body #subtitle#subtitle.interacting #sub-options { gap: 2px; margin-top: 8px; }
 }
+
+/* Old Lin's Mandarin close-ups. Leave the centre of the handover clear:
+   name, one phrase and exit share the bottom row; answers get their own. */
+#lin-phrase:empty, #hud.in-dialogue #subtitle.lin-caption ~ #keys { display: none; }
+html body #subtitle#subtitle.lin-caption {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: clamp(10px, 1.5vw, 24px); align-items: baseline;
+  bottom: max(clamp(14px, 5vh, 64px), env(safe-area-inset-bottom));
+  width: min(82vw, 1000px);
+}
+html body #subtitle#subtitle.lin-caption::after {
+  top: -8vh;
+  background: linear-gradient(180deg, transparent, rgba(4, 8, 13, .46) 9vh, rgba(4, 8, 13, .78) 23vh);
+}
+html body #subtitle#subtitle.lin-caption :is(#sub-source, .tide-sunk),
+html body #subtitle#subtitle.lin-caption #sub-text::before,
+html body #subtitle#subtitle.lin-caption #sub-text::after,
+html body #subtitle#subtitle.lin-caption:has(#sub-text.hidden) #sub-meta { display: none; }
+html body #subtitle#subtitle.lin-caption #sub-meta {
+  grid-area: 1 / 1; margin: 0; border-right: 1px solid var(--dl-gold-lo); padding-right: .65em;
+}
+html body #subtitle#subtitle.lin-caption #sub-speaker { font-size: clamp(13px, 1.1vw, 17px) !important; letter-spacing: .19em !important; }
+html body #subtitle#subtitle.lin-caption :is(#lin-phrase, #sub-text) {
+  grid-area: 1 / 2; padding: 0; min-width: 0;
+  font: 500 clamp(17px, min(2.1vw, 3.55vh), 26px)/1.5 var(--rt-serif) !important;
+  color: var(--dl-ink) !important; letter-spacing: .045em;
+  text-shadow: 0 1px 2px #080d12 !important; filter: var(--dl-shade); text-wrap: pretty;
+}
+html body #subtitle#subtitle.lin-caption #sub-text .w { color: inherit; background: none; animation: none; }
+/* Keep the transcript in the accessibility tree during the measured take. */
+html body #subtitle#subtitle.lin-caption:has(#lin-phrase:not(:empty)) #sub-text {
+  align-self: start; width: 1px; height: 1px; white-space: nowrap; overflow: hidden; clip-path: inset(50%);
+}
+html body #subtitle#subtitle.lin-caption #sub-choices { grid-area: 1 / 3; }
+html body #subtitle#subtitle.lin-caption #sub-exit {
+  white-space: nowrap; margin: 0; font-size: 12px; letter-spacing: .1em; color: rgba(241, 232, 212, .76);
+}
+html body #subtitle#subtitle.lin-caption #sub-choices:has(#sub-options:not(.hidden)) {
+  grid-area: 2 / 1 / 3 / -1; margin-top: clamp(9px, 1.5vh, 18px);
+  border-top: 1px solid rgba(236, 212, 154, .3);
+}
+html body #subtitle#subtitle.lin-caption #sub-options {
+  margin: clamp(7px, 1.25vh, 14px) 0 0; flex-direction: row; align-items: center;
+  flex-wrap: wrap; gap: 5px min(5vw, 60px);
+}
+html body #subtitle#subtitle.lin-caption .opt { padding-left: 25px !important; }
+html body #subtitle#subtitle.lin-caption .opt.sel::before { display: none; }
+html body #subtitle#subtitle.lin-caption .opt.sel::after { left: 25px; right: 0; }
+html body #subtitle#subtitle.lin-caption .opt-hint {
+  position: static; margin: 0 0 0 auto; letter-spacing: .1em; color: rgba(241, 232, 212, .7);
+}
+@media (max-width: 640px) {
+  html body #subtitle#subtitle.lin-caption { width: calc(100vw - 40px); }
+}
+@media (max-width: 460px) {
+  html body #subtitle#subtitle.lin-caption #sub-choices { grid-area: 2 / 1 / 3 / -1; justify-self: stretch; }
+  html body #subtitle#subtitle.lin-caption #sub-exit { justify-content: flex-end; margin-top: 7px; }
+}
+@media (max-height: 430px) {
+  html body #subtitle#subtitle.lin-caption { bottom: max(12px, env(safe-area-inset-bottom)); }
+  html body #subtitle#subtitle.lin-caption :is(#lin-phrase, #sub-text) { font-size: 16px !important; line-height: 1.4 !important; }
+  html body #subtitle#subtitle.lin-caption #sub-choices:has(#sub-options:not(.hidden)) { margin-top: 6px; }
+  html body #subtitle#subtitle.lin-caption #sub-options { margin-top: 4px; }
+  html body #subtitle#subtitle.lin-caption .opt { padding-block: 0 1px !important; }
+}

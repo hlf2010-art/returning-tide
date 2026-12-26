@@ -70,6 +70,7 @@ export function actingWeights(t,base,opts={}) {
   const breath=.5+.5*sin(beat*2+.38*sin(beat));
   const question=sat(Number(opts.question)||0);
   const blink=sat(base[0]||0);
+  const tension=opts.tension||0, relief=opts.relief||0;
   const vowel=sat(jaw*1.46);
   const active=opts.speaking===false&&jaw<.015?0:1;
   const closed=(1-ease(.006,.11,jaw))*(1-ease(.016,.15,round));
@@ -77,14 +78,14 @@ export function actingWeights(t,base,opts={}) {
   const wide=sat((.44*jaw+smile*2.8)*(1-.90*round));
   const warmth=sat(.38*wide+.22*response+.24*blink+.055*breath+.049*engaged);
   return [
-    warmth,
-    .11+.32*breath+.36*jaw+.16*response,
-    sat(.11+.26*engaged+.16*sin(beat*3-.7)-.34*response+.08*blink),
-    .18*side+.37*response+.079*engaged,
-    wide,
+    sat(warmth+.21*relief),
+    sat(.11+.32*breath+.36*jaw+.16*response+.22*tension),
+    sat(.11+.26*engaged+.16*sin(beat*3-.7)-.34*response+.08*blink+.76*tension-.22*relief),
+    .18*side+.37*response+.079*engaged-.29*tension+.18*relief,
+    sat(wide-.22*tension),
     round*(.92-.18*jaw),
     (.12+.27*wide+.16*vowel)*side+.092*engaged,
-    sat(.36*closed+.26*round+.11*breath+.085*engaged),
+    sat(.36*closed+.26*round+.11*breath+.085*engaged+.37*tension*(1-jaw)),
     closed*(.60+.24*breath),
     .63*jaw+.21*round+.061*breath,
     jaw*(.15+.36*sin(beat*3+.6)+.18*sin(beat*7)),

@@ -130,7 +130,11 @@ export function portraitLens(camera, lin, dt, dialogue, reduced) {
     const distance = camera.position.distanceTo(lin.headOffset);
     const height = 2 * distance * Math.tan(camera.fov * Math.PI / 360);
     const handover = lin.torso.getObjectByName('pouch-lin')?.visible;
-    desired = THREE.MathUtils.clamp(height / (handover ? 1.13 : .55), 1, 8);
+    const close = .44;
+    const wide = Math.max(1.10, .53 / Math.max(.24, camera.aspect));
+    // Move at a steady proportional rate through each stop of the lens.
+    const frame = handover ? wide * Math.pow(close / wide, lin.linReaction || 0) : close;
+    desired = THREE.MathUtils.clamp(height / frame, 1, 8);
   }
   const zoom = THREE.MathUtils.damp(before, desired, desired > before ? 4 : 11, dt);
   camera.zoom = Math.abs(zoom - desired) < .001 ? desired : zoom;
@@ -141,5 +145,5 @@ export function portraitLens(camera, lin, dt, dialogue, reduced) {
 // line; positional audio and the interaction cone continue to use the head.
 export function portraitDrop(lin) {
   if (!lin?.closeActive) return 0;
-  return lin.torso.getObjectByName('pouch-lin')?.visible ? .155 : .076;
+  return lin.torso.getObjectByName('pouch-lin')?.visible ? THREE.MathUtils.lerp(.175, .041, lin.linReaction || 0) : .041;
 }

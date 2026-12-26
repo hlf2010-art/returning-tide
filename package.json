@@ -10,7 +10,7 @@
     "test:startup": "vite build --manifest && node tools/check-startup.mjs",
     "test:interaction": "node tools/interactiontest.mjs",
     "test:renderer": "node tools/gameplay/render-check.mjs",
-    "test:lin": "node tests/lin-close.test.mjs && node tests/lin-voice.test.mjs && node tools/lin-playback.mjs",
+    "test:lin": "node tests/lin-close.test.mjs && node tests/lin-performance.test.mjs && node tests/lin-hands.test.mjs && node tests/lin-subtitles.test.mjs && node tests/lin-voice.test.mjs && node tools/lin-playback.mjs",
     "test:lin-walk": "node tools/lin-walk.mjs",
     "test:rail-motion": "node tools/rail-motion.mjs",
     "test:city": "node tools/citybench.mjs",
